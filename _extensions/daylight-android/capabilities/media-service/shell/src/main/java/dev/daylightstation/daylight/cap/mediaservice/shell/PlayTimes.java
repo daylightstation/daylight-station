@@ -1,10 +1,10 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * The two times under Now playing's seek bar, honest about speed (the approved frame, 2026-12-10):
- * "22:41 elapsed" on the left, in media time, as the axis is; "0:55 left at 2×" on the right, the media
- * time left divided by the rate the target actually plays at. A target that has not said its rate gets
- * no estimate: the right side says {@link #UNCONFIRMED}. Pure.
+ * The one row of times under Now playing's seek bar, honest about speed (the frame of 2026-12-11):
+ * "22:41" on the left, in media time, as the bar is; "−0:55 at 2×" on the right, the media time left
+ * divided by the rate the target actually plays at, the rate dimmer and only when it is not 1× ("−24:21" at 1×). A target that has not said its
+ * rate gets no estimate: the right side says {@link #UNCONFIRMED}. Pure.
  */
 final class PlayTimes {
     static final String UNCONFIRMED = "Playback speed unconfirmed";
@@ -31,16 +31,22 @@ final class PlayTimes {
         return new PlayTimes(NowPlayingActivity.clock(positionMs), left, known ? LongForm.speedLabel(rate) : "", length);
     }
 
-    /** The small muted words after the time left: "left at 2×"; the unconfirmed line; "" with no length. */
-    String leftUnit() {
+    /** The right side's time: "−0:55" (a minus sign, U+2212), or "" when it is not known. */
+    String leftWords() { return left.isEmpty() ? "" : "\u2212" + left; }
+
+    /** The dimmer words after it: "at 2×"; the unconfirmed line; "" with no length, and "" at 1× (it says nothing). */
+    String rateWords() {
         if (!lengthKnown) return "";
-        return rate.isEmpty() ? UNCONFIRMED : "left at " + rate;
+        if (rate.isEmpty()) return UNCONFIRMED;
+        return atOne() ? "" : "at " + rate;
     }
+
+    private boolean atOne() { return "1×".equals(rate); }
 
     /** What TalkBack reads for the pair. */
     String spoken() {
-        String unit = leftUnit();
-        if (unit.isEmpty()) return elapsed + " elapsed";
-        return elapsed + " elapsed, " + (left.isEmpty() ? unit : left + " " + unit);
+        if (!lengthKnown) return elapsed + " elapsed";
+        if (rate.isEmpty()) return elapsed + " elapsed, " + UNCONFIRMED;
+        return elapsed + " elapsed, " + left + " left" + (atOne() ? "" : " at " + rate);
     }
 }

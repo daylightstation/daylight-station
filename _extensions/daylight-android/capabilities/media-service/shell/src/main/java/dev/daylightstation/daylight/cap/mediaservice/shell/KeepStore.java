@@ -249,7 +249,7 @@ final class KeepStore {
                                 .putExtra("mediaId", mediaId).putExtra("title", title), flags);
                 b.addAction(new Notification.Action.Builder(null, keepAction, keep).build());
             }
-            nm.notify(id, b.build());
+            if (dev.daylightstation.daylight.shellkit.NotificationChoices.allows(app, CHANNEL)) nm.notify(id, b.build());
         } catch (RuntimeException notShown) { /* notifications off: the row still says it */ }
     }
 
@@ -1567,7 +1567,7 @@ final class KeepStore {
                     .addAction(new Notification.Action.Builder(null, "Undo", pi).build())
                     .setAutoCancel(true)
                     .build();
-            nm.notify(UNDO_NOTIFICATION + Math.floorMod(cid.hashCode(), 50), n);
+            if (dev.daylightstation.daylight.shellkit.NotificationChoices.allows(app, CHANNEL)) nm.notify(UNDO_NOTIFICATION + Math.floorMod(cid.hashCode(), 50), n);
         } catch (RuntimeException notShown) { /* the row is gone; Keep brings it back */ }
     }
 

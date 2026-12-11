@@ -526,6 +526,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
             io.execute(() -> {
                 try {
                     TrackAnswer r = forController(controller, resolve(requested, startIndex, startPositionMs, shuffle, video, isCar(controller)));
+                    if (TrackAnswer.videoLost(video, r.tracks)) Log.w(TAG, "asked as video, answered with sound only: " + ids.get(0));
                     // A caller's own place is used as given; only home's place is stepped back.
                     boolean explicit = r.selectionResolved && startPositionMs >= 0;
                     long home = explicit ? 0 : homeStart(r, requested);

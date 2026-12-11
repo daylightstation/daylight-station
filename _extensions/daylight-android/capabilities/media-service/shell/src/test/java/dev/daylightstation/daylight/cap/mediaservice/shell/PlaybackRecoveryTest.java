@@ -117,4 +117,28 @@ public class PlaybackRecoveryTest {
         assertEquals(PlaybackRecovery.Action.SKIP, r.onError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, -1,
                 PlaybackRecovery.ON_PHONE, true, true));
     }
+    /** Phone 361: a 502 home answered is not a lost connection; the line says home could not send it. */
+    @Test public void anHttpErrorHomeAnsweredIsNeverLostConnection() {
+        for (int status : new int[] { 502, 500, 503, 401, 403, 429 }) {
+            assertEquals(PlaybackRecovery.Action.HOLD,
+                    r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, status, false, true, true));
+            assertEquals("HTTP " + status, PlaybackRecovery.HOME_REFUSED, PlaybackRecovery.statusNow());
+            assertNotEquals(PlaybackRecovery.LOST, PlaybackRecovery.statusNow());
+        }
+        assertEquals("Home couldn't send this · trying again", PlaybackRecovery.HOME_REFUSED);
+        r.moved();
+        assertEquals("", PlaybackRecovery.statusNow());
+        // No answer at all is still a lost connection.
+        r.onError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, -1, false, true, true);
+        assertEquals(PlaybackRecovery.LOST, PlaybackRecovery.statusNow());
+    }
+
+    /** A video at any quality, Audio only included, takes the video error path (onVideoError), never music's HOLD. */
+    @Test public void aVideoAtAudioOnlyTakesTheVideoPath() {
+        assertTrue(PlaybackRecovery.videoPath(true, false, "audio"));
+        assertTrue("its rungs say it is a video", PlaybackRecovery.videoPath(false, true, "auto"));
+        assertTrue("it plays at a video quality", PlaybackRecovery.videoPath(false, false, "audio"));
+        assertFalse(PlaybackRecovery.videoPath(false, false, "auto"));
+        assertFalse(PlaybackRecovery.videoPath(false, false, null));
+    }
 }

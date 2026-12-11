@@ -292,7 +292,10 @@ asked and says so in its ack: `push.ack {rendered, requested, reason}` with
 `reason` one of `device_max` (above the device's `push.attentionMax`),
 `fsi_not_granted` (full-screen without the person's full-screen grant),
 `dnd` (wake or full-screen under Do Not Disturb, not critical),
-`notifications_off`, and `economy` (the phone is saving battery: `wake` and
+`notifications_off` (Android blocks the channel, its family group or the app),
+`category_off` (the person switched that channel off with the app's own switch on the
+phone's This device page, under Notifications, Household; an approval's outcome card is
+not posted either), and `economy` (the phone is saving battery: `wake` and
 `full-screen` shown as heads-up, never for a critical push or an approval; see
 "Battery budget" in `__docs/reference/android/phone.md`). The backend
 logs it as `notification.android.rendered`.
@@ -439,6 +442,12 @@ The companion app creates a channel the first time it sees the channel name, and
 Android fixes that channel's importance from then on. Changing `importance` in
 code later has no effect on an existing channel. Rename the channel, or retune it
 in the phone's notification settings.
+
+Each channel also has the app's own on/off (This device, Notifications, Household), kept by
+the app rather than Android, so the person can switch a family's tier without leaving the
+app. It reads the channel's importance as what the person gets: "In the list only" (min),
+"Shown, no sound" (low), "Shown with sound" (default), "Pops up with sound" (high), "Off".
+See "This device" in `__docs/reference/android/phone.md`.
 
 ## Composition can never withhold a cue
 

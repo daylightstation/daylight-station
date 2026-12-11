@@ -9,9 +9,9 @@ import java.util.List;
  * time, named in the header with what it is doing, a Switch chip, and under the deck the
  * device's own controls. The rules are here, apart from the views, so they can be tested.
  *
- * <p>Under the names and the status line, top to bottom: the control zone (the player face,
- * or for a screen the D-pad face in the same box), the device rail (power on the left,
- * volume on the right) and, for a screen, the Player / D-pad switch, always the last row.
+ * <p>Under the names and the status line: the control zone (the player face, or for a screen
+ * the D-pad face in the same box). A screen's D-pad toggle is in the header, in search's place;
+ * Vol − / Vol + sit under the context block while the pad is up (NowPlayingFrame). Power is ⋮'s.
  */
 final class DeviceSurface {
     private DeviceSurface() { }
@@ -158,35 +158,58 @@ final class DeviceSurface {
         return "Checking…";
     }
 
-    /** What a pick in the Switch picker can do: move what plays to the picked device, or only control it. */
-    enum Choice { MOVE, CONTROL }
-
     /**
-     * Whether what is here can be moved to the picked target: this phone's item, playing or paused, to a
-     * screen or speaker (QueueVerbs.handOff: a paused one stays paused there); or a screen's text item back
-     * to this phone (the hand-back, {@code handBackReady}).
+     * The two pickers of Now playing and what a pick in each does (2026-12-11: one entry point per concern, the
+     * entry point is the intent). The header's view switcher (VIEW) changes only which device's session this
+     * phone shows; it never moves anything and asks nothing. The bottom row's WHERE chip (MOVE, "Move to…")
+     * moves the session (its item, place, speed and quality; the source stops) and the view follows it. There is
+     * no "Move playback here / Just control it" question anywhere.
      */
-    static boolean canMove(boolean fromPhone, boolean itemHere, boolean toPhone, boolean handBackReady) {
-        if (fromPhone) return itemHere && !toPhone;
-        return toPhone && handBackReady;
+    enum Picker { VIEW, MOVE }
+
+    /** What a pick does. */
+    enum Act {
+        /** Nothing: the device already shown (VIEW) or already hosting the session (MOVE), or nothing to move. */
+        NONE,
+        /** Show the picked device's session; nothing plays or stops anywhere. */
+        SHOW,
+        /** This phone's session to a screen or speaker (QueueVerbs.handOff), then show it there. */
+        HAND_OFF,
+        /** A screen's session to this phone (Resume on this phone: the screen pauses, this phone goes on from its place). */
+        PULL,
+        /** A screen's session to another screen or speaker (a load there at the place and speed, the source paused). */
+        RELAY
     }
 
     /**
-     * The choices a Switch pick offers. The same target: none (nothing changes). Something that can move:
-     * "Move playback here" first, then "Just control it". Otherwise just control it, with no question asked.
+     * @param from      which picker the pick came from
+     * @param shownId   the device shown now, which hosts the session shown ({@code LOCAL} for this phone)
+     * @param session   the shown device has a session (an item, playing or paused)
+     * @param pickedId  the picked device
      */
-    static List<Choice> switchChoices(boolean sameTarget, boolean canMove) {
-        if (sameTarget) return Collections.emptyList();
-        return canMove ? Arrays.asList(Choice.MOVE, Choice.CONTROL) : Collections.singletonList(Choice.CONTROL);
+    static Act act(Picker from, String shownId, boolean session, String pickedId) {
+        String shown = shownId == null ? "" : shownId, picked = pickedId == null ? "" : pickedId;
+        if (picked.isEmpty() || picked.equals(shown)) return Act.NONE;
+        if (from == Picker.VIEW) return Act.SHOW;
+        if (!session) return Act.NONE;
+        boolean fromPhone = TargetPicker.LOCAL.equals(shown), toPhone = TargetPicker.LOCAL.equals(picked);
+        if (fromPhone) return Act.HAND_OFF;
+        return toPhone ? Act.PULL : Act.RELAY;
     }
 
     /**
-     * The queue's ⋮ offers "Move to…" while this phone has an item, playing or paused (the hand-off
-     * moves only this phone's queue; a paused one stays paused there).
+     * A move asks first only when it would take playback away from a device someone else is using: the existing
+     * rule for a hub speaker (SpeakerBusy: anything but a free state is someone's). A screen is never asked about
+     * (no rule existed for it, so none is added), and a speaker that could not be checked is not asked about.
      */
-    static boolean moveOffered(boolean remote, boolean itemHere) {
-        return !remote && itemHere;
+    static boolean moveAsks(boolean toSpeaker, SpeakerBusy.Decision destination) {
+        return toSpeaker && destination == SpeakerBusy.Decision.OFFER_BUSY;
     }
+
+    /** The question when it asks: "Speaker Blue is already playing" / "Move here anyway". */
+    static String moveAsksLine(String name) { return name + " is already playing"; }
+
+    static final String MOVE_ANYWAY = "Move here anyway";
 
     /** The header's search: scoped to the target (a tapped result plays there), or this phone's own search. */
     static boolean scopedSearch(Kind kind) {

@@ -73,3 +73,32 @@ describe('LegacyLocalContentService', () => {
     });
   });
 });
+
+describe('LegacyLocalContentService.getCollectionCover', () => {
+  const resource = { size: 3, mimeType: 'image/jpeg', open: () => null };
+  const image = { buffer: Buffer.from([0xff, 0xd8]), mimeType: 'image/jpeg' };
+
+  it('a cover file first; the embedded picture is not read', async () => {
+    const getEmbeddedCollectionCover = vi.fn(async () => image);
+    const repo = repository({ getCollectionCover: () => ({ value: { resource } }), getEmbeddedCollectionCover });
+    expect(await new LegacyLocalContentService({ repository: repo }).getCollectionCover('readalong', 'poetry', 'remedy'))
+      .toEqual({ kind: 'found', value: { resource } });
+    expect(getEmbeddedCollectionCover).not.toHaveBeenCalled();
+  });
+
+  it('no cover file: the picture embedded in the first track', async () => {
+    const repo = repository({ getCollectionCover: () => ({ value: null }), getEmbeddedCollectionCover: vi.fn(async () => image) });
+    expect(await new LegacyLocalContentService({ repository: repo }).getCollectionCover('readalong', 'poetry', 'remedy'))
+      .toEqual({ kind: 'found', value: image });
+    expect(repo.getEmbeddedCollectionCover).toHaveBeenCalledWith('readalong', 'poetry', 'remedy');
+  });
+
+  it('neither: not_found; an adapter with no covers: unsupported', async () => {
+    const none = repository({ getCollectionCover: () => ({ value: null }), getEmbeddedCollectionCover: async () => null });
+    expect(await new LegacyLocalContentService({ repository: none }).getCollectionCover('readalong', 'poetry', 'remedy'))
+      .toEqual({ kind: 'not_found', collection: 'poetry', subPath: 'remedy' });
+    const unsupported = repository({ getCollectionCover: () => ({ error: 'unsupported' }) });
+    expect(await new LegacyLocalContentService({ repository: unsupported }).getCollectionCover('plex', 'x'))
+      .toEqual({ kind: 'unsupported' });
+  });
+});

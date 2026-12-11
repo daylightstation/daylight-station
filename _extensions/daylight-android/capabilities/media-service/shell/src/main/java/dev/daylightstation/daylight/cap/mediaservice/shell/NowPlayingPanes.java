@@ -26,10 +26,13 @@ final class NowPlayingPanes {
         return portraitStage && wc.atLeast(WindowClass.EXPANDED);
     }
 
-    /** The column's side padding: the class's margin, more to centre the content past its widest. */
+    /**
+     * The column's side padding: Now playing's one margin ({@link NowPlayingFrame#MARGIN_DP}) or the class's when
+     * wider, more to centre the content past its widest.
+     */
     static int sideDp(int windowDp, WindowClass wc, boolean twoPane) {
         int max = twoPane ? WindowClass.PAGE_MAX_DP : WindowClass.READABLE_MAX_DP;
-        return Math.max(wc.marginDp(), (windowDp - max) / 2);
+        return Math.max(Math.max(NowPlayingFrame.MARGIN_DP, wc.marginDp()), (windowDp - max) / 2);
     }
 
     /** The supporting pane's width for a content width (the window less the side padding). */

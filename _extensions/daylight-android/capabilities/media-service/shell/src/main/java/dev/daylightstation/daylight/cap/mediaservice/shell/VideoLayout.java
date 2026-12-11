@@ -121,8 +121,14 @@ final class VideoLayout {
 
     private static boolean tall(int width, int height) { return width > 0 && height > 0 && width < height; }
 
-    /** Where the stage's frame sits in a stage taller than it: a video's against the deck below it, a cover's in the middle. */
-    static int frameGravity(boolean video) {
-        return video ? android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM : android.view.Gravity.CENTER;
+    /**
+     * Where the media's box sits in the stage. In one column (the portrait stage) it is full bleed and straight
+     * under the header, for every kind (a film, an episode, a cover, a video at Audio only); the stage keeps the
+     * height the deck leaves, so the deck sits on the bottom of the screen and the leftover is between the media
+     * and the title, never between the details and the bar nor under the bottom row. Elsewhere (two panes, the
+     * controls over a picture) it is centred in the stage.
+     */
+    static int frameGravity(boolean fullBleed) {
+        return fullBleed ? android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.TOP : android.view.Gravity.CENTER;
     }
 }

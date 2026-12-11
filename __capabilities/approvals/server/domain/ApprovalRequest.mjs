@@ -9,7 +9,8 @@
  *
  * - An approver may decide only once they were asked (`notified`), only once, and
  *   only while the request is pending and unexpired.
- * - A high-tier type needs a decision signed by the biometric key.
+ * - A high-tier type needs an approval signed by the biometric key. A deny is a
+ *   dismissal and grants nothing: the device key is enough on any tier.
  * - Plain Approve grants the type's default terms; a preset its own terms; the
  *   terms sheet anything the conditions allow. A deny may carry a message, as the
  *   type's `deny_message` mode says.
@@ -149,8 +150,10 @@ export class ApprovalRequest {
       throw new ApprovalError('NOT_AN_APPROVER', 'only an asked approver may decide');
     }
     if (this.decisions.some((d) => d.userId === actor.userId)) throw new ApprovalError('ALREADY_DECIDED', 'this approver already decided');
-    if (type.tier === 'high' && actor.biometric !== true) throw new ApprovalError('BIOMETRIC_REQUIRED', 'a high-tier request needs a fingerprint');
     if (!DECISION_VIAS.includes(via)) throw new ApprovalError('ACTION_INVALID', 'unknown action');
+    if (via !== 'deny' && type.tier === 'high' && actor.biometric !== true) {
+      throw new ApprovalError('BIOMETRIC_REQUIRED', 'a high-tier approval needs a fingerprint');
+    }
     const wanted = via === 'deny' ? 'deny' : 'approve';
     if (decision?.decision !== wanted) throw new ApprovalError('DECISION_MISMATCH', `the action is ${wanted}`);
 

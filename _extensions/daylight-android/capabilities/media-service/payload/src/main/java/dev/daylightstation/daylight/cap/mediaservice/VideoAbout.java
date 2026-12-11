@@ -13,6 +13,7 @@ import org.json.JSONObject;
  *
  * <p>{title, kind?, summary?, year?, durationSec?, runtime?, rating?, contentRating?, art?, series?
  * (an episode's place: {@link Series}), show? (an episode's), season? (an episode's number, only without a series),
+ * seasonId?, showId?, seasonTitle? (an episode's season and show as content ids, for its page's course list),
  * children? (a season's episodes), seasons? (a show's), watched? and resumeSec? only when the
  * answer has any watch state}.
  */
@@ -21,6 +22,20 @@ final class VideoAbout {
 
     private static String pick(JSONObject info, JSONObject meta, String key) {
         return Json.first(Json.str(info, key), Json.str(meta, key));
+    }
+
+    /** "plex:643859" for a raw key "643859" of source "plex" (a key that is already a content id stays one); "" when it is not an id. */
+    private static String idIn(String source, String key) {
+        String k = key == null ? "" : key.trim();
+        if (k.isEmpty() || source == null || source.isEmpty()) return "";
+        String id = k.startsWith(source + ":") ? k : source + ":" + k;
+        return ContentId.valid(id) && id.length() > source.length() + 1 ? id : "";
+    }
+
+    /** "2026-12-10" for an epoch second in {@code zone}; "" for none. */
+    static String day(long epochSec, java.time.ZoneId zone) {
+        if (epochSec <= 0) return "";
+        return java.time.Instant.ofEpochSecond(epochSec).atZone(zone).toLocalDate().toString();
     }
 
     static JSONObject of(JSONObject info, Backend backend) throws JSONException {
@@ -55,7 +70,25 @@ final class VideoAbout {
             if (!show.isEmpty()) out.put("show", show);
             int season = (int) Math.max(info.optDouble("parentIndex", 0), meta == null ? 0 : meta.optDouble("parentIndex", 0));
             if (series == null && season > 0) out.put("season", season);
+            // Its season and show as pages (the episode page's course list and season link): home's raw
+            // parent and grandparent keys, as content ids of the episode's own source.
+            String source = Json.str(info, "source");
+            if (source.isEmpty() && ContentId.valid(Json.str(info, "id"))) source = ContentId.source(Json.str(info, "id"));
+            String seasonId = idIn(source, pick(info, meta, "parentId"));
+            if (!seasonId.isEmpty()) out.put("seasonId", seasonId);
+            String showId = idIn(source, pick(info, meta, "grandparentId"));
+            if (!showId.isEmpty()) out.put("showId", showId);
+            String seasonTitle = pick(info, meta, "parentTitle").trim();
+            if (!seasonTitle.isEmpty()) out.put("seasonTitle", seasonTitle);
         }
+        // A season's show, for the bar of its page.
+        if ("season".equals(kind)) {
+            String show = pick(info, meta, "parentTitle").trim();
+            if (!show.isEmpty()) out.put("show", show);
+        }
+        // A landscape backdrop (Plex's art), when home sends one: the page's hero. The info answer has none today.
+        String backdrop = backend == null ? null : BrowseTree.art(backend, Json.first(Json.str(info, "art"), meta == null ? "" : Json.str(meta, "art")));
+        if (backdrop != null) out.put("backdrop", backdrop);
         // A show's childCount is its episodes; its seasons are metadata.seasonCount (the info path only).
         // A season's childCount is its episodes, which is right.
         if ("show".equals(kind)) {
@@ -75,6 +108,9 @@ final class VideoAbout {
             out.put("watched", watched);
             long place = VideoRows.resumeSec(merged);
             if (place > 0) out.put("resumeSec", place);
+            // The day it was watched: Plex's lastViewedAt (epoch seconds), when the answer carries it.
+            String day = watched ? day(merged.optLong("lastViewedAt", 0), java.time.ZoneId.systemDefault()) : "";
+            if (!day.isEmpty()) out.put("watchedAt", day);
         }
         return out;
     }

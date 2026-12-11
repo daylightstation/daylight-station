@@ -17,8 +17,8 @@ import org.json.JSONObject;
 
 /**
  * One answer to an approval push, from its card or its full-screen view: translucent,
- * nothing of its own on screen. It dismisses the lock screen first when the request asks
- * for that, then hands the press to the payload (port `push-approval`), which signs and
+ * nothing of its own on screen. It dismisses the lock screen first only for a low-tier
+ * approval whose request asks for that (unlocksFirst), then hands the press to the payload (port `push-approval`), which signs and
  * sends it, and shows the outcome as a toast. Options and a Deny that needs a message
  * open TermsActivity instead.
  *
@@ -93,10 +93,26 @@ public final class ApprovalActivity extends Activity {
         return text == null ? null : text.toString();
     }
 
-    /** Runs `then` once the phone is unlocked, when the request asks for that; else at once. */
+    /**
+     * Whether a press dismisses the lock screen before it is signed. A deny never does: it is
+     * a dismissal, signed by the device key. A high-tier approval does not either: its
+     * fingerprint prompt (biometric's ConfirmActivity, shown when locked) runs over the lock
+     * screen and is the person's proof. A low-tier approval, signed by the device key with no
+     * one present, asks for the unlock when the request says so (requires_unlock).
+     */
+    static boolean unlocksFirst(String actionId, String tier, boolean requiresUnlock) {
+        if (actionId == null || actionId.endsWith("_DENY")) return false;
+        if ("high".equals(tier)) return false;
+        return requiresUnlock;
+    }
+
+    /** Runs `then` once the phone is unlocked, when the press needs that (unlocksFirst); else at once. */
     static void afterUnlock(Activity activity, JSONObject press, Runnable then) {
         KeyguardManager keyguard = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
-        if (press.optBoolean("requiresUnlock", true) && keyguard != null && keyguard.isKeyguardLocked()) {
+        JSONObject approval = press.optJSONObject("approval");
+        boolean unlock = unlocksFirst(press.optString("actionId", ""), approval == null ? "" : approval.optString("tier", ""),
+                press.optBoolean("requiresUnlock", true));
+        if (unlock && keyguard != null && keyguard.isKeyguardLocked()) {
             keyguard.requestDismissKeyguard(activity, new KeyguardManager.KeyguardDismissCallback() {
                 @Override public void onDismissSucceeded() { then.run(); }
                 @Override public void onDismissCancelled() { toast(activity, "Not sent: the phone stayed locked."); activity.finish(); }

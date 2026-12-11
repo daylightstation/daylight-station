@@ -55,12 +55,29 @@ final class ChannelPlan {
         return slug.isEmpty() || "null".equals(slug) ? DEFAULT_FAMILY : slug;
     }
 
-    /** The family's name in Settings: the producer's own words, or "General". */
+    /**
+     * The family's name in Settings, in sentence case: the producer's own words, or "General". A
+     * family sent as a bare id ("approvals", "household-alerts") reads "Approvals", "Household
+     * alerts"; words with the producer's own capitals ("DoNow approvals") are kept as written.
+     */
     static String familyLabel(String channel) {
         String f = family(channel);
         if (DEFAULT_FAMILY.equals(f) || channel == null) return "General";
         String trimmed = channel.trim();
-        return trimmed.length() > 40 ? trimmed.substring(0, 40) : trimmed;
+        if (trimmed.equals(trimmed.toLowerCase(Locale.ROOT))) trimmed = trimmed.replaceAll("[-_\\s]+", " ").trim();
+        if (trimmed.length() > 40) trimmed = trimmed.substring(0, 40).trim();
+        return trimmed.substring(0, 1).toUpperCase(Locale.ROOT) + trimmed.substring(1);
+    }
+
+    /**
+     * The name an existing push group should have, or null when it already reads right (or is not a
+     * push group). Groups made before familyLabel was sentence-cased carry the raw id ("approvals");
+     * creating a group again with the same id renames it, so this runs on every start.
+     */
+    static String renamed(String groupId, String currentName) {
+        if (groupId == null || !groupId.startsWith("push-")) return null;
+        String want = familyLabel(currentName == null || currentName.trim().isEmpty() ? groupId.substring(5) : currentName);
+        return want.equals(currentName) ? null : want;
     }
 
     static String groupId(String family) {

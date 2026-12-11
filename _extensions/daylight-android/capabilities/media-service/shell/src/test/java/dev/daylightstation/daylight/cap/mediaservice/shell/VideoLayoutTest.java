@@ -150,9 +150,9 @@ public class VideoLayoutTest {
         assertEquals(0, VideoLayout.errorBottomInset(LANDSCAPE_FULL, -5));
     }
 
-    /** A 16:9 picture in a tall stage sits against the deck, so the gap is above it and not between it and the seek bar. */
-    @Test public void aVideoFrameSitsOnTheDeckAndMusicStaysCentred() {
-        assertEquals(android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM, VideoLayout.frameGravity(true));
+    /** Full bleed in one column: every kind's media straight under the header (phone 362); centred in two panes. */
+    @Test public void theMediaSitsUnderTheHeaderInOneColumn() {
+        assertEquals(android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.TOP, VideoLayout.frameGravity(true));
         assertEquals(android.view.Gravity.CENTER, VideoLayout.frameGravity(false));
     }
 

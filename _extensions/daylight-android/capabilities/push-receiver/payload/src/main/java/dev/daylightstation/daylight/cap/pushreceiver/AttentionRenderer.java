@@ -4,6 +4,10 @@ package dev.daylightstation.daylight.cap.pushreceiver;
  * How loud a push is on this device, decided before anything is shown. Pure: the device's
  * state comes in as facts, so the whole clamp table runs in JVM tests.
  *
+ *   An approval request (category approval) is raised to full-screen whatever level it asked:
+ *   it opens the full-screen view with its answers, like an incoming call. The ack's
+ *   `requested` still says what home asked.
+ *
  *   rendered = the requested level, lowered in this order, the first reason kept for the ack:
  *     1. above push.attentionMax                       → attentionMax       device_max
  *     2. wake or full-screen while saving battery
@@ -74,7 +78,7 @@ final class AttentionRenderer {
     private AttentionRenderer() { }
 
     static Plan plan(Attention a, DeviceState s) {
-        String level = a.level;
+        String level = a.approval ? Attention.FULL_SCREEN : a.level;
         String reason = null;
         int max = Attention.rank(s.attentionMax);
         if (max < 0) max = Attention.rank(Attention.FULL_SCREEN);

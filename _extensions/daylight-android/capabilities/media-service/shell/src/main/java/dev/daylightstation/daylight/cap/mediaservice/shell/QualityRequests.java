@@ -50,6 +50,43 @@ final class QualityRequests {
         return "dash".equals(format) ? DASH : HLS;
     }
 
+    /** {@code mime}, or what {@code url} says by itself when it is missing. */
+    static String orFromUrl(String mime, String url) {
+        return mime != null && !mime.isEmpty() ? mime : mimeForUrl(url);
+    }
+
+    /** The neutral route's path: a content id ({@code source:...}) as its first segment, unlike a singalong file under it. */
+    private static final java.util.regex.Pattern NEUTRAL = java.util.regex.Pattern.compile("/api/v1/stream/[a-z][a-z0-9-]*(:|%3a)");
+
+    /**
+     * The MIME an address says by itself, for when nothing else does (defence in depth, phone 361): a Plex transcode
+     * ({@code start.m3u8}, {@code start.mpd}) or any {@code .m3u8}/{@code .mpd}, and the neutral route asked at a rung or
+     * Audio only (HLS, DASH when its {@code format} or {@code protocol} says so). Null for anything that may be a file:
+     * the neutral route at "auto" (it may answer the file itself), a proxied file, an audio rendition.
+     */
+    static String mimeForUrl(String url) {
+        if (url == null || url.isEmpty()) return null;
+        int q = url.indexOf('?');
+        String path = (q < 0 ? url : url.substring(0, q)).toLowerCase(java.util.Locale.ROOT);
+        String query = q < 0 ? "" : url.substring(q + 1);
+        if (path.endsWith(".m3u8")) return HLS;
+        if (path.endsWith(".mpd")) return DASH;
+        if (!NEUTRAL.matcher(path).find()) return null;
+        String quality = param(query, "quality");
+        if (quality == null || ContextQuality.AUTO.equals(ContextQuality.qualityId(quality))) return null;
+        String format = param(query, "format");
+        if (format == null) format = param(query, "protocol");
+        return mimeFor(format);
+    }
+
+    private static String param(String query, String name) {
+        for (String part : query.split("&")) {
+            int eq = part.indexOf('=');
+            if (eq > 0 && part.substring(0, eq).equals(name)) return part.substring(eq + 1);
+        }
+        return null;
+    }
+
     /**
      * Where the item plays at {@code quality}; null when it cannot (no quality request, or not a quality id).
      *
@@ -67,8 +104,8 @@ final class QualityRequests {
         if (ContextQuality.AUTO.equals(q)) {
             if (answerUrl == null || answerUrl.isEmpty()) return null;
             return answerStream
-                    ? new Plan(StreamSessions.urlFor(answerUrl, newSession), answerUrl, newSession, answerMime)
-                    : new Plan(answerUrl, null, null, answerMime);
+                    ? new Plan(StreamSessions.urlFor(answerUrl, newSession), answerUrl, newSession, orFromUrl(answerMime, answerUrl))
+                    : new Plan(answerUrl, null, null, orFromUrl(answerMime, answerUrl));
         }
         String request = withQuality(qualityRequest, q);
         return new Plan(StreamSessions.urlFor(request, newSession), request, newSession, mimeFor(format));

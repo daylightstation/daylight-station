@@ -1,0 +1,307 @@
+package dev.daylightstation.daylight.cap.mediaservice.shell;
+
+import static org.junit.Assert.*;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
+
+import org.junit.Test;
+
+import dev.daylightstation.daylight.shellkit.ThemeColors;
+
+/**
+ * Now playing's frame (2026-12-11) as a layout dump: the rows of each state in order, and the measures the
+ * activity reads from NowPlayingFrame. There is no Robolectric here, so the activity's own source is read for
+ * the elements that must be gone and the measures it must take from the frame.
+ */
+public class NowPlayingFrameTest {
+    private static String activity() throws Exception {
+        Path p = Paths.get("src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java");
+        return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+    }
+
+    private static List<String> ids(NowPlayingFrame.Face f, boolean pad, boolean volume, boolean mismatch) {
+        return NowPlayingFrame.ids(NowPlayingFrame.rows(f, pad, volume, mismatch));
+    }
+
+    /** Each kind's rows: the media straight under the header, the leftover, then the stack on the bottom of the screen. */
+    @Test public void eachKindsRowsInOrder() {
+        for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values())
+            System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
+                ids(NowPlayingFrame.Face.MOVIE, false, true, false));
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "bar", "times", "transport", "bottom-row"),
+                ids(NowPlayingFrame.Face.EPISODE, false, true, false));
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
+                ids(NowPlayingFrame.Face.MUSIC, false, false, false));
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "book", "author", "chapter", "bar", "times", "rail", "transport", "bottom-row"),
+                ids(NowPlayingFrame.Face.SPOKEN, false, false, false));
+    }
+
+    /** A film's face: the title first, then "1990 · 1 h 43 min"; no cast line at all. Music's artist is under its title. */
+    @Test public void theContextBlockLeadsWithTheTitle() {
+        assertEquals(Arrays.asList("title", "detail"), NowPlayingFrame.context(NowPlayingFrame.Face.MOVIE));
+        assertFalse(NowPlayingFrame.context(NowPlayingFrame.Face.MOVIE).contains("artist"));
+        List<String> music = NowPlayingFrame.context(NowPlayingFrame.Face.MUSIC);
+        assertTrue("the artist under the title, never above", music.indexOf("title") < music.indexOf("artist"));
+        assertEquals(NowPlayingFrame.Face.MOVIE, NowPlayingFrame.face(true, false, false));
+        assertEquals(NowPlayingFrame.Face.EPISODE, NowPlayingFrame.face(true, true, false));
+        assertEquals(NowPlayingFrame.Face.EPISODE, NowPlayingFrame.face(false, true, true));
+        assertEquals(NowPlayingFrame.Face.SPOKEN, NowPlayingFrame.face(false, false, true));
+        assertEquals(NowPlayingFrame.Face.MUSIC, NowPlayingFrame.face(false, false, false));
+        assertEquals(NowPlayingFrame.META_SP, NowPlayingFrame.detailSp(NowPlayingFrame.Face.MOVIE));
+        assertEquals(NowPlayingFrame.SECONDARY_SP, NowPlayingFrame.detailSp(NowPlayingFrame.Face.MUSIC));
+    }
+
+    @Test public void aFilmsLine() {
+        long m = 60_000;
+        assertEquals("1990 \u00b7 1 h 43 min", NowPlayingFrame.movieLine(1990, 103 * m + 12_000));
+        assertEquals("1990", NowPlayingFrame.movieLine(1990, 0));
+        assertEquals("1 h 43 min", NowPlayingFrame.movieLine(0, 103 * m));
+        assertEquals("2 h", NowPlayingFrame.movieLine(0, 120 * m));
+        assertEquals("", NowPlayingFrame.movieLine(0, 0));
+    }
+
+    /**
+     * No dead band (phone 362: 110 dp of nothing between "1990" and the bar; phone 366: about 70 dp between
+     * "Episode 12 of 31 · How to Talk to Kids" and the bar, the status line's reserved row and its two gaps): the
+     * media sits straight under the header, the leftover height straight after it with the status line laid over
+     * its foot, then the stack on the bottom of the screen. The last line of the context block is 8 dp from the bar
+     * (or the pad) with no row between them, no gap anywhere in the stack is over 24 dp, nothing under the bottom row.
+     */
+    @Test public void noBandBetweenTheBlockAndTheBar() {
+        for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
+            for (boolean mismatch : new boolean[] { false, true }) {
+                List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, false, mismatch);
+                List<String> ids = NowPlayingFrame.ids(rows);
+                assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
+                assertEquals(ids.indexOf("header") + 1, ids.indexOf("media"));
+                assertEquals("the leftover is between the media and the block", ids.indexOf("media") + 1, ids.indexOf("flex"));
+                assertEquals("the status line lies over the leftover's foot", ids.indexOf("flex") + 1, ids.indexOf("status"));
+                assertEquals(0, rows.get(ids.indexOf("status")).gapAboveDp);
+                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("status") + 1));
+                assertNotEquals("nothing under the bottom row", "flex", ids.get(ids.size() - 1));
+                for (NowPlayingFrame.Row r : rows)
+                    assertTrue(f + ": " + r + " is more than 24 dp below the row above it", r.gapAboveDp <= 24);
+                List<String> block = NowPlayingFrame.context(f);
+                int last = ids.indexOf(block.get(block.size() - 1));
+                int control = ids.indexOf(pad ? "pad" : "bar");
+                assertEquals(f + ": nothing between the block and the " + (pad ? "pad" : "bar"), last + 1, control);
+                assertEquals(f + ": the block is 8 dp from the control", 8, rows.get(control).gapAboveDp);
+            }
+    }
+
+    /** The block reserves its height from the first frame: a title's most lines, a tappable line's 48 dp. */
+    @Test public void theBlockReservesItsMostLines() {
+        // At 3x: the title 3 lines of 29 px... a 15 sp line 20 px, a 48 dp target 144 px.
+        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, true, true);
+        assertEquals(144 + 3 * 87 + 144, episode);
+        assertEquals(60 + 3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, false, false));
+        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, false));
+        System.out.println("Now playing, an episode's block at 3x: " + episode + " px reserved");
+    }
+
+    @Test public void theAmberLineOnlyOnAMismatch() {
+        assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, false, false).contains("speed-line"));
+        List<String> rows = ids(NowPlayingFrame.Face.EPISODE, false, false, true);
+        System.out.println("Now playing, Player, rate mismatch: " + rows);
+        assertEquals(rows.indexOf("times") + 1, rows.indexOf("speed-line"));
+    }
+
+    /** D-pad: the pad in the player's place, Vol − / Vol + under the context block; in Player the keys do it. */
+    @Test public void padRowsCarryTheVolume() {
+        List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
+        System.out.println("Now playing, D-pad: " + rows);
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "volume", "pad"), rows);
+        assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
+        assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
+    }
+
+    /** Full bleed: the window's width at the media's own shape; short of height it is cropped, never narrowed or letterboxed. */
+    @Test public void theMediaIsFullBleed() {
+        // A 1080 px phone: a 1.85:1 film, a 16:9 still, a square cover.
+        assertArrayEquals(new int[] { 1080, 584 }, NowPlayingFrame.mediaBox(1080, 1400, 1 / 1.85f, 0));
+        assertArrayEquals(new int[] { 1080, 608 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, 0));
+        assertArrayEquals(new int[] { 1080, 1080 }, NowPlayingFrame.mediaBox(1080, 1400, 1f, 0));
+        // Short of height: full width, cropped to a rail (phone 366 narrowed a live video to 1008 px instead).
+        assertArrayEquals(new int[] { 1080, 800 }, NowPlayingFrame.mediaBox(1080, 800, 1f, 0));
+        assertArrayEquals(new int[] { 1080, 567 }, NowPlayingFrame.mediaBox(1080, 567, 9 / 16f, 0));
+        // A screen's art: capped (200 dp at 2.625), full width.
+        assertArrayEquals(new int[] { 1080, 525 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, 525));
+        // The video never grows past its full-bleed width: the rest is the leftover's.
+        assertEquals(608, NowPlayingFrame.mediaBox(1080, 3000, 9 / 16f, 0)[1]);
+    }
+
+    @Test public void theFullscreenButton() {
+        assertEquals(48, NowPlayingFrame.FULLSCREEN_DP);
+        assertEquals(8, NowPlayingFrame.FULLSCREEN_INSET_DP);
+        assertEquals("black", 0, NowPlayingFrame.FULLSCREEN_BACKING & 0x00ffffff);
+        assertEquals("45 %", 0.45, ((NowPlayingFrame.FULLSCREEN_BACKING >>> 24) & 0xff) / 255.0, 0.005);
+    }
+
+    /** Next with nothing after it is hidden (its place kept); Previous always restarts. */
+    @Test public void nextHidesWhenNothingFollows() {
+        assertTrue(NowPlayingFrame.nextShown(true));
+        assertFalse(NowPlayingFrame.nextShown(false));
+    }
+
+    // ── colour: the app's accent on the disc, a subtle page tint, contrast measured ──
+
+    private static final ThemeColors DARK = new ThemeColors(true, 0xff0F1916, 0xff18241F, 0xffE6F2EC, 0xff4FC99A,
+            0xff8fb3a6, 0xffe5484d, 0xffe0a03a);
+    private static final ThemeColors LIGHT = new ThemeColors(false, 0xffF4F7F4, 0xffFFFFFF, 0xff14382F, 0xff125B47,
+            0xff3d6b5c, 0xffc62828, 0xffa86200);
+    /** Covers from every corner: Home Alone's red-brown, pure primaries, white, black, a yellow. */
+    private static final int[] COVERS = { 0xff6b3a36, 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff, 0xff000000,
+            0xffffd400, 0xff4FC99A, 0xff808080 };
+
+    @Test public void thePlayDiscReadsOnEveryPage() {
+        for (ThemeColors app : new ThemeColors[] { DARK, LIGHT }) {
+            int disc = NowPlayingFrame.disc(app);
+            assertEquals("the app's accent, never the cover's", app.primary, disc);
+            double ink = ThemeColors.contrast(NowPlayingFrame.discInk(app), disc);
+            System.out.printf("%s: disc #%06X, glyph #%06X on it %.2f:1%n", app.dark ? "dark" : "light", disc & 0xffffff,
+                    NowPlayingFrame.discInk(app) & 0xffffff, ink);
+            assertTrue("the glyph on the disc " + ink, ink >= 4.5);
+            double worst = Double.MAX_VALUE;
+            for (int cover : COVERS) {
+                int page = NowPlayingFrame.pageColor(app.background, cover, app.dark);
+                double c = ThemeColors.contrast(disc, page);
+                worst = Math.min(worst, c);
+                assertTrue(String.format("disc on the page tinted by #%06X: %.2f", cover & 0xffffff, c), c >= 4.5);
+            }
+            System.out.printf("%s: disc on the untinted page %.2f:1, on the worst tinted page %.2f:1%n", app.dark ? "dark" : "light",
+                    ThemeColors.contrast(disc, app.background), worst);
+        }
+    }
+
+    /** The art tints the page by at most 12 % over the base; no cover, no tint. */
+    @Test public void thePageTintIsSubtle() {
+        for (ThemeColors app : new ThemeColors[] { DARK, LIGHT }) {
+            assertEquals(app.background, NowPlayingFrame.pageColor(app.background, dev.daylightstation.daylight.shellkit.CoverColor.NONE, app.dark));
+            for (int cover : COVERS) {
+                int page = NowPlayingFrame.pageColor(app.background, cover, app.dark);
+                for (int shift : new int[] { 16, 8, 0 }) {
+                    int b = (app.background >> shift) & 0xff, c = (cover >> shift) & 0xff, p = (page >> shift) & 0xff;
+                    assertTrue("at most 12 % of the way to the cover", Math.abs(p - b) <= Math.ceil(Math.abs(c - b) * 0.12));
+                }
+            }
+        }
+        assertEquals(0.12, NowPlayingFrame.TINT_MAX, 1e-9);
+        assertTrue(NowPlayingFrame.TINT_LIGHT <= NowPlayingFrame.TINT_MAX);
+    }
+
+    @Test public void theToggleNamesTheOtherFace() {
+        assertEquals("D-pad", NowPlayingFrame.padToggle(false));
+        assertEquals("Player", NowPlayingFrame.padToggle(true));
+    }
+
+    /** One quiet row, sentence case: Queue · Speed · Quality (only when it can change) · WHERE; More is the header's. */
+    @Test public void theBottomRow() {
+        List<NowPlayingFrame.Control> local = NowPlayingFrame.bottomRow(false, "2×", "Auto", "This phone");
+        System.out.println("Bottom row, this phone's video: " + local);
+        assertEquals(Arrays.asList("queue", "speed", "quality", "where"), ids(local));
+        assertEquals("This phone \u25be", local.get(3).label);
+        List<NowPlayingFrame.Control> screen = NowPlayingFrame.bottomRow(false, "2×", "", "Office");
+        System.out.println("Bottom row, a screen: " + screen);
+        assertEquals(Arrays.asList("queue", "speed", "where"), ids(screen));
+        assertEquals("2×", screen.get(1).label);
+        assertEquals("Office \u25be", screen.get(2).label);
+        for (NowPlayingFrame.Control c : local) {
+            assertFalse("no ALL-CAPS labels: " + c.label, c.label.matches("[A-Z]{2,}.*"));
+            assertNotEquals("More is the header's", "more", c.id);
+        }
+        assertEquals("Chapters", NowPlayingFrame.bottomRow(true, "1×", "", "Office").get(0).label);
+        // No session: no WHERE chip and nothing of HOW (speed, quality).
+        assertEquals(Arrays.asList("queue"), ids(NowPlayingFrame.bottomRow(false, null, "Auto", null)));
+    }
+
+    private static List<String> ids(List<NowPlayingFrame.Control> row) {
+        List<String> out = new java.util.ArrayList<>();
+        for (NowPlayingFrame.Control c : row) out.add(c.id);
+        return out;
+    }
+
+    /** The header: the view switcher, a screen's D-pad toggle, More. No close, no search icon, no state word. */
+    @Test public void theHeaderIsAFlatRow() {
+        assertEquals(Arrays.asList("view", "more"), NowPlayingFrame.header(false));
+        assertEquals(Arrays.asList("view", "pad-toggle", "more"), NowPlayingFrame.header(true));
+        assertEquals("This phone", NowPlayingFrame.chipName(PlayButton.PHONE, "This phone", ""));
+        assertEquals("This phone", NowPlayingFrame.chipName("", "", ""));
+        assertEquals("Office", NowPlayingFrame.chipName("office-tv", "Office Screen", ""));
+        assertEquals("Piano", NowPlayingFrame.chipName("yellow-room-tablet", "Piano Tablet", "Piano"));
+        assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
+        assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
+        assertEquals("Playing on Office Screen. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen"));
+        assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
+    }
+
+    /** More: shuffle and repeat first (not for a course), then search, then a screen's Turn off. */
+    @Test public void moreHoldsHowSearchAndPower() {
+        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false, false));
+        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false, false));
+        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false, false));
+        assertEquals(Arrays.asList("search", "power"), NowPlayingFrame.moreRows(true, true, false, true, true));
+        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false, false));
+    }
+
+    /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
+    @Test public void theMeasures() {
+        assertEquals(Arrays.asList(12, 13, 15, 22), NowPlayingFrame.typeScale());
+        assertEquals(20, NowPlayingFrame.MARGIN_DP);
+        for (int dp : new int[] { NowPlayingFrame.MARGIN_DP, NowPlayingFrame.GAP_IN_GROUP_DP, NowPlayingFrame.GAP_BETWEEN_GROUPS_DP,
+                NowPlayingFrame.GAP_STATUS_DP, NowPlayingFrame.TARGET_DP, NowPlayingFrame.TRANSPORT_DP, NowPlayingFrame.PLAY_DP,
+                NowPlayingFrame.TARGET_GAP_DP, NowPlayingFrame.REMOTE_ART_MAX_DP })
+            assertEquals(dp + " dp is on the 4 dp grid", 0, dp % 4);
+        assertTrue(NowPlayingFrame.TARGET_DP >= 48);
+        assertTrue(NowPlayingFrame.TRANSPORT_DP >= 56);
+        assertTrue("play is the largest target", NowPlayingFrame.PLAY_DP > NowPlayingFrame.TRANSPORT_DP);
+        assertTrue(NowPlayingFrame.TARGET_GAP_DP >= 8);
+        assertTrue(NowPlayingFrame.GAP_BETWEEN_GROUPS_DP > NowPlayingFrame.GAP_IN_GROUP_DP);
+    }
+
+    /** The removed elements stay removed: the chips, the segmented switch, the strip, the spacer, the caps labels. */
+    @Test public void theRemovedElementsAreGone() throws Exception {
+        String src = activity();
+        for (String gone : new String[] { "buildContextRow", "contextChip", "viewSeason", "viewShow", "padSwitch",
+                "switchSide", "playerSide", "deckSpacer", "applyRemoteStrip", "REMOTE_STRIP_DP", "setFill(",
+                "\"SPEED\"", "\"QUEUE\"", "\"QUALITY\"", "\"CHAPTERS\"", "\"elapsed\")", "chipWords",
+                "setAutoSizeTextTypeUniformWithConfiguration(10, 14", "Move playback here", "Just control it",
+                "switchChoices", "dismiss(\"chevron\")", "reachLabel", "moreChip", "searchButton" })
+            assertFalse("still in NowPlayingActivity: " + gone, src.contains(gone));
+    }
+
+    /**
+     * Phone 362's faults stay fixed: no centred text block, no blurred cover behind the page, no cover-coloured
+     * theme, no tile round the media, and the bar's time scale reserves no band at rest.
+     */
+    @Test public void phone362StaysFixed() throws Exception {
+        String src = activity();
+        for (String gone : new String[] { "centred()", "Gravity.CENTER_HORIZONTAL);\n        t.setMaxLines", "withAccent(",
+                "backdrop.setImageBitmap", "backdropFade", "paintArtTile", "alignNames" })
+            assertFalse("still in NowPlayingActivity: " + gone, src.contains(gone));
+        assertTrue("the disc is the frame's colour", src.contains("NowPlayingFrame.disc(t.colors)"));
+        assertTrue("the page tint is the frame's", src.contains("NowPlayingFrame.pageColor("));
+        assertTrue("the media's box is the frame's", src.contains("NowPlayingFrame.mediaBox("));
+        assertTrue("Next is hidden, not greyed", src.contains("NowPlayingFrame.nextShown("));
+        String bar = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/WaveformBar.java")), StandardCharsets.UTF_8);
+        assertFalse("the time scale's band takes no room at rest", bar.contains("hasScale() ? Math.round(SCALE_DP"));
+    }
+
+    /** The player face's words take their sizes from the frame's scale, not the house type roles. */
+    @Test public void thePlayerFaceUsesTheScale() throws Exception {
+        String src = activity();
+        for (String styled : new String[] {
+                "npStyle(title, NowPlayingFrame.TITLE_SP", "npStyle(artistLine, NowPlayingFrame.SECONDARY_SP",
+                "npStyle(albumLine, NowPlayingFrame.detailSp(", "npStyle(status, NowPlayingFrame.META_SP",
+                "npStyle(elapsed, NowPlayingFrame.TIMES_SP", "npStyle(remaining, NowPlayingFrame.TIMES_SP",
+                "npStyle(v, NowPlayingFrame.LABEL_SP", "npStyle(padToggle, NowPlayingFrame.LABEL_SP" })
+            assertTrue("not styled from the scale: " + styled, src.contains(styled));
+        assertTrue(src.contains("elapsed.setFontFeatureSettings(\"tnum\")"));
+    }
+}

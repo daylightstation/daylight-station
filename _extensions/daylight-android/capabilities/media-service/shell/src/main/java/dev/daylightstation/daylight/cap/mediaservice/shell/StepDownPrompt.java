@@ -1,7 +1,7 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * The short message Now playing shows when an automatic step down happens (the approved frame, 2026-12-10):
+ * The short message Now playing shows when an automatic step down happens (the frame of 2026-12-11):
  * "Auto switched to 480p" with the action "Keep 720p", for {@link #SHOW_MS}. After that the amber chip says it
  * and the quality sheet still offers Keep. Once per step: a step is the item and how many steps this play has
  * taken. A step older than {@link #SHOW_MS} (Now playing opened later) is not news. Pure; main thread.

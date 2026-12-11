@@ -35,6 +35,17 @@ describe('ConfigMediaScreenCatalog', () => {
       { id: 'fleet:piano-tablet', screenId: 'piano-tablet', name: 'Piano Tablet', room: null, type: 'android-tablet', wakeable: true, power: 'screen', volume: false },
     ]);
   });
+  it('carries devices.yml short_name as shortName, and leaves it out when unset or blank', () => {
+    const catalog = new ConfigMediaScreenCatalog({ configService: { getHouseholdDevices: () => ({ devices: {
+      'yellow-room-tablet': { name: 'Piano Tablet', short_name: ' Piano ', type: 'android-tablet', content_control: { provider: 'daylight-android' } },
+      'office-tv': { name: 'Office Screen', type: 'linux-pc', fleet: {} },
+      'den-tv': { name: 'Den TV', short_name: '  ', type: 'shield-tv', fleet: {} },
+    } }) } });
+    const [piano, office, den] = catalog.list();
+    expect(piano.shortName).toBe('Piano');
+    expect(office).not.toHaveProperty('shortName');
+    expect(den).not.toHaveProperty('shortName');
+  });
   it('an unreadable device config is an empty list', () => {
     expect(new ConfigMediaScreenCatalog({ configService: { getHouseholdDevices: () => null } }).list()).toEqual([]);
   });

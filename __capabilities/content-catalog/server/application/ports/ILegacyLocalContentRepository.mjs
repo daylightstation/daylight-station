@@ -14,6 +14,8 @@ export class ILegacyLocalContentRepository {
   createPlaceholder(_mediaKey) { throw new Error('Not implemented'); }
   getCollectionCover(_adapter, _collection, _subPath) { throw new Error('Not implemented'); }
   getCollectionIcon(_adapter, _collection) { throw new Error('Not implemented'); }
+  /** Optional: the picture embedded in a collection folder's first track, `{buffer, mimeType}` or null. */
+  async getEmbeddedCollectionCover(_adapter, _collection, _subPath) { return null; }
 }
 
 export default ILegacyLocalContentRepository;

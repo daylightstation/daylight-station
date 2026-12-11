@@ -152,6 +152,13 @@ export class LegacyLocalContentRepository extends ILegacyLocalContentRepository 
     return { value: filePath ? resourceFromPath(filePath, 'image/jpeg') : null };
   }
 
+  /** The picture embedded in a collection folder's first track ({buffer, mimeType}), or null. */
+  async getEmbeddedCollectionCover(adapterName, collection, subPath) {
+    const adapter = this.registry?.get(adapterName);
+    if (typeof adapter?.resolveEmbeddedCover !== 'function') return null;
+    return adapter.resolveEmbeddedCover(collection, subPath);
+  }
+
   getCollectionIcon(adapterName, collection) {
     const adapter = this.registry?.get(adapterName);
     if (!adapter?.resolveCollectionIcon) return { error: 'unsupported' };

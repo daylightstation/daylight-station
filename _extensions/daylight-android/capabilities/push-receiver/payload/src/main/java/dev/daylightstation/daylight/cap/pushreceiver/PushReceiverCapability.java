@@ -41,7 +41,8 @@ import java.util.concurrent.TimeUnit;
  *
  * An approval push is answered on the phone: the shell's approval screens hand a press to
  * the port `push-approval` (ApprovalPort), which signs the decision with this phone's
- * confirmed key (a fingerprint for a high-tier request) and posts it home.
+ * confirmed key (a fingerprint to approve a high-tier request; a deny never asks for one)
+ * and posts it home.
  *
  * Battery: BatteryWatch keeps the link within push.budget.*. Over budget it turns economy
  * on: the background hello every 15 min with economy: true, and wake or full-screen pushes

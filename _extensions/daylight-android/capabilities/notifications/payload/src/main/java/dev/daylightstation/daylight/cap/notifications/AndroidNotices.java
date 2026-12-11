@@ -42,7 +42,9 @@ final class AndroidNotices implements NotificationsCapability.NoticeSink {
         NotificationChannel uploads = new NotificationChannel("daylight_" + LocalNotices.UPLOADS, "Uploads", NotificationManager.IMPORTANCE_LOW);
         uploads.setGroup(group);
         m.createNotificationChannel(uploads);
-        NotificationChannel general = new NotificationChannel("daylight_" + LocalNotices.GENERAL, "General", NotificationManager.IMPORTANCE_DEFAULT);
+        // Never "General": the household's own pushes have a "General" family on the same page (This device).
+        // Creating the channel again with a new name renames it on phones that already have it.
+        NotificationChannel general = new NotificationChannel("daylight_" + LocalNotices.GENERAL, "Setup and app notices", NotificationManager.IMPORTANCE_DEFAULT);
         general.setGroup(group);
         m.createNotificationChannel(general);
     }
@@ -71,7 +73,17 @@ final class AndroidNotices implements NotificationsCapability.NoticeSink {
                     PendingIntent.getActivity(context, notice.androidId() + 1_000_000, action,
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
+        if (!personAllows(notice.androidChannel())) return;
         m.notify(notice.androidId(), builder.build());
+    }
+
+    /** The person's own switch for the category on This device; an older shell without it allows all. */
+    private boolean personAllows(String channel) {
+        try {
+            return dev.daylightstation.daylight.shellkit.NotificationChoices.allows(context, channel);
+        } catch (LinkageError olderShell) {
+            return true;
+        }
     }
 
     @Override public void cancel(int androidId) {

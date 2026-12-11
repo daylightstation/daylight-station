@@ -8,11 +8,15 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
  * cover's slot only: on a real 1080x2340 phone, about a row and a half. Pure.
  */
 final class QueueChrome {
-    final boolean deck, strip;
+    /**
+     * {@code header}: the player's header (its view switcher, ⋮). The open queue in one column has its own
+     * one header, ‹ Queue and its ⋮ (2026-12-11): no device switcher over a list of what plays next.
+     */
+    final boolean deck, strip, header;
 
-    private QueueChrome(boolean deck, boolean strip) { this.deck = deck; this.strip = strip; }
+    private QueueChrome(boolean deck, boolean strip, boolean header) { this.deck = deck; this.strip = strip; this.header = header; }
 
-    static QueueChrome of(boolean queueOpen) { return queueOpen ? new QueueChrome(false, true) : new QueueChrome(true, false); }
+    static QueueChrome of(boolean queueOpen) { return queueOpen ? new QueueChrome(false, true, false) : new QueueChrome(true, false, true); }
 
     /** In two panes (NowPlayingPanes) the deck stays beside the open queue, so there is no strip. */
     static QueueChrome of(boolean queueOpen, boolean twoPane) { return twoPane ? of(false) : of(queueOpen); }
@@ -23,7 +27,7 @@ final class QueueChrome {
      * deck stays beside the text.
      */
     static QueueChrome of(boolean queueOpen, boolean textOpen, boolean twoPane) {
-        if (textOpen && !twoPane) return new QueueChrome(false, false);
+        if (textOpen && !twoPane) return new QueueChrome(false, false, true);
         return of(queueOpen, twoPane);
     }
 

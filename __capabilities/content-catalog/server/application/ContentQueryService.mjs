@@ -1193,6 +1193,53 @@ export class ContentQueryService extends IContentQueryPort {
   }
 
   /**
+   * How far the household is through each child of a container (a show's
+   * seasons), from its own progress with the same 90 % line as the episode rows
+   * (`watched` from the watch-state merge), not the media server's
+   * viewedLeafCount. The container's leaves are read once (getContainerLeaves)
+   * and the progress once, then grouped by each leaf's `metadata.parentId`.
+   * `remainingSeconds` is what is left of every unfinished leaf: all of an
+   * unstarted one, the rest of one in progress.
+   * @param {string} source
+   * @param {string} containerId - `<source>:<id>` or the bare id
+   * @returns {Promise<Record<string, {leafCount: number, viewedLeafCount: number, inProgressCount: number, remainingSeconds: number}>>}
+   *   keyed by the child's content id; {} when the source cannot list leaves or the read fails.
+   */
+  async childWatchCounts(source, containerId) {
+    const raw = String(containerId ?? '');
+    const localId = raw.startsWith(`${source}:`) ? raw.slice(source.length + 1) : raw;
+    const compoundId = `${source}:${localId}`;
+    try {
+      const resolution = this.#contentCatalog.resolveSource(source, localId);
+      if (!resolution || typeof this.#contentCatalog.getContainerLeaves !== 'function') return {};
+      const leaves = await this.#contentCatalog.getContainerLeaves(resolution, localId);
+      if (!Array.isArray(leaves) || leaves.length === 0) return {};
+      const enriched = await this.#enrichWithWatchState(leaves, source, compoundId);
+      const out = {};
+      for (const leaf of enriched) {
+        const parentId = leaf.metadata?.parentId;
+        if (parentId == null || parentId === '') continue;
+        const key = `${source}:${parentId}`;
+        const counts = out[key] ??= { leafCount: 0, viewedLeafCount: 0, inProgressCount: 0, remainingSeconds: 0 };
+        counts.leafCount += 1;
+        if (leaf.watched === true) {
+          counts.viewedLeafCount += 1;
+          continue;
+        }
+        const duration = Number(leaf.duration) || 0;
+        const playhead = Math.max(0, Number(leaf.playhead) || 0);
+        if ((Number(leaf.percent) || 0) > 0) counts.inProgressCount += 1;
+        counts.remainingSeconds += Math.max(0, Math.round(duration - playhead));
+      }
+      this.#logger.debug?.('content-query.child-watch-counts', { containerId: compoundId, leaves: enriched.length, children: Object.keys(out).length });
+      return out;
+    } catch (error) {
+      this.#logger.warn?.('content-query.child-watch-counts.failed', { containerId: compoundId, error: error.message });
+      return {};
+    }
+  }
+
+  /**
    * Resolve a query to playable items with selection applied.
    * @param {string} source - Source name
    * @param {string} localId - Local ID/path within source

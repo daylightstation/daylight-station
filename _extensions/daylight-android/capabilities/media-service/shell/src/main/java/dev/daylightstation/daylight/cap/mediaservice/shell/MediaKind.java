@@ -265,6 +265,16 @@ final class MediaKind {
         return video ? VIDEO : longForm ? SPOKEN : MUSIC;
     }
 
+    /**
+     * Now playing's face (phone 361): {@link #kindOf}, except that an episode of a show or a course ({@code showEpisode}:
+     * its item names a show) is never music, even when it plays as its sound alone (an audio rendition): it takes
+     * the course face, with speed and jumps and no lyrics, repeat or format line. A video stays a video at any
+     * quality, Audio only included (its flag survives the quality swap and a restore).
+     */
+    static String faceOf(boolean video, boolean showEpisode, boolean longForm) {
+        return kindOf(video, longForm || showEpisode);
+    }
+
     /** Kinds held in their own order (no shuffle, no repeat-all, no radio): spoken word and video. */
     static boolean keepsOrder(String kind) { return SPOKEN.equals(kind) || VIDEO.equals(kind); }
 

@@ -19,7 +19,12 @@ import java.util.List;
  * Not exported: only this app starts it (the notification's actions included).
  */
 public final class KeepService extends DownloadService {
-    private static final String CHANNEL = "daylight_downloads";
+    /**
+     * The running-download card's own channel ("Downloading"), apart from daylight_downloads (the keep and undo
+     * notices): a foreground service's card must show while it runs, so its channel is never one of the switchable
+     * ones (NotificationChoices shows it while running), and switching Downloads off hides only the notices.
+     */
+    static final String CHANNEL = "daylight_downloads_running";
     private static final int NOTIFICATION_ID = 7203;
 
     private static final String ACTION_TRY_AGAIN = "dev.daylightstation.daylight.keep.TRY_AGAIN";
@@ -28,7 +33,7 @@ public final class KeepService extends DownloadService {
     private final Runnable liveChanged = this::updateNotification;
 
     public KeepService() {
-        super(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL, CHANNEL, R.string.daylight_downloads_channel, 0);
+        super(NOTIFICATION_ID, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL, CHANNEL, R.string.daylight_downloads_running_channel, 0);
     }
 
     @Override public void onCreate() {

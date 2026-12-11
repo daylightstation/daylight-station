@@ -52,3 +52,24 @@ describe('local-content API translation', () => {
     expect(response.headers['content-type']).toMatch(/^image\/png/);
   });
 });
+
+// A collection with no cover file serves the picture embedded in its first track
+// (Remedy's poems, 2026-12-11) at the same collection-cover url.
+describe('collection-cover: embedded picture', () => {
+  it('sends the bytes with their content type', async () => {
+    const buffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]);
+    const localContentService = { getCollectionCover: vi.fn(async () => ({ kind: 'found', value: { buffer, mimeType: 'image/jpeg' } })) };
+    const response = await request(appFor(localContentService))
+      .get('/api/v1/local-content/collection-cover/readalong/poetry/remedy')
+      .expect(200);
+    expect(localContentService.getCollectionCover).toHaveBeenCalledWith('readalong', 'poetry', 'remedy');
+    expect(response.headers['content-type']).toMatch(/^image\/jpeg/);
+    expect(response.headers['cache-control']).toBe('public, max-age=86400');
+    expect(Buffer.compare(response.body, buffer)).toBe(0);
+  });
+
+  it('still 404s when neither a file nor an embedded picture is found', async () => {
+    const localContentService = { getCollectionCover: vi.fn(async () => ({ kind: 'not_found', collection: 'poetry', subPath: 'remedy' })) };
+    await request(appFor(localContentService)).get('/api/v1/local-content/collection-cover/readalong/poetry/remedy').expect(404);
+  });
+});

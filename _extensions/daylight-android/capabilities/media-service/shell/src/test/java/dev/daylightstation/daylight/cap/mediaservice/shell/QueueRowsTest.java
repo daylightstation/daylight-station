@@ -15,6 +15,7 @@ import java.util.Random;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /** The queue screen's sections (spec §4). */
@@ -41,7 +42,7 @@ public class QueueRowsTest {
         player.current = 1; q.onTransition(1);
         player.current = 2; q.onTransition(2);
         List<Row> rows = QueueRows.build(q, false, Collections.emptySet());
-        assertEquals(Arrays.asList("History · 2", "Now playing", "Next from Snakes & Arrows"), headers(rows));
+        assertEquals(Arrays.asList("History · 2", "Next from Snakes & Arrows"), headers(rows));
         assertEquals(Kind.END, rows.get(rows.size() - 1).kind);
         for (Row r : rows) assertTrue(r.region != Region.HISTORY || r.kind == Kind.HEADER);
         List<Row> open = QueueRows.build(q, true, Collections.emptySet());
@@ -50,10 +51,10 @@ public class QueueRowsTest {
 
     @Test public void queuedByYouShowsOnlyWhenNotEmptyAndAGroupIsOneRowUntilOpened() {
         q.replace(album("a", 3), 0, -1, 0, "A", "c:a", null, false);
-        assertEquals(Arrays.asList("Now playing", "Next from A"), headers(QueueRows.build(q, false, Collections.emptySet())));
+        assertEquals(Arrays.asList("Next from A"), headers(QueueRows.build(q, false, Collections.emptySet())));
         q.add(album("s", 13), false, "Snakes & Arrows");
         List<Row> rows = QueueRows.build(q, false, Collections.emptySet());
-        assertEquals(Arrays.asList("Now playing", "Queued by you", "Next from A"), headers(rows));
+        assertEquals(Arrays.asList("Added by you", "Next from A"), headers(rows));
         Row group = null;
         for (Row r : rows) if (r.kind == Kind.GROUP) group = r;
         assertEquals("Snakes & Arrows · 13 tracks", group.text);
@@ -71,7 +72,7 @@ public class QueueRowsTest {
         int books = 0;
         for (Row r : rows) if (r.kind == Kind.BOOK) { books++; assertEquals(3, r.count); }
         assertEquals(1, books);
-        assertEquals(Arrays.asList("History · 1", "Now playing", "Queued by you"), headers(rows));
+        assertEquals(Arrays.asList("History · 1", "Now playing", "Added by you"), headers(rows));
     }
 
     @Test public void words() {
@@ -94,7 +95,7 @@ public class QueueRowsTest {
         v.attach(p);
         v.replace(Arrays.asList("film1", "film2", "film3"), 0, -1, 0, "Season", "c:s", null, false);
         List<Row> rows = QueueRows.build(v, false, Collections.emptySet());
-        assertEquals(Arrays.asList("Now playing", "Next from Season"), headers(rows));
+        assertEquals(Arrays.asList("Next from Season"), headers(rows));
         int items = 0;
         for (Row r : rows) if (r.kind == Kind.ITEM && r.region == Region.SOURCE) items++;
         assertEquals("the two other episodes are rows", 2, items);
@@ -106,7 +107,7 @@ public class QueueRowsTest {
         v.attach(new QueueModelTest.Player());
         v.replace(Arrays.asList("film1", "film2", "film3"), 0, -1, 0, "Season", "c:s", null, false);
         v.add(Arrays.asList("song"), false, "");
-        assertEquals(Arrays.asList("Now playing", "Next from Season", "Queued by you"),
+        assertEquals(Arrays.asList("Next from Season", "Added by you"),
                 headers(QueueRows.build(v, false, Collections.emptySet())));
     }
 
@@ -116,6 +117,31 @@ public class QueueRowsTest {
         boolean book = false;
         for (Row r : rows) { if (r.kind == Kind.BOOK) book = true; assertTrue(r.region != Region.SOURCE || r.kind == Kind.END); }
         assertTrue(book);
+    }
+
+    /** What plays now has no row of its own (the strip shows it); a book keeps its one row. */
+    @Test public void whatPlaysNowIsTheStripNotARow() {
+        q.replace(album("a", 3), 1, -1, 0, "A", "c:a", null, false);
+        for (Row r : QueueRows.build(q, true, Collections.emptySet()))
+            assertTrue(r.toString(), r.region != Region.NOW);
+    }
+
+    /** Only "Added by you" has drag handles: a course's own order is not reordered by hand. */
+    @Test public void onlyWhatYouAddedIsDragged() {
+        assertTrue(QueueRows.draggable(Region.QUEUED));
+        assertFalse(QueueRows.draggable(Region.SOURCE));
+        assertFalse(QueueRows.draggable(Region.NOW));
+        assertFalse(QueueRows.draggable(Region.HISTORY));
+        assertFalse(QueueRows.draggable(Region.RADIO));
+    }
+
+    @Test public void aSectionSaysHowMuchIsLeft() {
+        assertEquals("12 left · 4 h 12 min", QueueRows.summary(12, (4 * 60 + 12) * 60_000L));
+        assertEquals("3 left · 38 min", QueueRows.summary(3, 38 * 60_000L));
+        assertEquals("1 left · 2 h", QueueRows.summary(1, 120 * 60_000L));
+        assertEquals("5 left", QueueRows.summary(5, 0));
+        assertEquals("", QueueRows.summary(0, 60_000L));
+        assertEquals("1 min", QueueRows.length(20_000L));
     }
 
     /** An episode's queue row says its place in its series (spec S6), then the show unless the line ends with it. */

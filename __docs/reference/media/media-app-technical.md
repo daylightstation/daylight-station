@@ -1303,7 +1303,7 @@ names no household) and answers **501** when its service is not wired.
 
 | Id | Screen | Source of name/room |
 |---|---|---|
-| `fleet:<devices.yml key>` | a configured TV, kiosk, tablet or speaker — devices with `content_control`, a `fleet` lane, a `plex` client or a playback type | `devices.yml` `name` / `location` (read-only); an app rename or room change is an **override stored in the registry**, never a `devices.yml` write |
+| `fleet:<devices.yml key>` | a configured TV, kiosk, tablet or speaker — devices with `content_control`, a `fleet` lane, a `plex` client or a playback type | `devices.yml` `name` / `location` (read-only; optional `short_name` for chips, e.g. `name: Piano Tablet`, `short_name: Piano`); an app rename or room change is an **override stored in the registry**, never a `devices.yml` write |
 | `browser:<clientId>` | a browser running the app | registered the first time it announces itself (or publishes `playback_state`); the registry name is then authoritative |
 | `screen:<slug>` | a screen added by hand | the registry |
 
@@ -1352,7 +1352,9 @@ a confirmed rename never breaks them.
   "online": true, "retiredAt": null, "aliases": ["browser:c74f…"] }
 ```
 
-`kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
+`shortName`: the devices.yml `short_name`, what a target chip says ("Piano" for
+"Piano Tablet"); present only when the device sets one and the screen still
+has its configured name (an app rename drops it). `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
 `device_control`, or a `content_control` that turns its own screen on
 (`daylight-android`) (a routine can turn it on). `power`: what a remote's
 power button toggles: `"device"` (`device_control`, `GET
@@ -2128,6 +2130,20 @@ conference and a poem to its collection (search's `listId`, Continue's rows).
 
 Continue listening folds chapters, talks and poems into these collections (§2.4,
 `GET /household/continue`, **Text collections**).
+
+**Pictures.** A poem collection row (`text:poem`), the `text:poem/<coll>` level itself
+(top-level `thumbnail`, and its `/info` item) and each poem row carry `thumbnail` when the
+collection has a picture; no field otherwise. A readalong collection's picture
+(`ReadalongAdapter._collectionThumbnail`, cached 10 minutes) is, in order: a cover file
+(`cover|poster|show|album|volume.<jpg|jpeg|png|webp>`, else any image) walked up from the
+item's folder; the picture embedded in that folder's first audio file by file number (an
+ID3 APIC / tag picture, read with `music-metadata`; jpeg, png, webp or gif up to 5 MB,
+kept in memory per folder for 10 minutes); the collection's `icon.svg`; else null. The
+first two are served at `GET /api/v1/local-content/collection-cover/readalong/<coll>/<path>`
+(a cover file as a file, an embedded picture as its bytes with its own `Content-Type`;
+`404` when neither). A readalong item whose collection has no resolver (poetry) looks in its
+own folder (`poetry/remedy`), so its queue rows, the queue's top-level `thumbnail` and its
+Continue row carry the same picture.
 
 #### `GET /api/v1/queue/catalog/text-collections?profile=audio-only`
 
@@ -3884,6 +3900,33 @@ See §6.2. Used on `screen:<deviceId>` (to devices) and on
   "items": [ /* ListItem or PlayableItem */ ]
 }
 ```
+
+An episode row carries its Plex `summary` (aliased `episodeDescription`) and
+the household watch state (`watchProgress`, `watchSeconds`, `watchedDate`).
+
+A **season row** (a show's children, `GET /api/v1/list/plex/<showId>`, with or
+without `/expand`) also carries its Plex `summary` and the household's
+progress through it:
+
+```json
+{
+  "id": "plex:226459", "type": "season", "itemType": "container",
+  "title": "Strengthen Your Relationship", "childCount": 8,
+  "summary": "<the season's Plex summary>",
+  "leafCount": 8,          /* episodes in the season */
+  "viewedLeafCount": 3,    /* watched: household progress ≥ 90 %, the episode rows' rule */
+  "inProgressCount": 1,    /* started, under 90 % */
+  "remainingSeconds": 18000 /* all of each unstarted episode + the rest of each in progress */
+}
+```
+
+The counts come from the household's own progress (`mediaProgressMemory`,
+via `ContentQueryService.childWatchCounts`), not Plex's `viewedLeafCount`.
+The show's episodes are read once (`PlexAdapter.getContainerLeaves`, Plex
+`/library/metadata/<showId>/allLeaves`) and grouped by season, so a show page
+costs one extra Plex call. Zero counts are sent as `0`. When the count fails
+the seasons go out without the four fields. A show in a library listing gets
+no `summary` (whole sections stay small).
 
 ### 9.13 `ContentInfo`
 Not a strict shape — adapter-specific. Minimum:

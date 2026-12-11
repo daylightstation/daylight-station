@@ -14,8 +14,9 @@ import androidx.media3.common.Player;
  *   <li>The item itself will not play (a decode or format error, a 404 or 410 for it):
  *       skip to the next item, at most {@link #MAX_SKIPS} in a row, then stop on the
  *       item and say so. One item that plays resets the count.</li>
- *   <li>Home cannot be reached (connection failed or timed out, a 5xx, a 401/403/408/429):
- *       stay on the item at its position, show {@link #LOST}, and prepare again after
+ *   <li>Home cannot be reached (connection failed or timed out), or answers a 5xx or a 401/403/408/429:
+ *       stay on the item at its position, show {@link #LOST} (no answer) or {@link #HOME_REFUSED}
+ *       (an HTTP status, so home was reached), and prepare again after
  *       2, 5, 10 and 30 s, then every 30 s while the session lives. The player keeps
  *       playWhenReady through an error, so a retry that works plays on where it was.</li>
  * </ul>
@@ -29,7 +30,10 @@ final class PlaybackRecovery {
 
     static final int MAX_SKIPS = 3;
     static final long[] RETRY_MS = { 2_000, 5_000, 10_000, 30_000 };
+    /** Nothing came back from home: the connection failed or timed out. */
     static final String LOST = "Lost connection to home · will resume";
+    /** Home answered, with an HTTP error (a 5xx, a 401/403/408/429): it is there, it did not send the item. Held and retried. */
+    static final String HOME_REFUSED = "Home couldn't send this · trying again";
     static final String WONT_PLAY = "This item won't play";
     /** A part of something kept (automatically or not) whose copy is not complete yet, with home out of reach. */
     static final String NOT_YET = "Not on this phone yet: needs a connection";
@@ -45,6 +49,17 @@ final class PlaybackRecovery {
 
     /** The status line for the current error, as the service last set it. */
     static String statusNow() { return shown; }
+
+    /**
+     * Whether an error on this item goes through the video path (the service's onVideoError: repair waits, a
+     * decoder retry, the stage's Try again): a video, an item that announced rungs, or one playing at a video
+     * quality (Audio only is a video's quality). Never music's HOLD with its lines.
+     */
+    static boolean videoPath(boolean video, boolean hasQualities, String quality) {
+        if (video || hasQualities) return true;
+        String q = quality == null ? null : ContextQuality.qualityId(quality);
+        return q != null && !ContextQuality.AUTO.equals(q);
+    }
 
     /** True when the error means home could not be reached, not that the item is bad. */
     static boolean isNetwork(int code, int httpStatus) {
@@ -92,7 +107,9 @@ final class PlaybackRecovery {
     Action onError(int code, int httpStatus, int where, boolean playing, boolean hasNext, boolean streamed) {
         if (where != ON_PHONE && isReleased(code, httpStatus, streamed)) return Action.REMINT;
         if (where != ON_PHONE && isNetwork(code, httpStatus)) {
-            shown = where == KEPT_NOT_YET ? NOT_YET : LOST;
+            // A status is an answer: home was reached (phone 361 said "Lost connection" for a 502 home sent).
+            boolean answered = code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus > 0;
+            shown = where == KEPT_NOT_YET ? NOT_YET : answered ? HOME_REFUSED : LOST;
             return Action.HOLD;
         }
         if (playing && hasNext && skips < MAX_SKIPS) {
@@ -128,7 +145,7 @@ final class PlaybackRecovery {
     /** The person picked another item or another list: retries start again, skips stand. */
     void moved() {
         retries = 0;
-        if (LOST.equals(shown) || NOT_YET.equals(shown)) shown = "";
+        if (LOST.equals(shown) || NOT_YET.equals(shown) || HOME_REFUSED.equals(shown)) shown = "";
     }
 
     /** The service is going: no line is left behind for a later Now playing. */

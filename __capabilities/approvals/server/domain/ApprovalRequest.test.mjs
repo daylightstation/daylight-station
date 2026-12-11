@@ -108,6 +108,14 @@ describe('ApprovalRequest', () => {
     expect(request.decide({ type, actor: actor('user_1', { biometric: true }), via: 'default', decision: approve(), nowMs: T0, timezone: TZ }).status).toBe('granted');
   });
 
+  it('takes a deny on a high tier from the device key, recorded without the fingerprint', () => {
+    const type = pianoType({ tier: 'high' });
+    const request = asked(raise(type), ['user_1']);
+    const denied = request.decide({ type, actor: actor('user_1'), via: 'deny', decision: { decision: 'deny', terms: null, message: null }, nowMs: T0, timezone: TZ });
+    expect(denied.status).toBe('denied');
+    expect(denied.decisions[0]).toMatchObject({ decision: 'deny', biometric: false });
+  });
+
   it('with quorum 2 waits for both, grants the shorter terms, and either deny ends it', () => {
     const type = pianoType({ quorum: 2 });
     const request = asked(raise(type), ['user_1', 'user_2']);

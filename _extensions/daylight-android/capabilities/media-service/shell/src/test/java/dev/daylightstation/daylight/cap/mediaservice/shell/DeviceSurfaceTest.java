@@ -144,34 +144,40 @@ public class DeviceSurfaceTest {
         assertEquals("Playing", DeviceSurface.reachLine(phone, "", true, true, true, false));
     }
 
-    @Test public void switchingWhileThePhonePlaysOffersMoveThenControl() {
-        boolean move = DeviceSurface.canMove(true, true, false, false);
-        assertTrue(move);
-        assertEquals(Arrays.asList(DeviceSurface.Choice.MOVE, DeviceSurface.Choice.CONTROL), DeviceSurface.switchChoices(false, move));
+    private static final String PHONE = TargetPicker.LOCAL;
+
+    /** The view switcher only ever shows: whatever plays where, a pick there moves nothing. */
+    @Test public void aViewPickNeverMoves() {
+        for (String shown : new String[] { PHONE, "office-tv" }) for (boolean session : new boolean[] { true, false })
+            for (String picked : new String[] { PHONE, "office-tv", "livingroom-tv", "speaker-blue" }) {
+                DeviceSurface.Act a = DeviceSurface.act(DeviceSurface.Picker.VIEW, shown, session, picked);
+                assertTrue(shown + " -> " + picked + ": " + a, a == DeviceSurface.Act.SHOW || a == DeviceSurface.Act.NONE);
+                assertEquals(picked.equals(shown) ? DeviceSurface.Act.NONE : DeviceSurface.Act.SHOW, a);
+            }
     }
 
-    @Test public void switchingWithNothingHereJustControls() {
-        boolean nothing = DeviceSurface.canMove(true, false, false, false);
-        assertFalse(nothing);
-        assertEquals(Collections.singletonList(DeviceSurface.Choice.CONTROL), DeviceSurface.switchChoices(false, nothing));
-        assertFalse("this phone to this phone moves nothing", DeviceSurface.canMove(true, true, true, false));
-        assertFalse("a screen to another screen: the hand-off moves only this phone's queue", DeviceSurface.canMove(false, true, false, false));
+    /** The WHERE chip only ever moves (the view follows the move): never a bare switch of what is shown. */
+    @Test public void aMovePickNeverOnlyShows() {
+        for (String shown : new String[] { PHONE, "office-tv" }) for (boolean session : new boolean[] { true, false })
+            for (String picked : new String[] { PHONE, "office-tv", "livingroom-tv", "speaker-blue" })
+                assertNotEquals(DeviceSurface.Act.SHOW, DeviceSurface.act(DeviceSurface.Picker.MOVE, shown, session, picked));
     }
 
-    @Test public void aScreensTextItemCanMoveBackToThePhone() {
-        assertTrue(DeviceSurface.canMove(false, false, true, true));
-        assertFalse(DeviceSurface.canMove(false, false, true, false));
+    @Test public void whatAMoveDoes() {
+        assertEquals(DeviceSurface.Act.HAND_OFF, DeviceSurface.act(DeviceSurface.Picker.MOVE, PHONE, true, "office-tv"));
+        assertEquals(DeviceSurface.Act.PULL, DeviceSurface.act(DeviceSurface.Picker.MOVE, "office-tv", true, PHONE));
+        assertEquals(DeviceSurface.Act.RELAY, DeviceSurface.act(DeviceSurface.Picker.MOVE, "office-tv", true, "speaker-blue"));
+        assertEquals("the device hosting it already", DeviceSurface.Act.NONE, DeviceSurface.act(DeviceSurface.Picker.MOVE, "office-tv", true, "office-tv"));
+        assertEquals("no session: nothing to move", DeviceSurface.Act.NONE, DeviceSurface.act(DeviceSurface.Picker.MOVE, PHONE, false, "office-tv"));
     }
 
-    @Test public void theSameTargetOffersNothing() {
-        assertTrue(DeviceSurface.switchChoices(true, true).isEmpty());
-        assertTrue(DeviceSurface.switchChoices(true, false).isEmpty());
-    }
-
-    @Test public void moveToIsInTheQueueMenuOnlyWhileThisPhoneHasAnItem() {
-        assertTrue(DeviceSurface.moveOffered(false, true));
-        assertFalse(DeviceSurface.moveOffered(false, false));
-        assertFalse(DeviceSurface.moveOffered(true, true));
+    /** A move asks only when it takes playback from someone using the device: a busy speaker (SpeakerBusy). */
+    @Test public void aMoveAsksOnlyForABusySpeaker() {
+        assertTrue(DeviceSurface.moveAsks(true, SpeakerBusy.Decision.OFFER_BUSY));
+        assertFalse(DeviceSurface.moveAsks(true, SpeakerBusy.Decision.SEND));
+        assertFalse(DeviceSurface.moveAsks(true, SpeakerBusy.Decision.OFFER_UNCHECKED));
+        assertFalse("no rule for a screen, so none is added", DeviceSurface.moveAsks(false, SpeakerBusy.Decision.OFFER_BUSY));
+        assertEquals("Speaker Blue is already playing", DeviceSurface.moveAsksLine("Speaker Blue"));
     }
 
     @Test public void searchIsScopedToADeviceNotToThisPhone() {

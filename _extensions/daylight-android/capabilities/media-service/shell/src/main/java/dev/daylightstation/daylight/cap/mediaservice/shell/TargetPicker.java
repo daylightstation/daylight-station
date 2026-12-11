@@ -21,10 +21,10 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 
 /**
- * The one "Play on" picker (Now playing's target button, a library page's Play on…), a
- * bottom sheet (design sweep D18): this phone first, then Available (playing, then idle),
+ * The one device picker (Now playing's view switcher and its WHERE chip, a library page's Play on…), a
+ * bottom sheet (design sweep D18): this phone first, then Screens and Speakers (each playing, then idle),
  * each screen with what it is doing, checked as the sheet opens ("Off", "Nothing playing",
- * the title); off screens fold under one "Off · N" row and cannot be picked, except the
+ * the title); off screens fold under one "Unavailable · N" row and cannot be picked, except the
  * one in use, which stays in Available. Rows reserve their state line, so nothing jumps
  * when the answers arrive.
  */
@@ -33,10 +33,31 @@ final class TargetPicker {
 
     private TargetPicker() { }
 
-    /** One row: this phone ({@link #LOCAL}) or a screen's device id, its name and registry type. */
+    /**
+     * One row: this phone ({@link #LOCAL}) or a screen's device id, its name, registry type, and short
+     * name (devices.yml {@code short_name}, what a play chip says; "" for none).
+     */
     static final class Target {
-        final String id, name, type;
-        Target(String id, String name, String type) { this.id = id; this.name = name; this.type = type == null ? "" : type; }
+        final String id, name, type, shortName;
+        Target(String id, String name, String type) { this(id, name, type, ""); }
+        Target(String id, String name, String type, String shortName) {
+            this.id = id; this.name = name; this.type = type == null ? "" : type;
+            this.shortName = shortName == null ? "" : shortName;
+        }
+    }
+
+    /** Whether {@code targets} has a row for {@code id}. */
+    static boolean lists(List<Target> targets, String id) {
+        if (targets == null || id == null) return false;
+        for (Target t : targets) if (id.equals(t.id)) return true;
+        return false;
+    }
+
+    /** The short name {@code targets} give {@code id} ("" when none does). */
+    static String shortNameOf(List<Target> targets, String id) {
+        if (targets == null || id == null) return "";
+        for (Target t : targets) if (id.equals(t.id)) return t.shortName;
+        return "";
     }
 
     /**
@@ -89,13 +110,24 @@ final class TargetPicker {
 
     interface Runnable2<A, B> { void run(A a, B b); }
 
-    /** The sheet's sections: This phone, Available (playing, then idle), and the collapsed Off row with its list. */
+    /**
+     * The sheet's sections: This phone, Screens and Speakers (each playing, then idle; a heading shown once it has
+     * a row), and the collapsed Off row with its list.
+     */
     private static final class Sections {
-        LinearLayout local, available, offList;
+        LinearLayout local, offList;
         TextView offRow;
-        final java.util.List<PickerGroups.Group> availableGroups = new java.util.ArrayList<>();
+        final java.util.EnumMap<PickerGroups.Section, LinearLayout> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
+        final java.util.EnumMap<PickerGroups.Section, View> heads = new java.util.EnumMap<>(PickerGroups.Section.class);
+        final java.util.EnumMap<PickerGroups.Section, java.util.List<PickerGroups.Group>> groups = new java.util.EnumMap<>(PickerGroups.Section.class);
         int off;
         boolean open;
+    }
+
+    /** What a picker is for: its heading, and the word TalkBack reads before a row's name ("Play on", "Move to", "Show"). */
+    static final class Purpose {
+        final String heading, verb;
+        Purpose(String heading, String verb) { this.heading = heading; this.verb = verb; }
     }
 
     /**
@@ -114,6 +146,16 @@ final class TargetPicker {
     /** As above, headed {@code heading} (the Devices tab's Move to… for a phone playing to home). */
     static Shown show(Activity a, DaylightTheme base, String heading, List<Target> targets, String current, String note,
                       PayloadMedia media, Handler main, Picked picked) {
+        return show(a, base, new Purpose(heading, "Play on"), targets, current, note, "Ready", media, main, picked);
+    }
+
+    /**
+     * As above for a purpose (Now playing's view switcher, "Show what's playing on", and its WHERE chip, "Move
+     * to…"), with this phone's own line ({@code localLine}: what plays here, PickerGroups.phoneLine).
+     */
+    static Shown show(Activity a, DaylightTheme base, Purpose purpose, List<Target> targets, String current, String note,
+                      String localLine, PayloadMedia media, Handler main, Picked picked) {
+        String heading = purpose.heading;
         float density = a.getResources().getDisplayMetrics().density;
         java.util.function.IntUnaryOperator dp = v -> Math.round(v * density);
         dev.daylightstation.daylight.shellkit.BottomSheet sheet = new dev.daylightstation.daylight.shellkit.BottomSheet(a);
@@ -124,14 +166,27 @@ final class TargetPicker {
         title.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), dp.applyAsInt(8));
         col.addView(title);
         Sections sec = new Sections();
+        TextView localHead = base.text(a, PickerGroups.THIS_PHONE, Type.LABEL, base.inkMuted, true);
+        localHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(4), dp.applyAsInt(20), dp.applyAsInt(4));
+        col.addView(localHead);
         sec.local = section(a);
         col.addView(sec.local);
-        TextView availableHead = base.text(a, "Available", Type.LABEL, base.inkMuted, true);
-        availableHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(12), dp.applyAsInt(20), dp.applyAsInt(4));
-        col.addView(availableHead);
-        sec.available = section(a);
-        col.addView(sec.available);
-        sec.offRow = base.text(a, "", Type.BODY, base.inkMuted, false);
+        sec.lists.put(PickerGroups.Section.PHONE, sec.local);
+        sec.heads.put(PickerGroups.Section.PHONE, localHead);
+        for (PickerGroups.Section s : new PickerGroups.Section[] { PickerGroups.Section.SCREENS, PickerGroups.Section.SPEAKERS }) {
+            TextView head = base.text(a, PickerGroups.heading(s), Type.LABEL, base.inkMuted, true);
+            head.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(12), dp.applyAsInt(20), dp.applyAsInt(4));
+            // Shown once the section has a row: a household with no speakers has no Speakers heading.
+            head.setVisibility(View.GONE);
+            col.addView(head);
+            LinearLayout list = section(a);
+            col.addView(list);
+            sec.lists.put(s, list);
+            sec.heads.put(s, head);
+            sec.groups.put(s, new java.util.ArrayList<>());
+        }
+        sec.offRow = base.text(a, "", Type.LABEL, base.inkMuted, false);
+        sec.offRow.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
         sec.offRow.setMinHeight(dp.applyAsInt(48));
         sec.offRow.setGravity(Gravity.CENTER_VERTICAL);
         sec.offRow.setPaddingRelative(dp.applyAsInt(60), 0, dp.applyAsInt(20), 0);
@@ -173,7 +228,7 @@ final class TargetPicker {
             if (words != null) setNote(noteLine, words);
             for (Target target : more) {
                 if (!shown.add(target.id)) continue;
-                addRow(a, base, dp, sec, target, current, media, main, checks, sheet, picked, picking, openedAt);
+                addRow(a, base, dp, sec, purpose, localLine, target, current, media, main, checks, sheet, picked, picking, openedAt);
             }
         };
         add.run(targets, note == null ? "" : note);
@@ -194,16 +249,18 @@ final class TargetPicker {
         line.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** Moves an answered screen's row to its group: Available (playing first) or under Off. */
-    private static void file(Sections sec, View row, PickerGroups.Group g) {
-        int was = sec.available.indexOfChild(row);
-        // An idle answer for a row already in Available: it stays where it is (no move, no jump).
-        if (was >= 0 && g == PickerGroups.Group.IDLE) { sec.availableGroups.set(was, g); return; }
+    /** Moves an answered device's row to its group in its section (playing first), or under Off. */
+    private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g) {
+        LinearLayout list = sec.lists.get(where);
+        java.util.List<PickerGroups.Group> groups = sec.groups.get(where);
+        int was = list.indexOfChild(row);
+        // An idle answer for a row already in its section: it stays where it is (no move, no jump).
+        if (was >= 0 && g == PickerGroups.Group.IDLE) { groups.set(was, g); return; }
         if (was >= 0) {
-            sec.available.removeViewAt(was);
-            sec.availableGroups.remove(was);
+            list.removeViewAt(was);
+            groups.remove(was);
             // The layout transition keeps a removed view's parent until its fade ends; end it to move the row now.
-            sec.available.endViewTransition(row);
+            list.endViewTransition(row);
         }
         if (g == PickerGroups.Group.OFF) {
             sec.offList.addView(row);
@@ -211,15 +268,17 @@ final class TargetPicker {
             sec.offRow.setText(PickerGroups.offLabel(sec.off));
             sec.offRow.setContentDescription(PickerGroups.offLabel(sec.off) + (sec.open ? ", shown" : ", hidden. Show them"));
             sec.offRow.setVisibility(View.VISIBLE);
+            if (list.getChildCount() == 0) sec.heads.get(where).setVisibility(View.GONE);
             return;
         }
-        int at = PickerGroups.insertAt(sec.availableGroups, g);
-        sec.available.addView(row, at);
-        sec.availableGroups.add(at, g);
+        int at = PickerGroups.insertAt(groups, g);
+        list.addView(row, at);
+        groups.add(at, g);
+        sec.heads.get(where).setVisibility(View.VISIBLE);
     }
 
     private static void addRow(Activity a, DaylightTheme base, java.util.function.IntUnaryOperator dp, Sections sec,
-                               Target target, String current, PayloadMedia media, Handler main, ExecutorService checks,
+                               Purpose purpose, String localLine, Target target, String current, PayloadMedia media, Handler main, ExecutorService checks,
                                dev.daylightstation.daylight.shellkit.BottomSheet dialog, Picked picked, boolean[] picking, long openedAt) {
         final String id = target.id, label = target.name;
         final boolean on = id.equals(current), local = LOCAL.equals(id);
@@ -239,7 +298,7 @@ final class TargetPicker {
         words.setPaddingRelative(dp.applyAsInt(16), 0, 0, 0);
         TextView name = base.text(a, label, Type.BODY, base.ink, on);
         words.addView(name);
-        TextView line = base.text(a, local ? "Ready" : "Checking…", Type.LABEL, base.inkMuted, false);
+        TextView line = base.text(a, local ? localLine : "Checking…", Type.LABEL, base.inkMuted, false);
         line.setMaxLines(1);
         line.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(line);
@@ -250,7 +309,7 @@ final class TargetPicker {
             check.setImageTintList(ColorStateList.valueOf(base.primary));
             row.addView(check, new LinearLayout.LayoutParams(dp.applyAsInt(24), dp.applyAsInt(24)));
         }
-        row.setContentDescription(on ? label + ", playing here" : "Play on " + label);
+        row.setContentDescription(on ? label + ", " + ("Show".equals(purpose.verb) ? "shown now" : "playing here") : purpose.verb + " " + label);
         UiTelemetry.tag(row, "play-on." + (local ? "local" : id));
         Runnable pick = () -> {
             if (picking[0]) return;
@@ -269,7 +328,8 @@ final class TargetPicker {
             }
         });
         if (local) { sec.local.addView(row); return; }
-        file(sec, row, PickerGroups.Group.IDLE);   // Checking…: in Available until it answers
+        final PickerGroups.Section where = PickerGroups.section(id, target.type);
+        file(sec, where, row, PickerGroups.Group.IDLE);   // Checking…: in its section until it answers
         try {
             checks.execute(() -> {
                 JSONObject reply = null;
@@ -292,7 +352,7 @@ final class TargetPicker {
                         pick.run();
                         return;
                     }
-                    file(sec, row, PickerGroups.of(got.reach, on));
+                    file(sec, where, row, PickerGroups.of(got.reach, on));
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException closed) { /* the picker is gone */ }

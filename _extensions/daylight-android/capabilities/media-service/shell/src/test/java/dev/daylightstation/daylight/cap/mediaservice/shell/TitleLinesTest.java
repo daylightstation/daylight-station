@@ -35,9 +35,9 @@ public class TitleLinesTest {
         assertEquals("", TitleLines.of(false, "", "Björk", "Debut", "björk", 0).by);
     }
 
-    /** A long episode title wraps to two lines rather than running off the right edge on a marquee. */
-    @Test public void aVideosTitleWrapsToTwoLinesAndOthersStayOnOne() {
-        assertEquals(2, TitleLines.titleMaxLines(true));
+    /** A long episode or video title wraps to three lines rather than running off the right edge on a marquee. */
+    @Test public void aVideosOrEpisodesTitleWrapsToThreeLinesAndOthersStayOnOne() {
+        assertEquals(3, TitleLines.titleMaxLines(true));
         assertEquals(1, TitleLines.titleMaxLines(false));
     }
 }

@@ -115,4 +115,14 @@ final class TrackAnswer {
         return new TrackAnswer(out, Math.max(0, keptStart), Math.max(0, o.optLong("startPositionMs", 0)),
                 keptStart >= 0 && o.optBoolean("selectionResolved"));
     }
+
+    /**
+     * Asked as video but answered with no video at all: home's audio-only profile answered (phone 361, where a course
+     * episode came back as its mp3 rendition and played with music's face). Logged, so the hop that lost the flag shows.
+     */
+    static boolean videoLost(boolean askedVideo, List<Track> tracks) {
+        if (!askedVideo || tracks == null || tracks.isEmpty()) return false;
+        for (Track t : tracks) if (t.video || t.picture) return false;
+        return true;
+    }
 }

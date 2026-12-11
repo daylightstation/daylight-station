@@ -6,7 +6,7 @@
  *
  * `proofFor(actionId)` tells the door what the press must prove before it gets
  * here: context `approval:decide`, the request as subject, and the biometric key
- * on a high tier.
+ * on a high tier, except for a deny, which needs only the device key on any tier.
  *
  * Answers `{ok: true, status}` or `{ok: false, code}`: ACTION_INVALID,
  * REQUEST_UNKNOWN, UNKNOWN_TYPE, REQUEST_EXPIRED, ALREADY_DECIDED, NOT_AN_APPROVER,
@@ -16,7 +16,7 @@
  * @module approvals/application/usecases/DecideApprovalRequest
  */
 import { ApprovalError } from '../../domain/ApprovalError.mjs';
-import { APPROVAL_PROOF_CONTEXT, parseApprovalAction } from '../../domain/ApprovalActions.mjs';
+import { APPROVAL_PROOF_CONTEXT, parseApprovalAction, proofStrengthFor } from '../../domain/ApprovalActions.mjs';
 
 export class DecideApprovalRequest {
   #store; #config; #steps; #locks;
@@ -27,16 +27,18 @@ export class DecideApprovalRequest {
   }
 
   /**
-   * What a press on this action must prove. An unknown request or type asks for
-   * the biometric key, the strictest, so a guess cannot learn which is weaker.
+   * What a press on this action must prove. A deny needs only the device key,
+   * whatever the type. An unknown request or type asks for the biometric key, the
+   * strictest, unless the press is a deny, so a guess cannot learn which is weaker.
    * @returns {Promise<{context: string, subject: string, needs: 'device'|'biometric'}|null>}
    */
   async proofFor(actionId) {
     const action = parseApprovalAction(actionId);
     if (!action) return null;
+    if (action.via === 'deny') return { context: APPROVAL_PROOF_CONTEXT, subject: action.requestId, needs: proofStrengthFor(action, null) };
     const request = await this.#store.get(action.requestId);
     const type = request ? this.#config.current().types.get(request.typeId) : null;
-    return { context: APPROVAL_PROOF_CONTEXT, subject: action.requestId, needs: type?.proofStrength ?? 'biometric' };
+    return { context: APPROVAL_PROOF_CONTEXT, subject: action.requestId, needs: proofStrengthFor(action, type) };
   }
 
   /**

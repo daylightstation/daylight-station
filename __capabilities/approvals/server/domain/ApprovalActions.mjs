@@ -10,6 +10,10 @@
  * A request id has no underscore, so the id splits without ambiguity. The press
  * signs a `approval:decide` statement whose subject is the request id.
  *
+ * A deny is a dismissal: it grants nothing, so it needs only the device key (no
+ * user presence) on any tier. Approve, a preset and the terms sheet need the
+ * type's key: the biometric one on a high tier.
+ *
  * @module approvals/domain/ApprovalActions
  */
 import { isRequestId } from './ApprovalRequest.mjs';
@@ -50,4 +54,18 @@ export function parseApprovalAction(actionId) {
   if (tail === 'DENY') return { requestId, via: 'deny', presetId: null };
   if (tail.startsWith('P_') && PRESET_ID.test(tail.slice(2))) return { requestId, via: 'preset', presetId: tail.slice(2) };
   return null;
+}
+
+/**
+ * The key a press on this action must be signed with. A deny: the device key,
+ * whatever the type. Anything else: the type's strength, or the biometric key
+ * when the type is not known (the strictest, so a guess learns nothing).
+ *
+ * @param {{via: string}} action - from parseApprovalAction
+ * @param {{proofStrength: 'device'|'biometric'}|null} type
+ * @returns {'device'|'biometric'}
+ */
+export function proofStrengthFor(action, type) {
+  if (action?.via === 'deny') return 'device';
+  return type?.proofStrength ?? 'biometric';
 }

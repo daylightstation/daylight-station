@@ -12,6 +12,8 @@
  * `power` = what a remote's power button toggles: 'device' (device_control,
  * GET /device/<id>/toggle, a TV's power), 'screen' (the Daylight app turns
  * its own display on and off, GET /device/<id>/screen/toggle), or null.
+ * `shortName` = devices.yml `short_name`, what a target chip says ("Piano" for
+ * "Piano Tablet"); left out when not set.
  * `volume` = home can step the screen's hardware level (GET /device/<id>/volume/+
  * and /-): a `volume:` block, whose provider either reads the level back and
  * sets the next notch (daylight-android) or steps on its own (homeassistant,
@@ -43,7 +45,7 @@ export class ConfigMediaScreenCatalog {
   /**
    * @param {string} [householdId]
    * @returns {Array<{id:string, screenId:string, name:string, room:string|null, type:string|null,
-   *   wakeable:boolean, power:'device'|'screen'|null, volume:boolean}>}
+   *   wakeable:boolean, power:'device'|'screen'|null, volume:boolean, shortName?:string}>}
    */
   list(householdId) {
     const devices = this.#config?.getHouseholdDevices?.(householdId)?.devices;
@@ -53,6 +55,7 @@ export class ConfigMediaScreenCatalog {
       if (!device || typeof device !== 'object') continue;
       const media = device.content_control || device.fleet || device.plex || PLAYBACK_TYPES.has(device.type);
       if (!media) continue;
+      const shortName = typeof device.short_name === 'string' ? device.short_name.trim() : '';
       out.push({
         id: `fleet:${key}`,
         screenId: key,
@@ -62,6 +65,7 @@ export class ConfigMediaScreenCatalog {
         wakeable: Boolean(device.device_control) || WAKING_CONTENT_PROVIDERS.has(device.content_control?.provider),
         power: powerOf(device),
         volume: Boolean(device.volume && typeof device.volume === 'object'),
+        ...(shortName ? { shortName } : {}),
       });
     }
     return out;

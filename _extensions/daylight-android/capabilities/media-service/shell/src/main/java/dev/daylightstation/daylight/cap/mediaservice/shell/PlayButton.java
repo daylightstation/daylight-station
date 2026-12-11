@@ -1,0 +1,248 @@
+package dev.daylightstation.daylight.cap.mediaservice.shell;
+
+/**
+ * The detail pages' split play button (show, season and episode pages), as words: one pill in two parts
+ * that says WHAT plays, HOW and WHERE before it is pressed. The left part is the action: the headline
+ * names what plays next ("Resume 12", "Play 13", "Shuffle How to Talk to Kids"), and in 13 sp the time
+ * and the indicators of what is not the default ("5 min left · 2× · Audio"); a tap plays exactly that, a
+ * hold opens HOW (shuffle, speed, quality). The right part is the target chip (an icon, "This phone" or
+ * "Office", ▾): WHERE, its tap the device picker. Pure: where it plays, what fits, what TalkBack reads.
+ *
+ * <p>Where it plays ({@link #resolve}): a Browse scoped to a screen plays there; else the target picked
+ * on this page; else the screen the phone is controlling now (the remote session the mini player
+ * shows); else the last target picked on a chip, if that screen is not known to be off; else this
+ * phone. A screen known to be off is passed over, and the chip says so ("Office Screen is off").
+ */
+final class PlayButton {
+    static final String PHONE = TargetPicker.LOCAL;
+    static final String PHONE_NAME = "This phone";
+
+    private static final String DOT = " · ";
+
+    // ── the measures (dp): the left part, the divider, the chip ──
+
+    /** The left part: its start padding, the glyph, the glyph's gap, the gap before the detail, its end padding. */
+    static final int PAD_DP = 16, GLYPH_DP = 20, GLYPH_GAP_DP = 8, DETAIL_GAP_DP = 8, END_PAD_DP = 12;
+    /** The chip: the divider (1 dp of 20 % ink), its padding, the icon and its gap, the ▾. */
+    static final int DIVIDER_DP = 1, CHIP_PAD_DP = 10, ICON_DP = 18, ICON_GAP_DP = 4, CARET_DP = 16;
+    /** The chip never goes below a touch target. */
+    static final int CHIP_MIN_DP = 48;
+    /** ⋮ (HOW) between the action and the chip: 48 dp and its 1 dp divider, always there. */
+    static final int MORE_DP = 48;
+
+    private PlayButton() { }
+
+    /** What is known of a screen: answering, off (or not on), or not known (no fresh answer). */
+    enum Reach { ON, OFF, UNKNOWN }
+
+    /** A candidate target: an id ("" for none), its name, its short name ("" for none), and what is known of it. */
+    static final class Candidate {
+        final String id, name, shortName;
+        final Reach reach;
+
+        Candidate(String id, String name, Reach reach) { this(id, name, "", reach); }
+
+        /** {@code shortName}: devices.yml {@code short_name} as the screens list carries it ("Piano"), or "". */
+        Candidate(String id, String name, String shortName, Reach reach) {
+            this.id = id == null ? "" : id;
+            this.name = name == null || name.trim().isEmpty() ? this.id : name.trim();
+            this.shortName = shortName == null ? "" : shortName.trim();
+            this.reach = reach == null ? Reach.UNKNOWN : reach;
+        }
+
+        static Candidate none() { return new Candidate("", "", Reach.UNKNOWN); }
+    }
+
+    /** Where the button plays: the target, its name, its short name ("" for none), and why a screen was passed over ("" for none). */
+    static final class Target {
+        final String id, name, shortName, notice;
+
+        Target(String id, String name, String notice) { this(id, name, "", notice); }
+
+        Target(String id, String name, String shortName, String notice) {
+            this.id = id;
+            this.name = name;
+            this.shortName = shortName == null ? "" : shortName;
+            this.notice = notice == null ? "" : notice;
+        }
+
+        boolean phone() { return PHONE.equals(id); }
+    }
+
+    /**
+     * @param scoped     a Browse opened for one screen (its target, kept as it was: never passed over)
+     * @param picked     picked on this page's chip
+     * @param controlling the screen the phone controls now (the mini player's remote session)
+     * @param remembered the last pick on any chip (the app's prefs)
+     */
+    static Target resolve(Candidate scoped, Candidate picked, Candidate controlling, Candidate remembered) {
+        if (scoped != null && !scoped.id.isEmpty()) return new Target(scoped.id, scoped.name, scoped.shortName, "");
+        String notice = "";
+        for (Candidate c : new Candidate[] { picked, controlling, remembered }) {
+            if (c == null || c.id.isEmpty()) continue;
+            if (PHONE.equals(c.id)) return new Target(PHONE, PHONE_NAME, notice);
+            if (c.reach == Reach.OFF) {
+                if (notice.isEmpty()) notice = off(c.name);
+                continue;
+            }
+            return new Target(c.id, c.name, c.shortName, notice);
+        }
+        return new Target(PHONE, PHONE_NAME, notice);
+    }
+
+    /** "Office Screen is off". */
+    static String off(String name) { return name + " is off"; }
+
+    /** At the tap, the screen did not answer: this phone plays, and says why ("Office Screen is off · playing here"). */
+    static String offAtTap(String name, boolean unreachable) {
+        return name + (unreachable ? " can't be reached" : " is off") + DOT + "playing here";
+    }
+
+    // ── the chip's words ──
+
+    /**
+     * A screen's short name: its configured one (devices.yml {@code short_name}: "Piano" for "Piano
+     * Tablet") when it has one, else {@link #shortName(String)}'s guess.
+     */
+    static String shortName(String name, String configured) {
+        String c = configured == null ? "" : configured.trim();
+        return c.isEmpty() ? shortName(name) : c;
+    }
+
+    /** The guess at a short name: "Office Screen" → "Office", "Living Room TV" → "Living Room"; the name if nothing is left. */
+    static String shortName(String name) {
+        String n = name == null ? "" : name.trim();
+        String s = n.replaceFirst("(?i)\\s+(screen|tv|display)$", "").trim();
+        return s.isEmpty() ? n : s;
+    }
+
+    /** The chip's names, longest first, down to none (the icon alone): "This phone", "Phone", "". */
+    static String[] chipNames(Target t) {
+        if (t.phone()) return new String[] { PHONE_NAME, "Phone", "" };
+        return new String[] { shortName(t.name, t.shortName), "" };
+    }
+
+    /** A quality as an indicator: "Audio", "480p"; "" for Auto. */
+    static String qualityWord(String quality) {
+        String q = ContextQuality.qualityId(quality);
+        if (q == null || ContextQuality.AUTO.equals(q)) return "";
+        return ContextQuality.AUDIO.equals(q) ? "Audio" : q + "p";
+    }
+
+    /** HOW it plays, only where it is not the default: "2× · Audio"; "" at 1× and Auto (shuffle is the headline's). */
+    static String indicators(float rate, String quality) {
+        StringBuilder out = new StringBuilder(ItemPage.speedNote(rate));
+        String q = qualityWord(quality);
+        if (!q.isEmpty()) out.append(out.length() > 0 ? DOT : "").append(q);
+        return out.toString();
+    }
+
+    /** What TalkBack reads for the chip: "Playing on Office Screen. Change device". */
+    static String chipSpoken(Target t) {
+        return "Playing on " + (t.phone() ? "this phone" : t.name) + ". Change device";
+    }
+
+    /** What TalkBack reads for the action: "Resume episode 12, 5 minutes left, at 2 times, Audio only, on Office Screen". */
+    static String actionSpoken(ItemPage.Words w, Target t, float rate, String quality) {
+        StringBuilder out = new StringBuilder(w.spoken);
+        String speed = ItemPage.spokenSpeed(rate);
+        if (!speed.isEmpty()) out.append(", ").append(speed);
+        String q = ContextQuality.qualityId(quality);
+        if (q != null && !ContextQuality.AUTO.equals(q)) out.append(", ").append(QualityRows.label(q));
+        if (t != null) out.append(", on ").append(t.phone() ? "this phone" : t.name);
+        return out.toString();
+    }
+
+    /** The parts of the button and what a touch on each opens: the action plays, its hold is HOW, the chip is WHERE. */
+    enum Part { ACTION, MORE, CHIP }
+
+    enum Does { PLAY, HOW, WHERE }
+
+    static Does touch(Part part, boolean hold) {
+        if (part == Part.CHIP) return Does.WHERE;
+        if (part == Part.MORE) return Does.HOW;
+        return hold ? Does.HOW : Does.PLAY;
+    }
+
+    /** The HOW sheet's note under a course's disabled shuffle. */
+    static final String COURSE_NOTE = "Courses play in order";
+
+    /** What TalkBack reads for ⋮: "Playback options: 2 times speed, Audio only" or "Playback options: default". */
+    static String howSpoken(float rate, String quality, boolean shuffle) {
+        StringBuilder out = new StringBuilder();
+        if (shuffle) out.append("shuffle");
+        String speed = ItemPage.speedNote(rate);
+        if (!speed.isEmpty()) out.append(out.length() > 0 ? ", " : "").append(speed, 0, speed.length() - 1).append(" times speed");
+        String q = ContextQuality.qualityId(quality);
+        if (q != null && !ContextQuality.AUTO.equals(q)) out.append(out.length() > 0 ? ", " : "").append(QualityRows.label(q));
+        return "Playback options: " + (out.length() == 0 ? "default" : out.toString());
+    }
+
+    // ── what fits ──
+
+    /** The widths of the words as drawn (the action at 15 sp bold, the detail at 13 sp, the chip's name). */
+    interface Measure {
+        float head(String s);
+        float detail(String s);
+        float chip(String s);
+    }
+
+    /** What the button shows: the headline ("Resume 12", "Resume"), the detail ("5 min left · 2× · Audio") and the chip's name (null: no chip). */
+    static final class Fit {
+        final String head, detail, chip;
+
+        Fit(String head, String detail, String chip) {
+            this.head = head;
+            this.detail = detail;
+            this.chip = chip;
+        }
+    }
+
+    /** "5 min left · 2× · Audio": the parts there are. */
+    static String detail(String time, String indicators) {
+        StringBuilder out = new StringBuilder();
+        if (time != null && !time.isEmpty()) out.append(time);
+        if (indicators != null && !indicators.isEmpty()) out.append(out.length() > 0 ? DOT : "").append(indicators);
+        return out.toString();
+    }
+
+    /** The fixed parts of the left part, and of the chip with a name ({@code named}) or without. */
+    static float leftFixed(float dp) { return dp * (PAD_DP + GLYPH_DP + GLYPH_GAP_DP + END_PAD_DP + DIVIDER_DP + MORE_DP); }
+
+    static float chipFixed(float dp, boolean named) {
+        float w = dp * (DIVIDER_DP + 2 * CHIP_PAD_DP + ICON_DP + CARET_DP + (named ? ICON_GAP_DP : 0));
+        return Math.max(w, dp * CHIP_MIN_DP);
+    }
+
+    /**
+     * What fits on one line in {@code pillWidth} (pixels at {@code dp} pixels a dp). Shrinks in this order,
+     * never wrapping: "left" leaves the time ("5 min left" → "5 min"), the time goes, the headline's title
+     * part goes ("Resume How to Talk to Kids · 12" → "Resume 12"), then the chip's name shortens and goes
+     * to its icon. The indicators ({@code indicators}: "2× · Audio") never go. Past that the headline is
+     * cut where it is drawn. {@code chip} null: no chip (Open player).
+     */
+    static Fit fit(ItemPage.Words w, String indicators, String[] chip, float pillWidth, float dp, Measure m) {
+        String[][] lefts = {
+                { w.headLong, detail(w.time, indicators) },
+                { w.headLong, detail(w.timeShort, indicators) },
+                { w.headLong, detail("", indicators) },
+                { w.head, detail("", indicators) },
+        };
+        String[] names = chip == null ? new String[] { null } : chip;
+        for (String[] l : lefts) {
+            if (fits(m.head(l[0]), l[1], names[0], pillWidth, dp, m)) return new Fit(l[0], l[1], names[0]);
+        }
+        String least = detail("", indicators);
+        for (int c = 1; c < names.length; c++) {
+            if (fits(m.head(w.head), least, names[c], pillWidth, dp, m)) return new Fit(w.head, least, names[c]);
+        }
+        return new Fit(w.head, least, names[names.length - 1]);
+    }
+
+    private static boolean fits(float head, String detail, String chip, float pillWidth, float dp, Measure m) {
+        float used = leftFixed(dp) + head;
+        if (detail != null && !detail.isEmpty()) used += dp * DETAIL_GAP_DP + m.detail(detail);
+        if (chip != null) used += chipFixed(dp, !chip.isEmpty()) + (chip.isEmpty() ? 0 : m.chip(chip));
+        return used <= pillWidth;
+    }
+}

@@ -246,6 +246,20 @@ public class ScreenRemoteTest {
         assertTrue(seen.toString(), seen.contains("POST https://home.example/api/v1/device/browser%3Aabcd1234ef/input"));
     }
 
+    /** devices.yml short_name rides along as shortName; a device without one has no shortName. */
+    @Test public void aScreensShortNameComesFromItsConfig() throws Exception {
+        body = "{\"devices\":{"
+                + "\"yellow-room-tablet\":{\"name\":\"Piano Tablet\",\"short_name\":\" Piano \",\"fleet\":true},"
+                + "\"office-tv\":{\"name\":\"Office Screen\",\"fleet\":true},"
+                + "\"den-tv\":{\"name\":\"Den TV\",\"short_name\":\"\",\"fleet\":true}}}";
+        org.json.JSONArray items = remote.screens().getJSONArray("items");
+        Map<String, JSONObject> byId = new java.util.HashMap<>();
+        for (int i = 0; i < items.length(); i++) byId.put(items.getJSONObject(i).getString("id"), items.getJSONObject(i));
+        assertEquals("Piano", byId.get("yellow-room-tablet").getString("shortName"));
+        assertFalse(byId.get("office-tv").has("shortName"));
+        assertFalse(byId.get("den-tv").has("shortName"));
+    }
+
     @Test public void theScreenListStillAnswersWhenTheBrowserListCannot() throws Exception {
         Http half = new Http() {
             @Override public Reply get(String url) {

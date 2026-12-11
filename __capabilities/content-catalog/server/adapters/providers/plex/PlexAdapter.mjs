@@ -1129,6 +1129,28 @@ export class PlexAdapter {
   }
 
   /**
+   * Every leaf under a container in one read (Plex `allLeaves`): a show's episodes,
+   * each naming its season in `metadata.parentId`. The household's per-season
+   * progress is counted over these, so a show page costs one extra Plex call,
+   * not one per season. Null for a path id or a failed read.
+   * @param {string} input - A rating key (plex: prefix optional)
+   * @returns {Promise<PlayableItem[]|null>}
+   */
+  async getContainerLeaves(input) {
+    const localId = String(input ?? '').replace(/^plex:/, '');
+    if (!/^\d+$/.test(localId)) return null;
+    try {
+      const data = await this.client.getContainer(`/library/metadata/${localId}/allLeaves`);
+      const container = data?.MediaContainer;
+      if (!container) return null;
+      return this._toContainerItems(container.Metadata || []);
+    } catch (err) {
+      this.logger.warn?.('plex.getContainerLeaves.failed', { localId, error: err.message, code: err.code ?? null });
+      return null;
+    }
+  }
+
+  /**
    * Playable types (episodes, tracks, movies, clips) get the full conversion —
    * duration, episode number and other playback metadata; the rest are listable.
    * @private
@@ -1347,6 +1369,9 @@ export class PlexAdapter {
       metadata.parentTitle = item.parentTitle;
       metadata.parentType = 'show';
       metadata.parentRatingKey = item.parentRatingKey;
+      // A show page's season rows show it (the phone, 2026-12-11). Seasons only:
+      // a whole library section of shows stays small.
+      if (item.summary) metadata.summary = item.summary;
     } else if (item.type === 'album') {
       metadata.parentTitle = item.parentTitle;
       metadata.parentType = 'artist';

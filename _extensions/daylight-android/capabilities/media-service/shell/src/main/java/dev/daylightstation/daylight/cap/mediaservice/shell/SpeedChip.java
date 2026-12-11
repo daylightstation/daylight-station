@@ -1,8 +1,8 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * Now playing's speed chip (the approved frame, 2026-12-10). It always says the rate the target
- * ACTUALLY plays at, in a fixed high-contrast pill that is never tinted from the cover. When that
+ * Now playing's speed chip (the frame of 2026-12-11). It always says the rate the target
+ * ACTUALLY plays at ("2×"), in the bottom row's one quiet style, never tinted from the cover. When that
  * rate differs from the one that should apply, the chip turns amber and a line under the times says
  * so, with a retry that sends the wanted rate again:
  *

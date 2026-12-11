@@ -1,7 +1,7 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * A screen that reports it is off (after "Turn off Office Screen", or otherwise), the approved frame's off state:
+ * A screen that reports it is off (after "Turn off Office Screen", or otherwise), Now playing's off state:
  * the context block stays, and in place of the transport two actions, <b>Resume on this phone</b> (the item
  * here, at the screen's last reported place; its speed is the course's remembered one, never the screen's,
  * so a screen that declined 2x cannot save 1x over it) and <b>Choose device</b> (the target picker). Only when
@@ -37,6 +37,16 @@ final class ScreenOff {
             String hand = TextStage.Rules.handBackId(contentId, textKind);
             return hand != null ? hand : "p:" + contentId;
         }
+    }
+
+    /**
+     * Whether Resume on this phone asks for the item as video: the screen said it was one, or it names its show (a
+     * course at Audio only may report no video format). Asked otherwise, home's audio-only profile answers an episode
+     * as its mp3 rendition, which plays with music's face and no way back to the picture (phone 361).
+     */
+    static boolean resumesAsVideo(Place place, ShowContext context) {
+        if (place == null) return false;
+        return place.video || (place.textKind.isEmpty() && context != null && context.hasShow());
     }
 
     static boolean off(String reach) { return "OFF".equals(reach) || "NOT_ON".equals(reach); }

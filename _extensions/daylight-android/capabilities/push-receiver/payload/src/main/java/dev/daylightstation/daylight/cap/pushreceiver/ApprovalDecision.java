@@ -25,7 +25,9 @@ import java.util.Map;
  *   APPROVAL_<rid>_DENY      deny, terms null, the typed message (trimmed, at most 200
  *                            characters; required or never sent, per denyMessage)
  *
- * A high-tier request is always signed with the biometric key: the device key never answers it.
+ * An approval of a high-tier request is always signed with the biometric key: the device key
+ * never grants it. A deny is a dismissal and grants nothing, so it is signed with the device key
+ * on any tier (no fingerprint prompt); home asks no more of it.
  */
 final class ApprovalDecision {
     static final String CONTEXT = "approval:decide";
@@ -59,8 +61,12 @@ final class ApprovalDecision {
 
     boolean ok() { return refusal == null; }
 
-    /** The key a tier needs: high is always STRONG (a fingerprint per decision), low the device key. */
-    static IdentityConfirmation.Strength strength(ApprovalPrompt prompt) {
+    /**
+     * The key a decision needs: a deny is always the device key (no prompt); an approval of a
+     * high-tier request is STRONG (a fingerprint per decision), of a low one the device key.
+     */
+    static IdentityConfirmation.Strength strength(ApprovalPrompt prompt, String decision) {
+        if (DENY.equals(decision)) return IdentityConfirmation.Strength.DEVICE;
         return prompt.high() ? IdentityConfirmation.Strength.STRONG : IdentityConfirmation.Strength.DEVICE;
     }
 

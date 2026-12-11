@@ -27,9 +27,12 @@ composition root wires it in `app.mjs`.
    tick, at most five times per device.
 3. **Decide.** The phone signs `{decision, terms, message}` against the card's nonce
    and posts it to `POST /api/v1/notifications/actions`. The action door asks the
-   approvals handler what the press must prove; device trust checks it (the device
-   key on a `low` tier, the biometric key on `high`; a device key where the
-   fingerprint is needed answers `BIOMETRIC_REQUIRED`). The handler then applies the
+   approvals handler what the press must prove; device trust checks it. An approval
+   (Approve, a preset, Options) needs the device key on a `low` tier and the
+   biometric key on `high`; a device key where the fingerprint is needed answers
+   `BIOMETRIC_REQUIRED`. A deny is a dismissal that grants nothing, so it needs only
+   the device key on any tier, also for an unknown request, and is recorded with
+   `biometric: false` (`ApprovalActions.proofStrengthFor`). The handler then applies the
    decision: one deny closes the request; approvals count by distinct approver
    until the quorum is met, and the grant takes the shortest of the approved terms.
 4. **Grant.** A granted request publishes `<claim_type> = true` for the subject
@@ -82,12 +85,12 @@ there are no types and every raise answers `UNKNOWN_TYPE`.
 | `.approvers` | yes | A group name or a list of user ids; their phones are their devices with `owner:` set to them |
 | `.quorum` | no, 1 | Distinct approvals needed; at most the number of approvers |
 | `.escalate_after` | no | ISO duration; ask the next approver after it. Without it everyone is asked at once |
-| `.tier` | no, `low` | `low`: the device key signs. `high`: the biometric key signs |
-| `.requires_unlock` | no, true | The phone asks for unlock before signing |
+| `.tier` | no, `low` | `low`: the device key signs. `high`: the biometric key signs an approval; a deny is signed by the device key on either tier |
+| `.requires_unlock` | no, true | The phone asks for unlock before signing a `low`-tier approval. A `high`-tier approval's fingerprint prompt runs over the lock screen instead, and a deny never asks |
 | `.expires_after` | no, `PT20M` | How long the request stays open, at most `P1D` |
 | `.on_expiry` | no, `deny` | What an unanswered request becomes (`deny`) |
 | `.deny_message` | no, `optional` | `off` (Deny is a button), `optional` or `required` (Deny is a reply, 200 characters) |
-| `.attention` | no | `{level, vibration}` as for any push; default `full-screen`, `double` |
+| `.attention` | no | `{level, vibration}` as for any push; default `full-screen`, `double`. The phone opens an approval full screen whatever level is set; Do Not Disturb, the phone's `push.attentionMax` and the Full-screen alerts grant can still lower it |
 | `.limits.open_per_subject` | no, 1 | Open requests per subject |
 | `.limits.per_day` | no | Requests per subject per local day |
 | `.conditions.default_terms` | yes | What Approve grants: `{minutes: N}` or `{until: end_of_day}` |

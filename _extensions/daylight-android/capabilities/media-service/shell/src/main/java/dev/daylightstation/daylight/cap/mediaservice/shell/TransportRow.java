@@ -2,9 +2,9 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
  * A video's transport row, local or on a screen: Previous (restart, or the previous item within the
- * first 3 s when there is one), back 10 s, Play/Pause, forward 10 s, Next. Next is greyed, not
- * clickable and read "Next, unavailable" when nothing follows the current item (a share is a one-item
- * queue); the media notification and lock screen advertise it only when there is one. Pure.
+ * first 3 s when there is one), back 10 s, Play/Pause, forward 10 s, Next. Next is hidden (its place
+ * kept, NowPlayingFrame.nextShown) and read "Next, unavailable" when nothing follows the current item (a
+ * share is a one-item queue); the media notification and lock screen advertise it only when there is one. Pure.
  */
 final class TransportRow {
     final boolean next;

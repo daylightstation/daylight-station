@@ -1,0 +1,313 @@
+package dev.daylightstation.daylight.cap.mediaservice.shell;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import dev.daylightstation.daylight.shellkit.ThemeColors;
+
+/**
+ * Now playing's frame (2026-12-11), one place for its measures so the activity and its test read the same
+ * numbers: the type scale, the page margin, the gaps, the touch targets, and the order of the rows for a
+ * course or a video, here and on a screen. Calm by subtraction: no chips repeating the names, no axis
+ * labels, no segmented switch, no coloured panels beside the art. Pure.
+ */
+final class NowPlayingFrame {
+    private NowPlayingFrame() { }
+
+    // ── the type scale (sp): nothing on Now playing's player face uses another size ──
+
+    /** The title: the one primary text, bold. */
+    static final int TITLE_SP = 22;
+    /** The course, the episode line, the target's name, a sleeve's artist and album. */
+    static final int SECONDARY_SP = 15;
+    /** The status line, the target's state, the speed mismatch line: muted. */
+    static final int META_SP = 13;
+    /** Elapsed and time left, with tabular figures. */
+    static final int TIMES_SP = 15;
+    /** The bottom row's labels and the D-pad toggle: sentence case, never all caps. */
+    static final int LABEL_SP = 12;
+
+    /** The type scale, smallest first. */
+    static List<Integer> typeScale() {
+        List<Integer> s = new ArrayList<>();
+        for (int sp : new int[] { LABEL_SP, META_SP, SECONDARY_SP, TIMES_SP, TITLE_SP }) if (!s.contains(sp)) s.add(sp);
+        Collections.sort(s);
+        return s;
+    }
+
+    // ── space (dp), on the 4 dp grid ──
+
+    /** The one horizontal margin, for every row. */
+    static final int MARGIN_DP = 20;
+    /** Between rows of one group (the media and the context block; the bar and the transport). */
+    static final int GAP_IN_GROUP_DP = 16;
+    /** Between groups (what it is, then its state and the controls; the transport, then the settings row). */
+    static final int GAP_BETWEEN_GROUPS_DP = 24;
+    /** The status line to the bar it describes (and the D-pad). */
+    static final int GAP_STATUS_DP = 8;
+
+    // ── touch targets (dp) ──
+
+    /** Every tappable element, the course and season lines included. */
+    static final int TARGET_DP = 48;
+    /** Previous, next, back 10 and forward 10. */
+    static final int TRANSPORT_DP = 56;
+    /** Play / pause: the one primary action, the largest target on the screen. */
+    static final int PLAY_DP = 84;
+    /** At least this between two targets side by side. */
+    static final int TARGET_GAP_DP = 8;
+
+    // ── the art ──
+
+    /** A screen's art: full bleed, its own shape, no taller than this (cropped to it). */
+    static final int REMOTE_ART_MAX_DP = 200;
+
+    // ── the header: a flat row, the view switcher on the left, the D-pad toggle and More on the right ──
+
+    /**
+     * The header's controls, start to end (2026-12-11, the view and the session apart): the VIEW switcher (which
+     * device's session this phone shows: a chip, "This phone ▾" or "Office ▾"), a screen's D-pad toggle, then More
+     * (⋮). No close button (the swipe down and Back close the player), no search icon (search is More's), and no
+     * state word beside the name (the play button shows it).
+     */
+    static List<String> header(boolean pad) {
+        List<String> h = new ArrayList<>();
+        h.add("view");
+        if (pad) h.add("pad-toggle");
+        h.add("more");
+        return h;
+    }
+
+    /** The view switcher's and the WHERE chip's words: "This phone", or a screen's short name ("Office"). */
+    static String chipName(String id, String name, String shortName) {
+        if (id == null || id.isEmpty() || PlayButton.PHONE.equals(id)) return PlayButton.PHONE_NAME;
+        return PlayButton.shortName(name, shortName);
+    }
+
+    /** What TalkBack reads for the view switcher: "Showing Office Screen. Change what this shows". */
+    static String viewSpoken(String id, String name) {
+        boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
+        return "Showing " + (phone ? "this phone" : name) + ". Change what this shows";
+    }
+
+    /** What TalkBack reads for the WHERE chip: "Playing on Office Screen. Move to another device". */
+    static String whereSpoken(String id, String name) {
+        boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
+        return "Playing on " + (phone ? "this phone" : name) + ". Move to another device";
+    }
+
+    /** The view switcher's picker heading: a pick there only changes what this phone shows. */
+    static final String VIEW_HEADING = "Show what's playing on";
+    /** The WHERE chip's picker heading: a pick there moves the session. */
+    static final String MOVE_HEADING = "Move to\u2026";
+
+    /** The header's D-pad toggle: it names the face it switches to. */
+    static String padToggle(boolean padShown) { return padShown ? "Player" : "D-pad"; }
+
+    /** Vol − and Vol + on the page: only with the D-pad up (the hardware keys set the volume in Player). */
+    static boolean volumeButtons(boolean targetHasVolume, boolean padShown) { return targetHasVolume && padShown; }
+
+    // ── the bottom row ──
+
+    /** One control of the bottom row: its label (sentence case) and whether it has an icon before it. */
+    static final class Control {
+        final String id, label;
+        Control(String id, String label) { this.id = id; this.label = label; }
+        @Override public String toString() { return id + "(" + label + ")"; }
+    }
+
+    /**
+     * The bottom row of a course, a book or a video: Queue (or Chapters), the speed ("2×"), the quality when
+     * the target reports one it can change, and WHERE ("Office ▾": the session's device, a tap moves it). Every
+     * control the same fill, even widths. With no session ({@code speed} and {@code where} null) there is
+     * nothing to set or move: Queue alone. More is the header's.
+     */
+    static List<Control> bottomRow(boolean chapters, String speed, String quality, String where) {
+        List<Control> row = new ArrayList<>();
+        row.add(new Control("queue", chapters ? "Chapters" : "Queue"));
+        if (speed != null) row.add(new Control("speed", speed));
+        if (speed != null && quality != null && !quality.isEmpty()) row.add(new Control("quality", quality));
+        if (where != null) row.add(new Control("where", where + " \u25be"));
+        return row;
+    }
+
+    /**
+     * More's first rows, before the rest it always held (sleep timer, keep, crossfade, stop, clear): shuffle and
+     * repeat (HOW; never for a course or a show, which play in order; music keeps them in its icon row,
+     * {@code iconRow}), Search (on the device shown), and for a screen with power, Turn off.
+     */
+    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power) {
+        List<String> r = new ArrayList<>();
+        if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
+        r.add("search");
+        if (remote && power) r.add("power");
+        return r;
+    }
+
+    // ── the kinds of item ──
+
+    /**
+     * What Now playing shows, for its context block: a film (a video that is not an episode), an episode of a
+     * course or a show, a music track, a talk or a book (long spoken word).
+     */
+    enum Face { MOVIE, EPISODE, MUSIC, SPOKEN }
+
+    /** The face of an item: an episode before anything else, then a video, then long spoken word, else music. */
+    static Face face(boolean video, boolean episode, boolean longForm) {
+        if (episode) return Face.EPISODE;
+        if (video) return Face.MOVIE;
+        return longForm ? Face.SPOKEN : Face.MUSIC;
+    }
+
+    /** "1990 · 1 h 43 min": a film's one line under its title (no cast). Either half alone; "" for neither. */
+    static String movieLine(int year, long durationMs) {
+        String length = durationMs >= 60_000 ? RowLine.spokenLength(durationMs / 1000) : "";
+        String y = year > 0 ? String.valueOf(year) : "";
+        if (y.isEmpty()) return length;
+        return length.isEmpty() ? y : y + ContextBlock.SEPARATOR + length;
+    }
+
+    /** The size of the lines under the title: a film's year and length are meta (13 sp); the rest secondary (15 sp). */
+    static int detailSp(Face f) { return f == Face.MOVIE ? META_SP : SECONDARY_SP; }
+
+    // ── the media: full bleed ──
+
+    /**
+     * The media's box in px, {@code {width, height}}: the window's full width (no side margin), the media's own
+     * shape ({@code ratio} is height over width), no taller than {@code avail} or {@code cap} (0: none). Short of
+     * height the box stays full width and the media is cropped to it, never letterboxed or narrowed: a drawn
+     * picture (a cover, a still, a poster) by its centre crop, a live video by its surface laid larger than the
+     * box ({@link FrameTrim#cover}). Phone 366 narrowed a live video instead, leaving 12 dp of page each side.
+     */
+    static int[] mediaBox(int width, int avail, float ratio, int cap) {
+        int maxH = avail <= 0 ? Integer.MAX_VALUE : avail;
+        if (cap > 0) maxH = Math.min(maxH, cap);
+        int full = Math.round(width * ratio);
+        return new int[] { width, Math.min(full, maxH) };
+    }
+
+    /** The fullscreen button on the video's bottom-end corner: 48 dp, 8 dp in, on a dark disc that reads on any frame. */
+    static final int FULLSCREEN_DP = 48;
+    static final int FULLSCREEN_INSET_DP = 8;
+    /** Black at 45 %. */
+    static final int FULLSCREEN_BACKING = 0x73000000;
+
+    // ── colour ──
+
+    /** The most the art may tint the page and the status bar (dark theme); a light page takes less. */
+    static final double TINT_MAX = 0.12;
+    static final double TINT_LIGHT = 0.08;
+
+    /**
+     * The page (and the status bar): the base background with at most {@link #TINT_MAX} of the cover's colour.
+     * Only the page: no control, and nothing that can be pressed, takes a colour from the art.
+     */
+    static int pageColor(int base, int cover, boolean dark) {
+        if (cover == dev.daylightstation.daylight.shellkit.CoverColor.NONE) return base;
+        return ThemeColors.mix(base, cover | 0xff000000, dark ? TINT_MAX : TINT_LIGHT);
+    }
+
+    /** The play disc: always the app's accent (never the cover's), so it reads the same on every item. */
+    static int disc(ThemeColors app) { return app.primary; }
+
+    /** The glyph on the disc: the ink that reads on the accent. */
+    static int discInk(ThemeColors app) { return app.onPrimary; }
+
+    // ── the transport ──
+
+    /**
+     * Next with nothing after it in the queue (no next item, no next chapter) is hidden, never greyed; its place
+     * is kept (INVISIBLE) so play stays put. Previous is always there: it restarts the item.
+     */
+    static boolean nextShown(boolean somethingNext) { return somethingNext; }
+
+    // ── the order ──
+
+    /** The rows of Now playing top to bottom; the leftover height at {@link #FLEX}, between the media and the block. */
+    static final String HEADER = "header", FLEX = "flex", MEDIA = "media", COURSE = "course", TITLE = "title",
+            EPISODE = "episode", DETAIL = "detail", ARTIST = "artist", ALBUM = "album", QUALITY = "quality",
+            BOOK = "book", AUTHOR = "author", CHAPTER = "chapter", VOLUME = "volume", STATUS = "status", BAR = "bar",
+            TIMES = "times", RAIL = "rail", SPEED_LINE = "speed-line", TRANSPORT = "transport",
+            BOTTOM_ROW = "bottom-row", ICON_ROW = "icon-row", PAD = "pad";
+
+    /** The context block to the bar (or the pad): nothing between them, so no band opens up there. */
+    static final int GAP_BLOCK_BAR_DP = 8;
+
+    /** One row and the space above it. */
+    static final class Row {
+        final String id;
+        final int gapAboveDp;
+        Row(String id, int gapAboveDp) { this.id = id; this.gapAboveDp = gapAboveDp; }
+        @Override public String toString() { return gapAboveDp == 0 ? id : "+" + gapAboveDp + " " + id; }
+    }
+
+    /** The context block's rows for a face, top to bottom. */
+    static List<String> context(Face f) {
+        switch (f) {
+            case MOVIE: return Arrays.asList(TITLE, DETAIL);
+            case EPISODE: return Arrays.asList(COURSE, TITLE, EPISODE);
+            case MUSIC: return Arrays.asList(TITLE, ARTIST, ALBUM, QUALITY);
+            default: return Arrays.asList(TITLE, BOOK, AUTHOR, CHAPTER);
+        }
+    }
+
+    /**
+     * Now playing's rows on this phone or a screen, top to bottom, with the space above each: the header, the
+     * media straight under it (full bleed), the leftover height, then the stack anchored to the bottom of the
+     * screen for thumb reach: the context block, the bar and its times, the transport, the bottom row. The
+     * status line takes no row of the stack: it is laid over the foot of the leftover ({@link #STATUS} right
+     * after {@link #FLEX}, height 0 in the stack), so it speaks without moving anything and leaves no band
+     * between the block and the bar. Nothing under the bottom row.
+     *
+     * @param padShown  a screen's D-pad is up (it takes the bar, transport and bottom row's place)
+     * @param volume    the target has Vol − and Vol + (shown with the D-pad only)
+     * @param mismatch  the target plays at another rate than wanted (the amber line under the times)
+     */
+    static List<Row> rows(Face f, boolean padShown, boolean volume, boolean mismatch) {
+        List<Row> r = new ArrayList<>();
+        r.add(new Row(HEADER, 0));
+        r.add(new Row(MEDIA, 0));
+        r.add(new Row(FLEX, 0));
+        r.add(new Row(STATUS, 0));
+        boolean first = true;
+        for (String line : context(f)) { r.add(new Row(line, first ? GAP_IN_GROUP_DP : 0)); first = false; }
+        if (volumeButtons(volume, padShown)) r.add(new Row(VOLUME, 0));
+        if (padShown) {
+            r.add(new Row(PAD, GAP_BLOCK_BAR_DP));
+        } else {
+            r.add(new Row(BAR, GAP_BLOCK_BAR_DP));
+            r.add(new Row(TIMES, 0));
+            if (mismatch) r.add(new Row(SPEED_LINE, 0));
+            if (f == Face.SPOKEN) r.add(new Row(RAIL, 0));
+            r.add(new Row(TRANSPORT, GAP_IN_GROUP_DP));
+            r.add(new Row(f == Face.MUSIC ? ICON_ROW : BOTTOM_ROW, GAP_BETWEEN_GROUPS_DP));
+        }
+        return r;
+    }
+
+    /**
+     * The context block's height in px, reserved from the first frame so nothing moves when the words land: each
+     * tappable line (the course, the episode line) a 48 dp row, the title its most lines, the rest one line each.
+     * The block's words sit on its foot; what the reserve does not use joins the leftover above it.
+     */
+    static int blockPx(Face f, int titleLines, int titleLinePx, int linePx, int targetPx, boolean courseOpens, boolean seasonOpens) {
+        int h = 0;
+        for (String id : context(f)) {
+            if (TITLE.equals(id)) h += titleLines * titleLinePx;
+            else if (COURSE.equals(id) && courseOpens) h += targetPx;
+            else if (EPISODE.equals(id) && seasonOpens) h += targetPx;
+            else if (QUALITY.equals(id) || CHAPTER.equals(id)) continue;   // kept by their own rows when they are due
+            else h += linePx;
+        }
+        return h;
+    }
+
+    /** The rows' names alone. */
+    static List<String> ids(List<Row> rows) {
+        List<String> out = new ArrayList<>();
+        for (Row row : rows) out.add(row.id);
+        return out;
+    }
+}
