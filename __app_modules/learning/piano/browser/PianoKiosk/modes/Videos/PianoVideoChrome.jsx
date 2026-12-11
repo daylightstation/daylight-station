@@ -22,6 +22,9 @@ export default function PianoVideoChrome({
   speedEnabled = false,
   furthestWatched = 0,
   gateOpen = false,
+  // A lesson in parts: where each part ends (percent) and which one is playing.
+  partMarks = null,
+  partLabel = null,
 }) {
   const barRef = useRef(null);
   const dur = duration > 0 ? duration : 0;
@@ -45,12 +48,14 @@ export default function PianoVideoChrome({
     <div className="piano-video-chrome" data-testid="piano-video-chrome">
       <div className="piano-video-chrome__bar" ref={barRef} onPointerDown={seekFromEvent}>
         <div className="piano-video-chrome__progress" style={{ width: `${pct}%` }} />
+        {partMarks?.map((at) => <span key={at} className="piano-video-chrome__mark piano-video-chrome__mark--part" style={{ left: `${at}%` }} />)}
         {markPos(loop?.a) && <span className="piano-video-chrome__mark piano-video-chrome__mark--a" style={{ left: markPos(loop.a) }} />}
         {markPos(loop?.b) && <span className="piano-video-chrome__mark piano-video-chrome__mark--b" style={{ left: markPos(loop.b) }} />}
       </div>
       <div className="piano-video-chrome__row">
         <TransportButton icon="previous" ariaLabel="Restart from beginning" className="piano-video-chrome__btn piano-video-chrome__btn--restart" disabled={gateOpen} onPress={onRestart} />
         <span className="piano-video-chrome__time">{fmt(currentTime)} / {fmt(dur)}</span>
+        {partLabel && <span className="piano-video-chrome__part">{partLabel}</span>}
         <div className="piano-video-chrome__spacer" />
         {/* The chevron COUNT carries the magnitude (one = 15s, two = 30s) so the
             step size reads at a glance; the numeral spells it out. Without both,

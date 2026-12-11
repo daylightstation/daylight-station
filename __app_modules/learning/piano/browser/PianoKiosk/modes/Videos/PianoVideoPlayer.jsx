@@ -27,7 +27,7 @@ import { lectureContentId, resumeSecondsFor } from './lectureMeta.js';
 import useReloadGuard from '../../useReloadGuard.js';
 import EngagementGate from './EngagementGate.jsx';
 import PartBreak from './PartBreak.jsx';
-import { splitFor, goalPercent, partBreakDue } from './lessonSplit.js';
+import { splitFor, goalPercent, partBreakDue, partMarks, partLabel, partAt } from './lessonSplit.js';
 import LessonDrill from './LessonDrill.jsx';
 import { DaylightAPI } from '../../../../../../../frontend/src/lib/api.mjs';
 import { ladderConfig } from '../../../../portable/practice/presenceLadder.mjs';
@@ -46,7 +46,7 @@ const EMPTY_NOTES = new Map();
 export const END_POST_DEADLINE_MS = 10000;
 
 /** Custom student video player for a single piano lecture, with MIDI play-along. */
-export default function PianoVideoPlayer({ lecture, source, course = null, onBack, isSequential = false, speedEnabled = false, engagementTimeoutSeconds = 90, engagementGateEnabled = true, onAutoAdvance = null, completionThresholdPercent = 90, presenceLadder = null, splitOverMinutes = null }) {
+export default function PianoVideoPlayer({ lecture, source, course = null, onBack, isSequential = false, speedEnabled = false, engagementTimeoutSeconds = 90, engagementGateEnabled = true, onAutoAdvance = null, completionThresholdPercent = 90, presenceLadder = null, splitOverMinutes = null, onStopForDay = null }) {
   const playerRef = useRef(null);
   const ctrl = usePlayerController(playerRef);
   const { el: mediaEl, timedOut } = useResolvedMediaEl(playerRef);
@@ -245,9 +245,17 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
     onBack();
   }, [onBack]);
 
+  // "Stop for today" was tapped: whatever ends this sitting (a warm-up included)
+  // leaves the lesson altogether, never on to the next one or back to the course.
+  const stoppedRef = useRef(false);
+  const stopForDayRef = useRef(null);
+  stopForDayRef.current = onStopForDay ?? onBack;
+  useEffect(() => { stoppedRef.current = false; }, [contentId]);
+
   // After the lesson: on to the next one (auto-advance) or back to the course.
   const proceed = useCallback(() => {
-    if (onAutoAdvanceRef.current) onAutoAdvanceRef.current();
+    if (stoppedRef.current) stopForDayRef.current();
+    else if (onAutoAdvanceRef.current) onAutoAdvanceRef.current();
     else onBack();
   }, [onBack]);
 
@@ -310,8 +318,9 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
   const stopAtPart = useCallback(() => {
     setPartBreak((b) => (b ? { ...b, busy: true } : b));
     getLogger().child({ component: 'piano-video-player' }).info('piano.lesson-part.stopped', { contentId, part: partBreak?.part, of: partBreak?.of });
-    endLesson('part', onBack);
-  }, [endLesson, onBack, contentId, partBreak]);
+    stoppedRef.current = true;
+    endLesson('part', () => stopForDayRef.current());
+  }, [endLesson, contentId, partBreak]);
   const continuePastPart = useCallback(() => {
     getLogger().child({ component: 'piano-video-player' }).info('piano.lesson-part.continued', { contentId, part: partBreak?.part, of: partBreak?.of });
     setPartBreak(null);
@@ -578,7 +587,7 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
             return postNow('drill').then((credit) => credit?.outcome === 'credited-after-drills' || credit?.outcome === 'credited');
           }}
           onComplete={proceed}
-          onLeave={() => onBack()}
+          onLeave={() => (stoppedRef.current ? stopForDayRef.current() : onBack())}
         />
       </div>
     );
@@ -590,11 +599,11 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
           chord-theory column (fills all leftover width to the right). */}
       <div className="piano-video-player__body" ref={bodyRef}>
         <div className="piano-video-player__stack" style={stackW ? { width: `${stackW}px` } : undefined}>
-          <div className="piano-video-player__video" ref={videoWrapRef} onClick={gateOpen ? undefined : handleSurfaceTap} style={{ position: 'relative' }}>
+          <div className="piano-video-player__video" ref={videoWrapRef} onClick={gateOpen || partBreak ? undefined : handleSurfaceTap} style={{ position: 'relative' }}>
             {playerEl}
             {partBreak && <PartBreak part={partBreak.part} of={partBreak.of} busy={partBreak.busy} onStop={stopAtPart} onContinue={continuePastPart} />}
             {gateOpen && <EngagementGate open={gateOpen} step={gateStep} onDismiss={dismissGate} humanNotes={humanNotes} avoidPitches={loopPitches} roots={checkIn.roots} rotation={gateStep?.scaleIndex ?? 0} rootsSource={checkIn.source} />}
-            {isFullscreen && fsOverlayOpen && !gateOpen && (
+            {isFullscreen && fsOverlayOpen && !gateOpen && !partBreak && (
               <FullscreenTransportOverlay
                 isPlaying={isPlaying}
                 onSkip={handleSkip}
@@ -620,7 +629,9 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
             isSequential={isSequential}
             speedEnabled={speedEnabled}
             furthestWatched={furthestWatched}
-            gateOpen={gateOpen}
+            gateOpen={gateOpen || Boolean(partBreak)}
+            partMarks={enforced ? partMarks(split) : null}
+            partLabel={enforced && split.count > 1 ? partLabel(partBreak ? partBreak.index : partAt(split, nowPercent), split.count) : null}
             onToggle={ctrl.toggle}
             onRestart={handleRestart}
             onSkip={handleSkip}

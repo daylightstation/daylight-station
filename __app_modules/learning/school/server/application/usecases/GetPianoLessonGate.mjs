@@ -330,6 +330,8 @@ export class GetPianoLessonGate {
         ...(lesson.position != null ? { position: lesson.position } : {}),
         ...(lesson.thumbnail ? { thumbnail: lesson.thumbnail } : {}),
         ...(lesson.description ? { description: lesson.description } : {}),
+        ...(lesson.durationSec ? { durationSec: lesson.durationSec } : {}),
+        ...(lesson.partsCredited ? { partsCredited: lesson.partsCredited } : {}),
       },
     };
   }

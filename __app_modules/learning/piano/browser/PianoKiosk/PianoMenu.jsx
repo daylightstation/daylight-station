@@ -153,6 +153,7 @@ export function PianoMenu() {
       course={lessonGate.course}
       challenge={lessonGate.challenge}
       learnerId={currentUser}
+      splitOverMinutes={config?.videos?.split?.over_minutes ?? null}
       onCompleted={lessonGate.refresh}
       basePath={basePath}
       navigate={navigate}

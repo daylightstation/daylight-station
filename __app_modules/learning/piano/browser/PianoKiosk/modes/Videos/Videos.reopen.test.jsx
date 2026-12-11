@@ -33,7 +33,7 @@ const state = {
   },
 };
 
-vi.mock('../../PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ config: state.config }) }));
+vi.mock('../../PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ config: state.config, basePath: '/piano' }) }));
 vi.mock('../../PianoUserContext.jsx', () => ({ usePianoUser: () => ({ currentUser: state.user }) }));
 vi.mock('./usePianoCoursePlayable.js', () => ({ usePianoCoursePlayable: () => state.playable }));
 vi.mock('../../usePianoPlayback.js', () => ({ usePianoPlayback: () => ({ playing: false }) }));
@@ -55,7 +55,7 @@ vi.mock('../Exercises/pianoLearningApi.js', () => ({
 // the route forces a real unmount+remount on every lecture change.
 let mountCount = 0;
 
-function StubPlayer({ lecture, onBack, engagementGateEnabled, onAutoAdvance }) {
+function StubPlayer({ lecture, onBack, engagementGateEnabled, onAutoAdvance, onStopForDay }) {
   // eslint-disable-next-line no-unused-vars
   const resume = lecture.userPlayhead;
   useEffect(() => { mountCount += 1; }, []);
@@ -70,6 +70,7 @@ function StubPlayer({ lecture, onBack, engagementGateEnabled, onAutoAdvance }) {
           the shared Player's end-of-content clear (onBack) in the same tick. */}
       <button type="button" onClick={() => { onAutoAdvance?.(); onBack(); }}>ended-race</button>
       <button type="button" onClick={onBack}>back</button>
+      <button type="button" onClick={onStopForDay}>stop-for-day</button>
     </div>
   );
 }
@@ -83,6 +84,7 @@ function RunProbe() {
 const renderAt = (path) => render(
   <MemoryRouter initialEntries={[path]}>
     <Routes>
+      <Route path="/piano" element={<div data-testid="home" />} />
       <Route path="/videos/:courseId" element={<div data-testid="course-detail" />} />
       <Route path="/videos/:courseId/:lectureId" element={<LecturePlayerRoute PlayerComponent={StubPlayer} />} />
       <Route path="/exercises/run/*" element={<RunProbe />} />
@@ -131,6 +133,13 @@ describe('LecturePlayerRoute — reopen card', () => {
     fireEvent.click(screen.getByText('Watch again'));
     expect(screen.getByTestId('lecture').textContent).toBe('One');
     expect(screen.getByTestId('playhead').textContent).toBe('0');
+  });
+
+  it('stopping for the day goes to the piano home, not the course list', () => {
+    Object.assign(state.playable.items[0], { userCredit: null, userWatched: true });
+    renderAt('/videos/c1/plex:100');
+    fireEvent.click(screen.getByText('stop-for-day'));
+    expect(screen.getByTestId('home')).toBeTruthy();
   });
 
   it('a credited lesson opens straight into the player', () => {

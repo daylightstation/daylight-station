@@ -284,3 +284,12 @@ describe('GetPianoLessonGate daily video cap', () => {
     expect((await uc.execute({ learnerId: 'kid1' })).videos.locked).toBe(true);
   });
 });
+
+describe('GetPianoLessonGate — a long lesson', () => {
+  it('passes the length and counted parts to the kiosk', async () => {
+    const nextLesson = { ...NEXT, lesson: { id: 'plex:2', title: 'Long', durationSec: 863, partsCredited: [0] } };
+    const launcher = fakeLauncher(async () => ({ doneToday: false, nextLesson }));
+    const uc = new GetPianoLessonGate({ assignments: fakeAssignments(enrolledIn('plex:1')), launcher, logger: console });
+    expect((await uc.execute({ learnerId: 'kid1' })).lesson).toEqual(nextLesson.lesson);
+  });
+});
