@@ -355,6 +355,27 @@ export function createPlayerSessionBridge({
       fn();
       emitNative();
     };
+    // A node that plays while the Player never admitted it (no onMediaRef
+    // with a content id) is invisible to every Remote: state stays
+    // "buffering" and position 0 while the screen plays. Say so once per
+    // binding, so the log shows the gap instead of silence.
+    let unadmittedPlayLogged = false;
+    const noteUnadmittedPlay = () => {
+      if (unadmittedPlayLogged || thisBinding.registrationAdmitted) return;
+      if (observedBindingKey !== thisBinding || el.paused) return;
+      unadmittedPlayLogged = true;
+      let contentId = null;
+      try {
+        const queue = readQueueSnapshot();
+        contentId = queue?.items?.[queue.currentIndex]?.contentId ?? null;
+      } catch { /* ignore */ }
+      logger().warn('native-play-unadmitted', {
+        contentId,
+        resolvedContentId: thisBinding.resolvedContentId ?? null,
+        elTag: typeof el.tagName === 'string' ? el.tagName.toLowerCase() : null,
+        currentTime: Number.isFinite(el.currentTime) ? el.currentTime : null,
+      });
+    };
     const markPlaying = () => update(() => {
       observedPlaying = true;
       observedAdvance = false;
@@ -398,6 +419,8 @@ export function createPlayerSessionBridge({
       observedLastTime = current;
     });
     try {
+      el.addEventListener('playing', noteUnadmittedPlay);
+      el.addEventListener('timeupdate', noteUnadmittedPlay);
       el.addEventListener('playing', markPlaying);
       el.addEventListener('pause', clearPlaying);
       el.addEventListener('waiting', clearPlaying);
@@ -407,6 +430,8 @@ export function createPlayerSessionBridge({
       el.addEventListener('error', markEnded);
       el.addEventListener('timeupdate', markAdvanced);
       detachNativeObservation = () => {
+        el.removeEventListener?.('playing', noteUnadmittedPlay);
+        el.removeEventListener?.('timeupdate', noteUnadmittedPlay);
         el.removeEventListener?.('playing', markPlaying);
         el.removeEventListener?.('pause', clearPlaying);
         el.removeEventListener?.('waiting', clearPlaying);

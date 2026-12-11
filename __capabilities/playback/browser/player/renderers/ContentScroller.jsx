@@ -76,6 +76,8 @@ import { playContextFields } from '../lib/playContextFields.js';
     queuePosition = 0,  // Accept queuePosition from parent (Player)
     onPlaybackMetrics,
     onRegisterMediaAccess,
+    // (node, { contentId }) — publishes the main media node to the Player.
+    onMediaRef,
     seekToIntentSeconds = null,
     onSeekRequestConsumed,
     remountDiagnostics
@@ -99,6 +101,71 @@ import { playContextFields } from '../lib/playContextFields.js';
       remountDiagnostics,
       mediaIdentityKey: mainMediaUrl
     });
+
+    // Start the main media. A refused play() used to be swallowed, so a kiosk
+    // whose autoplay policy blocked the narration looked exactly like one that
+    // played: nothing in the log either way. The refusal is logged once per
+    // item (it is retried on loadedmetadata), with the DOMException name —
+    // NotAllowedError is the autoplay policy.
+    const playRefusalLoggedRef = useRef(null);
+    const playMain = useCallback((trigger) => {
+      const el = mainRef.current;
+      if (!el || typeof el.play !== 'function') return;
+      let attempt;
+      try { attempt = el.play(); } catch (err) { attempt = Promise.reject(err); }
+      if (!attempt || typeof attempt.catch !== 'function') return;
+      attempt.catch((err) => {
+        if (err?.name === 'AbortError') return; // superseded by a newer load/pause
+        if (playRefusalLoggedRef.current === mainMediaUrl) return;
+        playRefusalLoggedRef.current = mainMediaUrl;
+        playbackLog('content-play-refused', {
+          mediaKey: assetId ?? null,
+          contentType: type,
+          trigger,
+          error: err?.name ?? 'Error',
+          message: err?.message ?? String(err),
+          paused: Boolean(el.paused),
+        }, { level: 'warn' });
+      });
+    }, [assetId, mainMediaUrl, type]);
+
+    // Publish the main media node to the Player with the content it plays, the
+    // same way AudioPlayer/VideoPlayer do (useCommonMediaController). Without
+    // this the Player only had the accessor from onRegisterMediaAccess: it
+    // could read the node but could not say which item it belonged to, so the
+    // session bridge never admitted it. A screen playing a readalong then
+    // reported state "buffering" and position 0 to every Remote, and presence
+    // flipped to playing:false while the narration ran.
+    useEffect(() => {
+      const el = mainRef.current;
+      if (!el || typeof onMediaRef !== 'function') return;
+      const contentId = assetId != null && String(assetId).length > 0 ? String(assetId) : null;
+      onMediaRef(el, { contentId });
+    }, [onMediaRef, assetId, mainMediaUrl]);
+
+    // Content formats bypass useCommonMediaController, which is what logs
+    // playback.started for audio/video. Log it here so a readalong start shows
+    // in the log store like any other media.
+    useEffect(() => {
+      const el = mainRef.current;
+      if (!el) return () => {};
+      let logged = false;
+      const onPlaying = () => {
+        if (logged) return;
+        logged = true;
+        playbackLog('started', {
+          mediaKey: assetId ?? null,
+          contentType: type,
+          mediaType: isVideo ? 'video' : 'audio',
+          title: title ?? null,
+          currentTime: Number.isFinite(el.currentTime) ? el.currentTime : null,
+          duration: Number.isFinite(el.duration) ? el.duration : null,
+        });
+      };
+      el.addEventListener('playing', onPlaying);
+      return () => el.removeEventListener('playing', onPlaying);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mainMediaUrl]);
   
     // Playback state
     const [duration, setDuration] = useState(0);
@@ -324,11 +391,11 @@ import { playContextFields } from '../lib/playContextFields.js';
           const adjusted = Math.min(1, Math.max(0, processedVolume));
           mainEl.volume = Math.min(1, Math.max(0, adjusted * masterVolume));
         }
-        mainEl.play().catch(() => {});
+        playMain('loadedmetadata');
         applyPendingSeek();
         reportPlaybackMetrics();
       }
-    }, [mainVolume, masterVolume, applyPendingSeek, reportPlaybackMetrics]);
+    }, [mainVolume, masterVolume, applyPendingSeek, reportPlaybackMetrics, playMain]);
 
     // Re-apply master × mainVolume to the active media element when either
     // changes mid-playback. Mirrors useCommonMediaController.js:327-336 so the
@@ -451,9 +518,8 @@ import { playContextFields } from '../lib/playContextFields.js';
 
     // Play main media immediately once mounted; ambient (if any) runs independently in AmbientLayer.
     useEffect(() => {
-      if (mainRef.current) {
-        mainRef.current.play().catch(() => {});
-      }
+      playMain('mount');
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mainMediaUrl]);
 
     // If user provides parseContent, use it; otherwise a fallback

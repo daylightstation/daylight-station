@@ -29,6 +29,7 @@ export function ReadalongScroller({
   queuePosition,
   onPlaybackMetrics,
   onRegisterMediaAccess,
+  onMediaRef,
   seekToIntentSeconds,
   onSeekRequestConsumed,
   remountDiagnostics,
@@ -172,6 +173,7 @@ export function ReadalongScroller({
         yStartTime={isVideo ? 30 : 15}
         onPlaybackMetrics={onPlaybackMetrics}
         onRegisterMediaAccess={onRegisterMediaAccess}
+        onMediaRef={onMediaRef}
         seekToIntentSeconds={seekToIntentSeconds}
         onSeekRequestConsumed={onSeekRequestConsumed}
         remountDiagnostics={remountDiagnostics}
