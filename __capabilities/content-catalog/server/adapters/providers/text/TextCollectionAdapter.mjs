@@ -87,8 +87,22 @@ function onePerVerseId(chapters) {
   return chapters.filter(ch => byVerse.get(ch.verseId) === ch);
 }
 
-function container(id, title, line2, kind) {
-  return { id, title, line2, kind, playable: false, browsable: true };
+function container(id, title, line2, kind, metadata = null) {
+  return { id, title, line2, kind, playable: false, browsable: true, ...(metadata ? { metadata } : {}) };
+}
+
+/** The media facts (kind, words, place, relations, picture shape) an item's source gave it. */
+const MEDIA_FACT_KEYS = ['mediaKind', 'mediaTerms', 'itemIndex', 'itemCount', 'parentIndex', 'relations', 'artShape'];
+function mediaFactsOf(item) {
+  const meta = item?.metadata ?? {};
+  const facts = {};
+  for (const key of MEDIA_FACT_KEYS) if (meta[key] != null) facts[key] = meta[key];
+  return facts;
+}
+
+/** A collection's own media facts (its manifest's kind and terms), or null. */
+function collectionMediaOf(adapter, collection) {
+  try { return typeof adapter?.collectionMedia === 'function' ? adapter.collectionMedia(collection) : null; } catch { return null; }
 }
 
 /** The row with `thumbnail` when there is one; no field otherwise. */
@@ -203,6 +217,7 @@ export class TextCollectionAdapter {
     return {
       id: level.id, source: 'text', title: level.title, itemType: 'container', type: level.kind,
       ...(level.thumbnail ? { thumbnail: level.thumbnail } : {}),
+      ...(level.metadata ? { metadata: level.metadata } : {}),
     };
   }
 
@@ -223,6 +238,7 @@ export class TextCollectionAdapter {
       title: level.title,
       kind: level.kind,
       ...(level.thumbnail ? { thumbnail: level.thumbnail } : {}),
+      ...(level.metadata ? { metadata: level.metadata } : {}),
       parents: level.parents,
       items,
       total: items.length,
@@ -488,12 +504,13 @@ export class TextCollectionAdapter {
       }
       return byBook;
     };
-    const root = { id: 'text:scripture', title: ROOT_TITLES.scripture };
+    const media = collectionMediaOf(readalong, 'scripture');
+    const root = { id: 'text:scripture', title: ROOT_TITLES.scripture, ...(media ? { metadata: media } : {}) };
 
     if (rest.length === 0) {
       const rows = VOLUMES.map((vol) => {
         const n = books(vol).size;
-        return n ? container(`text:scripture/${vol}`, volumeTitle(vol), plural(n, 'book', 'books'), 'collection') : null;
+        return n ? container(`text:scripture/${vol}`, volumeTitle(vol), plural(n, 'book', 'books'), 'collection', media) : null;
       }).filter(Boolean);
       return { ...root, kind: 'collection', parents: [], rows };
     }
@@ -502,14 +519,14 @@ export class TextCollectionAdapter {
     if (!VOLUMES.includes(vol)) return null;
     const volumeBooks = books(vol);
     if (!volumeBooks.size) return null;
-    const volume = { id: `text:scripture/${vol}`, title: volumeTitle(vol) };
+    const volume = { id: `text:scripture/${vol}`, title: volumeTitle(vol), ...(media ? { metadata: media } : {}) };
 
     if (!bookSlug) {
       const rows = [...volumeBooks.entries()].map(([slug, chs]) => container(
         `text:scripture/${vol}/${slug}`,
         bookTitle(chs[0].verseId, slug),
         plural(chs.length, 'chapter', 'chapters'),
-        'book'));
+        'book', media));
       return { ...volume, kind: 'collection', parents: [root], rows };
     }
 
@@ -532,12 +549,15 @@ export class TextCollectionAdapter {
         listId: id,
         durationSec,
         ...(ch.chapter != null ? { chapter: ch.chapter } : {}),
+        // A chapter's ordinal is its own number ("Chapter 4").
+        metadata: { ...mediaFactsOf(item), ...(ch.chapter != null ? { itemIndex: Number(ch.chapter), itemCount: chs.length } : {}) },
       });
     });
     return {
       id,
       title: book,
       kind: 'book',
+      ...(media ? { metadata: media } : {}),
       parents: [root, volume],
       rows,
       children: chs.map(ch => ({ adapter: 'readalong', localId: ch.localId })),
@@ -555,7 +575,8 @@ export class TextCollectionAdapter {
     if (typeof readalong?.talkEntries !== 'function' || rest.length < 1 || rest.length > 2) return null;
     if (rest[0] === 'speaker') return rest.length === 2 ? this.#speakerTalks(readalong, rest[1]) : null;
     const [series, conf] = rest;
-    const seriesLevel = { id: `text:talk/${series}`, title: CONFERENCE_SERIES_TITLES[series] || titleCase(series) };
+    const media = collectionMediaOf(readalong, 'talks');
+    const seriesLevel = { id: `text:talk/${series}`, title: CONFERENCE_SERIES_TITLES[series] || titleCase(series), ...(media ? { metadata: media } : {}) };
 
     if (!conf) {
       const conferences = readalong.talkConferences?.(series) || [];
@@ -563,7 +584,7 @@ export class TextCollectionAdapter {
       const rows = [];
       for (const name of conferences) {
         const n = (await this.#talkEntries(readalong, `${series}/${name}`)).length;
-        if (n) rows.push(container(`text:talk/${series}/${name}`, conferenceLabel(name) || name, plural(n, 'talk', 'talks'), 'series'));
+        if (n) rows.push(container(`text:talk/${series}/${name}`, conferenceLabel(name) || name, plural(n, 'talk', 'talks'), 'series', media));
       }
       if (!rows.length) return this.#noTalks(readalong, series, seriesLevel.id);
       return { ...seriesLevel, kind: 'collection', parents: [], rows };
@@ -591,11 +612,12 @@ export class TextCollectionAdapter {
         listId: id,
         durationSec,
         ...(session ? { session } : {}),
+        metadata: { ...mediaFactsOf(item), itemIndex: rows.length + 1, itemCount: entries.length },
       }));
       children.push({ adapter: 'readalong', localId: `talks/${entry.localId}` });
     });
     if (!rows.length) return this.#noTalks(readalong, series, id);
-    return { id, title: conferenceLabel(conf) || conf, kind: 'series', parents: [seriesLevel], rows, children };
+    return { id, title: conferenceLabel(conf) || conf, kind: 'series', ...(media ? { metadata: media } : {}), parents: [seriesLevel], rows, children };
   }
 
   /**
@@ -631,6 +653,7 @@ export class TextCollectionAdapter {
         kind: 'talk',
         listId: id,
         durationSec,
+        metadata: mediaFactsOf(item),
       }));
       children.push({ adapter: 'readalong', localId: `talks/${entry.localId}` });
     });
@@ -661,6 +684,7 @@ export class TextCollectionAdapter {
       if (singalong.hasCollection?.('hymn') === false) return null;
       throw new EmptyLevel('text:hymn');
     }
+    const media = collectionMediaOf(singalong, 'hymn');
     // A hymn's length is read from its audio by the boot warm-up (songDurations), never
     // here; until then a row shows no minutes (the phone then shows none).
     const rows = songs.map((song) => {
@@ -668,9 +692,10 @@ export class TextCollectionAdapter {
         ? Math.round(singalong.songDuration('hymn', song.number)) : null;
       return this.#playableRow({
         id: song.id, title: song.title, line2: durationSec ? minutes(durationSec) : '', kind: 'hymn', durationSec, number: song.number,
+        metadata: { ...(media || {}), itemIndex: song.number },
       });
     });
-    return { id: 'text:hymn', title: ROOT_TITLES.hymn, kind: 'collection', parents: [], rows };
+    return { id: 'text:hymn', title: ROOT_TITLES.hymn, kind: 'collection', ...(media ? { metadata: media } : {}), parents: [], rows };
   }
 
   // ----- poems ---------------------------------------------------------------
@@ -678,12 +703,13 @@ export class TextCollectionAdapter {
   async #poems(rest) {
     const readalong = this.#readalong();
     if (typeof readalong?.poemCollections !== 'function' || rest.length > 1) return null;
-    const root = { id: 'text:poem', title: ROOT_TITLES.poem };
+    const media = collectionMediaOf(readalong, 'poetry');
+    const root = { id: 'text:poem', title: ROOT_TITLES.poem, ...(media ? { metadata: media } : {}) };
     if (rest.length === 0) {
       const rows = await Promise.all(readalong.poemCollections()
         .filter(c => c.count > 0)
         .map(async (c) => withThumbnail(
-          container(`text:poem/${c.collection}`, titleCase(c.collection), plural(c.count, 'poem', 'poems'), 'series'),
+          container(`text:poem/${c.collection}`, titleCase(c.collection), plural(c.count, 'poem', 'poems'), 'series', media),
           await this.#poemCollectionThumbnail(readalong, c.collection),
         )));
       if (!rows.length) {
@@ -711,12 +737,13 @@ export class TextCollectionAdapter {
         listId: id,
         durationSec,
         ...(item.thumbnail ? { thumbnail: item.thumbnail } : {}),
+        metadata: mediaFactsOf(item),
       }));
       children.push({ adapter: 'readalong', localId: item.id });
     });
     if (!rows.length) throw new EmptyLevel(id);
     const thumbnail = await this.#poemCollectionThumbnail(readalong, collection);
-    return { id, title: titleCase(collection), kind: 'series', ...(thumbnail ? { thumbnail } : {}), parents: [root], rows, children };
+    return { id, title: titleCase(collection), kind: 'series', ...(media ? { metadata: media } : {}), ...(thumbnail ? { thumbnail } : {}), parents: [root], rows, children };
   }
 
   /** A poem collection's picture (a cover file, else its first track's embedded one), or null. */

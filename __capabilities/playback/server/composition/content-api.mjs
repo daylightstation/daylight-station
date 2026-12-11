@@ -8,6 +8,7 @@ import { YamlSurroundStore } from "../adapters/surround/YamlSurroundStore.mjs";
 import { createStationSequenceStore } from "../../../content-catalog/server/composition/installation.mjs";
 import { SurroundConfigProjection } from "../adapters/surround/SurroundConfigProjection.mjs";
 import { PlayResponseService } from "../application/services/PlayResponseService.mjs";
+import { MediaDescriber } from "../../../content-catalog/server/media-terms.mjs";
 import path from "path";
 import { MediaProgress } from "../../../content-catalog/server/progress.mjs";
 import { PlaybackReadService } from "../application/services/PlaybackReadService.mjs";
@@ -86,10 +87,17 @@ export function createPlaybackSurroundContext({ dataPath, logger, configService,
   // authored to get the specified behaviour — only to leave it.
   const { enforceOrder: surroundEnforceOrder } = new SurroundConfigProjection({ configService }).read();
 
-  // Create PlayResponseService for play response building and watch state reconciliation
-  const playResponseService = new PlayResponseService({ mediaProgressMemory, progressSyncService, progressSyncSources, surroundStore, timeZone: DEFAULT_TIMEZONE, logger });
+  // Media kinds (spec 2026-12-11): one describer for the play, queue and list answers,
+  // reading play_on_demand (library_kinds, default_terms) on every call.
+  const mediaDescriber = new MediaDescriber({
+    readConfig: () => configService?.getHouseholdAppConfig?.(null, 'media')?.play_on_demand ?? null,
+    logger: logger?.child?.({ module: 'media-terms' }) ?? logger,
+  });
 
-  return { surroundStore, surroundEnforceOrder, playResponseService };
+  // Create PlayResponseService for play response building and watch state reconciliation
+  const playResponseService = new PlayResponseService({ mediaProgressMemory, progressSyncService, progressSyncSources, surroundStore, timeZone: DEFAULT_TIMEZONE, mediaDescriber, logger });
+
+  return { surroundStore, surroundEnforceOrder, playResponseService, mediaDescriber };
 }
 
 export function createPlaybackProgressOperations({ contentCatalog, mediaProgressMemory, progressSyncSources, progressSyncService, reportPlaybackSession, playLedger, isKnownSpotDevice, completionRules = null, eventBus, userVideoProgressStore, economyService, logger }) {
@@ -186,7 +194,7 @@ export function createPlaybackReadOperations({ contentCatalog, contentIdResolver
   return { playbackReadService };
 }
 
-export function createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore = null, dataPath, configService, logger }) {
+export function createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore = null, dataPath, configService, mediaDescriber = null, logger }) {
   const sequenceLogger = logger?.child?.({ app: 'surround', module: 'station-sequence' }) ?? logger;
   const resolvedSequenceStore = sequenceStore ?? createStationSequenceStore(
     path.join(dataPath, 'content/surround'), sequenceLogger);
@@ -210,6 +218,7 @@ export function createPlaybackQueueRouter({ contentIdResolver, contentCatalog, m
           enforceOrder: surroundEnforceOrder,
           logger,
         }),
+        mediaDescriber,
         logger,
       });
 }

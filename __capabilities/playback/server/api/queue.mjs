@@ -144,6 +144,9 @@ export function createQueueRouter(config) {
   // parser and calls fromQuery on it.
   const { contentExpression } = config;
   const { contentAccessService, logger = console } = config;
+  // Media kinds (spec 2026-12-11): terms, relations (with the launch source) and art on
+  // every item and on the queue's container. Optional: without one the answer is as before.
+  const { mediaDescriber = null } = config;
   const { queuePresentationService } = config;
   const router = express.Router();
 
@@ -249,7 +252,31 @@ export function createQueueRouter(config) {
       ...(Number.isInteger(startIndex) && { startIndex }),
     });
 
-    const queueItems = presentPublicResources(items.map(toQueueItem));
+    const container = outcome.container ?? null;
+    const sourceKind = container?.metadata?.type ?? container?.type ?? null;
+    const sourceTitle = container?.title ?? null;
+    const queueItems = presentPublicResources(items.map((item, i) => {
+      const qi = toQueueItem(item);
+      if (!mediaDescriber) return qi;
+      // Where it was started from: the container asked for, when it is not the item itself.
+      const launched = finalId && finalId !== item.id
+        ? { kind: sourceKind, id: finalId, title: sourceTitle, ordinal: i + 1, count: items.length }
+        : null;
+      try {
+        return mediaDescriber.attach(qi, item, { source: launched });
+      } catch (error) {
+        logger.warn?.('queue.media_describe_failed', { contentId: item.id, error: error?.message });
+        return qi;
+      }
+    }));
+    let containerMedia = null;
+    try {
+      containerMedia = mediaDescriber
+        ? mediaDescriber.describe(container ?? { metadata: {} }, { kind: mediaDescriber.containerKindOf(container, items) })
+        : null;
+    } catch (error) {
+      logger.warn?.('queue.media_describe_failed', { contentId: finalId, error: error?.message });
+    }
 
     res.json({
       source: resolvedSource,
@@ -265,6 +292,7 @@ export function createQueueRouter(config) {
       ...(Number.isInteger(startIndex) && { startIndex }),
       thumbnail: outcome.thumbnail || queueItems[0]?.thumbnail || null,
       ...(audioConfig && { audio: audioConfig }),
+      ...(containerMedia ?? {}),
       items: queueItems
     });
   });

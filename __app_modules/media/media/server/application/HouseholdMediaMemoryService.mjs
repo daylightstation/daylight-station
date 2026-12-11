@@ -57,6 +57,18 @@ import {
 import { withPlace } from "../domain/continuePlace.mjs";
 import { canonicalTextId, textKindOf, textProgressKey, scriptureProgressKey } from "../../../../../__capabilities/content-catalog/server/domain/text/textIds.mjs";
 import { libraryKindMap, libraryKindOf } from "../../../../../__capabilities/content-catalog/server/queue-policy.mjs";
+import { audioFamilyOf } from "../../../../../__capabilities/content-catalog/server/media-terms.mjs";
+
+/** The metadata a media description reads (media kinds spec), copied off a catalog item. */
+const MEDIA_FACT_KEYS = ['labels', 'mediaKind', 'libraryKind', 'librarySectionID', 'librarySectionTitle', 'defaultKind',
+  'mediaTerms', 'itemIndex', 'number', 'itemCount', 'parentIndex', 'discCount', 'series', 'year', 'capturedAt',
+  'localDateTime', 'relations', 'width', 'height', 'thumbRatio', 'artShape', 'type'];
+function mediaFactsOf(item) {
+  const meta = item?.metadata || {};
+  const metadata = {};
+  for (const key of MEDIA_FACT_KEYS) if (meta[key] != null) metadata[key] = meta[key];
+  return { thumbnail: item?.thumbnail ?? item?.imageUrl ?? null, duration: item?.duration ?? null, metadata };
+}
 import { ValidationError } from '#domains/core/errors/index.mjs';
 
 const DEFAULT_DESCRIBE_TIMEOUT_MS = 4000;
@@ -170,6 +182,11 @@ export class HouseholdMediaMemoryService {
   #progressTimeZone;
   /** @type {WeakMap<Object, string|null>} each Continue row's newest part's lastDevice (where it was last heard) */
   #rowDevice = new WeakMap();
+  // A Continue row → the display of the part it plays (its media facts describe the row).
+  #rowDisplay = new WeakMap();
+  // A cached display → the media facts of its item (kept apart so other lists never send them).
+  #displayMedia = new WeakMap();
+  #mediaDescriber = null;
   /** @type {Map<string, {at:number, value:Array|null}>} a book's parts, by book id */
   #partsCache = new Map();
   /** @type {Map<string, {at:number, ttl:number, value:Object|null}>} */
@@ -235,6 +252,9 @@ export class HouseholdMediaMemoryService {
     // The IANA zone progress records' bare `lastPlayed` stamps are written in (nowTimestamp's):
     // recent rows then carry `lastPlayedAt`, ISO with its offset. Absent = no `lastPlayedAt`.
     progressTimeZone = null,
+    // content-catalog MediaDescriber: Continue rows carry terms, relations and art (media
+    // kinds spec). Absent = rows as before.
+    mediaDescriber = null,
   }) {
     if (typeof progressMemory?.listAllProgress !== 'function') throw new TypeError('HouseholdMediaMemoryService requires progressMemory.listAllProgress');
     if (!listsStore) throw new TypeError('HouseholdMediaMemoryService requires listsStore');
@@ -254,6 +274,7 @@ export class HouseholdMediaMemoryService {
     this.#requestDeadlineMs = carryOnDeadlineMs;
     this.#continueConfig = typeof continueConfig === 'function' ? continueConfig : () => null;
     this.#libraryKinds = typeof libraryKinds === 'function' ? libraryKinds : () => null;
+    this.#mediaDescriber = typeof mediaDescriber?.describe === 'function' ? mediaDescriber : null;
     this.#textCollections = typeof textCollections === 'function' ? textCollections : () => textCollections;
     this.#playReadingConfig = typeof playReadingConfig === 'function' ? playReadingConfig : () => null;
     this.#screenAliases = typeof screenAliases === 'function' ? screenAliases : async (id) => [id];
@@ -457,7 +478,7 @@ export class HouseholdMediaMemoryService {
     // Each row names the device its newest part was last heard on, when that is not the asking device.
     const place = await this.#placer({ householdId, deviceId, live });
     return {
-      items: rows.slice(0, max).map((row) => place(row, this.#rowDevice.get(row) ?? null)),
+      items: rows.slice(0, max).map((row) => this.#withMedia(place(row, this.#rowDevice.get(row) ?? null), row)),
       reviewCount: rows.filter((row) => row.legacy).length,
       minListenedMin,
       degraded: budget.degraded,
@@ -952,7 +973,34 @@ export class HouseholdMediaMemoryService {
     })));
   }
 
+  /**
+   * A Continue row with the terms, relations and art of the part it plays (its place in
+   * the book from the row when the part has none of its own). Never fails the row.
+   */
+  #withMedia(out, row) {
+    if (!this.#mediaDescriber) return out;
+    const media = this.#displayMedia.get(this.#rowDisplay.get(row));
+    if (!media) return out;
+    try {
+      const context = Number.isInteger(row.partIndex) ? { index: row.partIndex, count: row.partCount ?? null } : null;
+      // A part numbered by its source but not counted takes the book's part count.
+      const counted = media.metadata.itemCount == null && Number.isInteger(row.partCount)
+        ? { ...media, metadata: { ...media.metadata, itemCount: row.partCount } }
+        : media;
+      return { ...out, ...this.#mediaDescriber.describe(counted, { context }) };
+    } catch (error) {
+      this.#logger.warn?.('media.continue.describe_failed', { contentId: row.contentId, error: error.message });
+      return out;
+    }
+  }
+
   #displayOf(item) {
+    const display = this.#displayFields(item);
+    if (item) this.#displayMedia.set(display, mediaFactsOf(item));
+    return display;
+  }
+
+  #displayFields(item) {
     const meta = item?.metadata || {};
     return {
       title: item?.title ?? null,
@@ -971,8 +1019,10 @@ export class HouseholdMediaMemoryService {
       librarySectionID: meta.librarySectionID ?? null,
       librarySectionTitle: meta.librarySectionTitle ?? null,
       // A kind the item declares itself (a source with no library: Libby parts
-      // are books). Wins over the library's; only a string is kept.
-      libraryKind: typeof meta.libraryKind === 'string' ? meta.libraryKind : null,
+      // are books; media kinds' mediaKind, or the older libraryKind). Wins over the
+      // library's; only a string is kept.
+      libraryKind: typeof meta.mediaKind === 'string' ? meta.mediaKind
+        : (typeof meta.libraryKind === 'string' ? meta.libraryKind : null),
     };
   }
 
@@ -1081,7 +1131,11 @@ export class HouseholdMediaMemoryService {
         playKind: latestKind.get(current.contentId) ?? null,
       });
       if (judged.row) {
+        // The row's `kind` stays the older audio family (books / talks / music) on the wire;
+        // the item's own kind and words are its `terms`.
+        if (judged.row.kind) judged.row.kind = audioFamilyOf(judged.row.kind);
         this.#rowDevice.set(judged.row, current.lastDevice ?? null);
+        this.#rowDisplay.set(judged.row, display);
         rows.push(judged.row);
         if (textKind) for (const r of groupRecords) foldedTextIds.add(r.contentId);
       }

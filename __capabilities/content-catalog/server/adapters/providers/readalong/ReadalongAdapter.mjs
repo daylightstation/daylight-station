@@ -26,6 +26,18 @@ import { scriptureBlocks, talkBlocks, stanzaBlocks } from "../../../domain/text/
 import { bookTitle } from "../../../domain/text/scriptureBooks.mjs";
 import { foldWords, nameMatches } from "../../../domain/text/nameMatch.mjs";
 import { generateReference } from 'scripture-guide';
+import { manifestMediaFacts, reportManifestProblems } from "../../../domain/media/manifestMedia.mjs";
+import { buildRelations, treeNode, credit } from "../../../domain/media/mediaRelations.mjs";
+import { termsRow } from "../../../domain/media/mediaTerms.mjs";
+
+/** How long a folder's item order is reused (an item's "Poem 70 of 74"). */
+const FOLDER_PLACE_TTL_MS = 60 * 1000;
+
+/** A folder or file name as a title ("the-quiet-hour" → "The Quiet Hour"). */
+function titleOfName(name) {
+  return String(name || '').split(/[-_\s]+/).filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
 
 /**
  * True when an item path has an empty, `.` or `..` segment. The scripture resolver
@@ -142,8 +154,11 @@ export class ReadalongAdapter {
    *   (`talk:<localId>`, its mp4 stream) for a `readalong:talks/<localId>` id (spec B7). Without
    *   it a talk id answers no item, never a `/stream/readalong/talks/…` url that 404s.
    */
-  constructor({ dataPath, mediaPath, mediaPathMap, mediaProgressMemory, storagePaths, resolveTalk }) {
+  constructor({ dataPath, mediaPath, mediaPathMap, mediaProgressMemory, storagePaths, resolveTalk, logger = null }) {
     this.dataPath = dataPath;
+    this.logger = logger;
+    /** folder path → { at, names } */
+    this._folderOrder = new Map();
     this.mediaPath = mediaPath;
     this.mediaPathMap = mediaPathMap || {};
     this.mediaProgressMemory = mediaProgressMemory || null;
@@ -351,6 +366,12 @@ export class ReadalongAdapter {
       : null;
     const collectionTitle = collection.charAt(0).toUpperCase() + collection.slice(1);
 
+    // What the collection says it is (its manifest's kind and terms), the item's place in
+    // its folder, and who made it.
+    const media = manifestMediaFacts(manifest);
+    const place = resolvedMeta ? null : this._folderPlace(collection, textPath);
+    const relations = this._itemRelations({ collection, textPath, volumeTitle, collectionTitle, titleSource, kind: media.mediaKind });
+
     return new PlayableItem({
       id: canonicalId,
       source: 'readalong',
@@ -379,9 +400,77 @@ export class ReadalongAdapter {
         librarySectionTitle: collectionTitle,
         ...(resolvedMeta && { resolved: resolvedMeta }),
         ...(Array.isArray(metadata) ? {} : metadata),
-        ...readalongTextMetadata(canonicalId, metadata, title)
+        ...readalongTextMetadata(canonicalId, metadata, title),
+        ...media,
+        ...(place ? { itemIndex: place.index, itemCount: place.count } : {}),
+        relations,
+        artShape: 'square',
       }
     });
+  }
+
+  /**
+   * An item's place among the items of its folder, in list order (file number), or null.
+   * @returns {{index: number, count: number}|null}
+   */
+  _folderPlace(collection, textPath) {
+    const folder = path.dirname(String(textPath || ''));
+    const dir = folder && folder !== '.' ? path.join(this.dataPath, collection, folder) : path.join(this.dataPath, collection);
+    const kept = this._folderOrder.get(dir);
+    let names = kept && Date.now() - kept.at < FOLDER_PLACE_TTL_MS ? kept.names : null;
+    if (!names) {
+      names = listYamlFiles(dir).map((f) => f.replace(/\.ya?ml$/, '')).filter((n) => !NON_ITEM_FILES.has(n)).sort(byFileNumber);
+      this._folderOrder.set(dir, { at: Date.now(), names });
+    }
+    const at = names.indexOf(path.basename(String(textPath || '')));
+    return at >= 0 ? { index: at + 1, count: names.length } : null;
+  }
+
+  /**
+   * An item's relations: its folder (or the scripture volume, or the collection) as its
+   * parent; its author (a poet, a speaker) as maker, labelled by the kind's maker role;
+   * a folder `index.yml` may name an anthology's `editor` (the owner).
+   */
+  _itemRelations({ collection, textPath, volumeTitle, collectionTitle, titleSource, kind }) {
+    const roles = termsRow(kind).roles;
+    const folder = path.dirname(String(textPath || ''));
+    const inFolder = folder && folder !== '.' && !volumeTitle;
+    let folderInfo = null;
+    if (inFolder) {
+      try { folderInfo = loadContainedYaml(path.join(this.dataPath, collection, folder), 'index'); } catch { folderInfo = null; }
+    }
+    const parent = volumeTitle
+      ? treeNode('parent', 'collection', { id: null, title: volumeTitle })
+      : inFolder
+        ? treeNode('parent', 'collection', { id: `readalong:${collection}/${folder}`, title: folderInfo?.title || titleOfName(path.basename(folder)) })
+        : treeNode('parent', 'collection', { id: `readalong:${collection}`, title: collectionTitle });
+    const author = titleSource?.author || titleSource?.speaker || null;
+    const editor = titleSource?.editor || folderInfo?.editor || null;
+    return buildRelations({
+      tree: [parent],
+      credits: [
+        credit('maker', roles.maker || 'Author', typeof author === 'string' ? author : null),
+        credit('owner', roles.owner || 'Editor', typeof editor === 'string' ? editor : null),
+      ],
+    });
+  }
+
+  /** The media facts of a collection container (its manifest's kind and terms). */
+  collectionMedia(collection) {
+    return { ...manifestMediaFacts(this._loadManifest(collection)), artShape: 'square' };
+  }
+
+  /**
+   * The startup check: each collection manifest's `kind` and `terms`, logged once
+   * (`content.manifest.invalid`, with the file and value) when one is not valid.
+   * @returns {number} problems logged
+   */
+  checkManifests() {
+    const manifests = listDirs(this.dataPath).filter(isContentFolder).map((collection) => ({
+      file: path.join(this.dataPath, collection, 'manifest.yml'),
+      manifest: this._loadManifest(collection),
+    }));
+    return reportManifestProblems(manifests, this.logger);
   }
 
   /**
@@ -752,7 +841,8 @@ export class ReadalongAdapter {
           source: 'readalong',
           title: name,
           thumbnail: await this._collectionThumbnail(name),
-          itemType: 'container'
+          itemType: 'container',
+          metadata: this.collectionMedia(name),
         })))
       };
     }
@@ -776,7 +866,8 @@ export class ReadalongAdapter {
             source: 'readalong',
             title: dir,
             thumbnail: await this._collectionThumbnail(collection, dir),
-            itemType: 'container'
+            itemType: 'container',
+            metadata: this.collectionMedia(collection),
           });
         }
       }
@@ -796,6 +887,7 @@ export class ReadalongAdapter {
         category: 'readalong',
         collection,
         itemType: 'container',
+        metadata: this.collectionMedia(collection),
         items
       };
     }
@@ -812,7 +904,8 @@ export class ReadalongAdapter {
         id: `readalong:${collection}/${subPath}/${dir}`,
         source: 'readalong',
         title: dir,
-        itemType: 'container'
+        itemType: 'container',
+        metadata: this.collectionMedia(collection),
       });
     }
 
@@ -830,6 +923,7 @@ export class ReadalongAdapter {
         category: 'readalong',
         collection,
         itemType: 'container',
+        metadata: this.collectionMedia(collection),
         items
       };
     }
@@ -848,6 +942,7 @@ export class ReadalongAdapter {
       category: 'readalong',
       collection,
       itemType: 'container',
+      metadata: this.collectionMedia(collection),
       items
     };
   }
@@ -1679,6 +1774,12 @@ export class ReadalongAdapter {
       : null;
     const collectionTitle = collection.charAt(0).toUpperCase() + collection.slice(1);
 
+    // What the collection says it is (its manifest's kind and terms), the item's place in
+    // its folder, and who made it.
+    const media = manifestMediaFacts(manifest);
+    const place = resolvedMeta ? null : this._folderPlace(collection, textPath);
+    const relations = this._itemRelations({ collection, textPath, volumeTitle, collectionTitle, titleSource, kind: media.mediaKind });
+
     return {
       id: canonicalId,
       source: 'readalong',
@@ -1705,7 +1806,11 @@ export class ReadalongAdapter {
         librarySectionTitle: collectionTitle,
         ...(resolvedMeta && { resolved: resolvedMeta }),
         ...(Array.isArray(metadata) ? {} : metadata),
-        ...readalongTextMetadata(canonicalId, metadata, title)
+        ...readalongTextMetadata(canonicalId, metadata, title),
+        ...media,
+        ...(place ? { itemIndex: place.index, itemCount: place.count } : {}),
+        relations,
+        artShape: 'square',
       }
     };
   }

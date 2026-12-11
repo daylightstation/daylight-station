@@ -1,7 +1,5 @@
 import { sequenceQueue } from '../domain/utils/stationSequence.mjs';
-
-/** What an audio library may hold (play_on_demand.library_kinds). */
-const AUDIO_LIBRARY_KINDS = new Set(['music', 'books', 'talks']);
+import { libraryKindsMap, audioFamilyOf } from '../domain/media/mediaKinds.mjs';
 
 /** How often one text collection's failure is logged. */
 const TEXT_FAILURE_LOG_MS = 60 * 1000;
@@ -108,21 +106,15 @@ export class ContentAccessService {
   }
 
   /**
-   * The audio libraries and what each holds: music, books, or talks (talks and courses).
-   * The household media config's `play_on_demand.library_kinds` names a library (by its
-   * title or its Plex section id) and its kind; a library not named is music. This is
-   * the one place the phone learns a library's kind: it never reads it from a title.
-   * @returns {Promise<Array<{id:string, title:string, sectionId:string|null, kind:string}>>}
+   * The audio libraries and what each holds. The household media config's
+   * `play_on_demand.library_kinds` names a library (by its title or its Plex section id)
+   * and its media kind; a library not named is music. `kind` is the older audio family
+   * (music, books or talks: mediaKinds.audioFamilyOf), `mediaKind` the kind itself.
+   * This is the one place the phone learns a library's kind: it never reads it from a title.
+   * @returns {Promise<Array<{id:string, title:string, sectionId:string|null, kind:string, mediaKind:string}>>}
    */
   async audioLibraries() {
-    const configured = this.audioListConfig()?.library_kinds;
-    const kinds = new Map();
-    if (configured && typeof configured === 'object') {
-      for (const [key, value] of Object.entries(configured)) {
-        const kind = typeof value === 'string' ? value.trim().toLowerCase() : '';
-        if (AUDIO_LIBRARY_KINDS.has(kind)) kinds.set(String(key).trim().toLowerCase(), kind);
-      }
-    }
+    const kinds = libraryKindsMap(this.audioListConfig()?.library_kinds);
     const resolution = this.resolver.resolve('plex:audio');
     if (!resolution) return [];
     const result = await this.catalog.getList(resolution, 'audio');
@@ -130,8 +122,8 @@ export class ContentAccessService {
     return libraries.flatMap((library) => {
       if (!library?.id || !library?.title) return [];
       const sectionId = library.metadata?.sectionId != null ? String(library.metadata.sectionId) : null;
-      const kind = (sectionId && kinds.get(sectionId)) || kinds.get(String(library.title).trim().toLowerCase()) || 'music';
-      return [{ id: library.id, title: library.title, sectionId, kind }];
+      const mediaKind = (sectionId && kinds.get(sectionId.toLowerCase())) || kinds.get(String(library.title).trim().toLowerCase()) || 'music';
+      return [{ id: library.id, title: library.title, sectionId, kind: audioFamilyOf(mediaKind), mediaKind }];
     });
   }
 
@@ -232,8 +224,15 @@ export class ContentAccessService {
     const source = resolved?.source ?? parsedSource;
     if (!resolved) return { kind: 'unknown_source', source };
     const finalId = `${resolved.source}:${resolved.localId}`;
+    // The container itself (its title and type), read beside its playables: the queue
+    // echoes it as each item's launch source (media kinds spec, relations.source).
+    // Best effort; a source that cannot describe it leaves the source without a title.
+    const containerRead = Promise.resolve()
+      .then(() => this.catalog.getItem(resolved, finalId))
+      .catch(() => null);
     const playables = await this.catalog.resolvePlayables(resolved, finalId);
     if (playables === null) return { kind: 'unsupported', source };
+    const container = await containerRead;
     const items = await this.#orderQueue(playables, source, finalId, shuffle, start);
     // An ordered work (a book), or a queue asked to begin at an item, names its start; carried by id so
     // the audio projection and the presentation (limit, surround) can keep it.
@@ -241,6 +240,7 @@ export class ContentAccessService {
     return {
       kind: 'found', source, finalId, audio: playables.audio || null,
       thumbnail: playables.thumbnail || null,
+      container: container ?? null,
       items: profile === 'audio-only' ? await this.#projectAudio(items) : await this.#withQualityOptions(items),
       ...(startId ? { startId } : {}),
     };

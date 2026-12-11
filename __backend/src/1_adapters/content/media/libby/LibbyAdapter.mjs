@@ -1,8 +1,24 @@
 import { ListableItem } from "../../../../../../__capabilities/content-catalog/server/items.mjs";
 import { PlayableItem } from "../../../../../../__capabilities/content-catalog/server/items.mjs";
+import { buildRelations, treeNode, credit, splitMakerNames } from "../../../../../../__capabilities/content-catalog/server/media-terms.mjs";
 
-// An audiobook: heard in order, resumed in the part you were in (orderedWork.mjs).
-const LIBRARY_KIND = 'books';
+// What this source is (media kinds, declared by the source): an audiobook, heard in
+// order and resumed in the part you were in (orderedWork.mjs).
+const MEDIA_KIND = 'book';
+
+/** A loan's relations: its series (when given); its author(s) as maker, narrator(s) as a credit of their own. */
+function loanRelations(loan, { book = null } = {}) {
+  return buildRelations({
+    tree: [
+      book,
+      treeNode(book ? 'grandparent' : 'parent', 'series', { id: null, title: typeof loan.series === 'string' ? loan.series : loan.series?.name }),
+    ],
+    credits: [
+      ...splitMakerNames(loan.author).map((name) => credit('maker', 'Author', name)),
+      ...splitMakerNames(loan.narrator).map((name) => credit('narrator', 'Narrator', name)),
+    ],
+  });
+}
 // Part handles kept for reuse; past this the oldest is forgotten (its lease is left
 // to expire). Mirrors LibbyStreamLeaseService's maxRecords (512): the store holds no more.
 const MAX_KEPT_HANDLES = 512;
@@ -103,9 +119,16 @@ export class LibbyAdapter {
       duration: part.duration, resumable: true, thumbnail: this.#coverPath(parsed),
       description: loan.description,
       metadata: {
-        type: 'track', provider: 'libby', libraryKind: LIBRARY_KIND, subtitle: loan.subtitle, author: loan.author, narrator: loan.narrator,
+        type: 'track', provider: 'libby', mediaKind: MEDIA_KIND, subtitle: loan.subtitle, author: loan.author, narrator: loan.narrator,
         // The book, as its local id: Continue listening folds a book's parts into one row by it.
         parentId: `loan/${parsed.cardId}/${parsed.titleId}`, parentTitle: loan.title, partIndex: part.index, loanExpiresAt: loan.expiresAt,
+        // Its place in the book ("Chapter 4 of 20"), its book, series and people, a portrait cover.
+        ...(Number.isInteger(part.index) ? { itemIndex: part.index + 1 } : {}),
+        itemCount: loan.parts.length,
+        relations: loanRelations(loan, {
+          book: treeNode('parent', 'book', { id: `libby:loan/${parsed.cardId}/${parsed.titleId}`, title: loan.title }),
+        }),
+        artShape: 'tall',
       },
       continuous: true,
     });
@@ -123,7 +146,10 @@ export class LibbyAdapter {
       id: `libby:loan/${parsed.cardId}/${parsed.titleId}`,
       source: 'libby', title: loan.title, itemType: 'container', childCount: loan.parts.length,
       mediaType: 'audio', thumbnail: this.#coverPath(parsed), description: loan.description,
-      metadata: { type: 'audiobook', provider: 'libby', libraryKind: LIBRARY_KIND, subtitle: loan.subtitle, author: loan.author, narrator: loan.narrator, loanExpiresAt: loan.expiresAt },
+      metadata: {
+        type: 'audiobook', provider: 'libby', mediaKind: MEDIA_KIND, subtitle: loan.subtitle, author: loan.author, narrator: loan.narrator, loanExpiresAt: loan.expiresAt,
+        relations: loanRelations(loan), artShape: 'tall',
+      },
     });
   }
 

@@ -49,11 +49,19 @@ describe('audio libraries and their kinds', () => {
     const result = await app.get('/api/v1/queue/catalog/audio-libraries?profile=audio-only').expect(200);
     expect(result.body.default).toBe('music');
     expect(result.body.items).toEqual([
-      { id: 'plex:library/sections/9/all', title: 'Audiobooks', sectionId: '9', kind: 'books' },
-      { id: 'plex:library/sections/18/all', title: 'Education', sectionId: '18', kind: 'talks' },
+      { id: 'plex:library/sections/9/all', title: 'Audiobooks', sectionId: '9', kind: 'books', mediaKind: 'book' },
+      { id: 'plex:library/sections/18/all', title: 'Education', sectionId: '18', kind: 'talks', mediaKind: 'talks' },
       // An unknown kind ("opera") is not a kind: the library is music.
-      { id: 'plex:library/sections/5/all', title: 'Music', sectionId: '5', kind: 'music' },
-      { id: 'plex:library/sections/11/all', title: 'Children’s Stories', sectionId: '11', kind: 'books' },
+      { id: 'plex:library/sections/5/all', title: 'Music', sectionId: '5', kind: 'music', mediaKind: 'music' },
+      { id: 'plex:library/sections/11/all', title: 'Children’s Stories', sectionId: '11', kind: 'books', mediaKind: 'book' },
+    ]);
+  });
+
+  it('reads the new kinds: the older audio family stays in `kind`', async () => {
+    const { app, asked } = makeApp({ kinds: { Audiobooks: 'book', 18: 'course', Music: 'music' } });
+    const result = await app.get('/api/v1/queue/catalog/audio-libraries?profile=audio-only').expect(200);
+    expect(result.body.items.map((l) => [l.title, l.kind, l.mediaKind])).toEqual([
+      ['Audiobooks', 'books', 'book'], ['Education', 'talks', 'course'], ['Music', 'music', 'music'], ['Children’s Stories', 'music', 'music'],
     ]);
     // The audio libraries only (Plex's "audio" alias), never every section.
     expect(asked).toContainEqual(['plex', 'audio']);

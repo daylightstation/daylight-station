@@ -13,7 +13,7 @@ const display = { title: 'Part 2', parentTitle: 'Henry VI Part 3', grandparentTi
 const judge = (over) => judgeContinueGroup({
   groupId: 'plex:100', current: rec('plex:102'), display, parts, parent: { title: 'Henry VI Part 3', thumbnail: '/t/book' },
   groupRecords: [rec('plex:101', { playhead: 3000, listenedSec: 2900 }), rec('plex:102')],
-  minListenedSec: 300, kind: 'books', ...over,
+  minListenedSec: 300, kind: 'book', ...over,
 });
 
 describe('continue listening — the threshold', () => {
@@ -116,7 +116,8 @@ describe('continue listening — legacy entries', () => {
 
 describe('continue listening — what is long audio', () => {
   it('books and talks always; music never; unknown audio by length', () => {
-    expect(isLongFormAudio({ type: 'track', duration: 60 }, 'books')).toBe(true);
+    expect(isLongFormAudio({ type: 'track', duration: 60 }, 'book')).toBe(true);
+    expect(isLongFormAudio({ type: 'track', duration: 60 }, 'course')).toBe(true);
     expect(isLongFormAudio({ type: 'track', duration: 3600 }, 'music')).toBe(false);
     expect(isLongFormAudio({ type: 'track', duration: 3600 }, null)).toBe(true);
     expect(isLongFormAudio({ type: 'track', duration: 300 }, null)).toBe(false);
@@ -128,7 +129,7 @@ describe('continue listening — too short to continue', () => {
   const standalone = (contentId, duration, over = {}) => judgeContinueGroup({
     groupId: contentId, current: rec(contentId, { duration, playhead: Math.min(17, duration), listenedSec: 600 }),
     display: { title: 'Item', type: 'track' }, groupRecords: [rec(contentId, { duration, listenedSec: 600 })],
-    minListenedSec: 300, kind: 'books', ...over,
+    minListenedSec: 300, kind: 'book', ...over,
   });
 
   it('a 79-second item or an 11-minute clip in a books library is not Continue listening', () => {
@@ -147,7 +148,7 @@ describe('continue listening — too short to continue', () => {
     delete bare.duration;
     const out = judgeContinueGroup({
       groupId: 'plex:727003', current: bare, display: { title: 'Item', type: 'track' }, groupRecords: [bare],
-      minListenedSec: 300, kind: 'books',
+      minListenedSec: 300, kind: 'book',
     });
     expect(out.status).not.toBe('out');
     expect(totalSeconds({ standalone: true, current: bare, display: {} })).toBeNull();
@@ -180,7 +181,7 @@ describe('continue listening — text collections (spec 8.4, B9)', () => {
     expect(collapsesIntoParent(null, 'talk')).toBe(true);
     expect(collapsesIntoParent(null, 'poem')).toBe(true);
     expect(collapsesIntoParent(null, 'hymn')).toBe(false);
-    expect(collapsesIntoParent('books')).toBe(true);
+    expect(collapsesIntoParent('book')).toBe(true);
     expect(collapsesIntoParent(null)).toBe(false);
   });
 

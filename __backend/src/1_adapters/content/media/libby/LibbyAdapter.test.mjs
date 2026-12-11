@@ -66,10 +66,11 @@ describe('LibbyAdapter', () => {
     const parts = await value.resolvePlayables('loan/123456789/9999999');
     const part = await value.getItem('loan/123456789/9999999/part/part-b');
 
-    expect(book.metadata.libraryKind).toBe('books');
+    // The source declares its kind (media kinds): book.
+    expect(book.metadata.mediaKind).toBe('book');
     expect(parts.length).toBeGreaterThan(0);
-    for (const p of parts) expect(p.metadata.libraryKind).toBe('books');
-    expect(part.metadata.libraryKind).toBe('books');
+    for (const p of parts) expect(p.metadata.mediaKind).toBe('book');
+    expect(part.metadata.mediaKind).toBe('book');
     // Continue listening folds a book's parts into one row by the book's id.
     for (const p of parts) expect(p.metadata.parentId).toBe(book.id.replace(/^libby:/, ''));
   });
@@ -228,3 +229,20 @@ describe('LibbyAdapter', () => {
     expect(openLoan).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('LibbyAdapter relations (media kinds)', () => {
+  it('a part names its book, its place, the author as maker and the narrator as a credit', async () => {
+    const { value } = adapter();
+    const parts = await value.resolvePlayables('loan/123456789/9999999');
+    const { describeMedia } = await import('../../../../../../__capabilities/content-catalog/server/media-terms.mjs');
+    const out = describeMedia(parts[0]);
+    expect(out.terms).toMatchObject({ kind: 'book', ordinal: `Chapter 1 of ${parts.length}`, inOrder: true });
+    expect(out.relations.tree[0]).toEqual({ role: 'parent', kind: 'book', id: 'libby:loan/123456789/9999999', title: 'A Test Book' });
+    expect(out.relations.credits).toEqual([
+      { role: 'maker', label: 'Author', name: 'Author' },
+      { role: 'narrator', label: 'Narrator', name: 'Narrator' },
+    ]);
+    expect(out.art.shape).toBe('tall');
+  });
+});
+

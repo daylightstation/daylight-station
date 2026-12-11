@@ -391,6 +391,8 @@ describe('ReadalongAdapter', () => {
       expect(result.itemType).toBe('container');
       expect(result.items).toHaveLength(3);
       expect(result.items[0]).toEqual({
+        // media kinds: a collection with no manifest declares nothing but its square art
+        metadata: expect.objectContaining({ artShape: 'square' }),
         id: 'readalong:scripture',
         source: 'readalong',
         title: 'scripture',
@@ -421,6 +423,8 @@ describe('ReadalongAdapter', () => {
       expect(result.itemType).toBe('container');
       expect(result.items).toHaveLength(3);
       expect(result.items[0]).toEqual({
+        // media kinds: a collection with no manifest declares nothing but its square art
+        metadata: expect.objectContaining({ artShape: 'square' }),
         id: 'readalong:scripture/bom',
         source: 'readalong',
         title: 'bom',
