@@ -1218,17 +1218,23 @@ filled from the catalog at add time. **400**: missing `id`, unknown `kind`.
 #### Audio libraries and their kinds (the phone)
 
 `GET /api/v1/queue/catalog/audio-libraries?profile=audio-only` answers the audio Plex
-libraries with what each holds: `{items: [{id, title, sectionId, kind}], default:
-"music"}`, `kind` one of `music`, `books`, `talks` (talks and courses). The kinds are the
-household media config's `play_on_demand.library_kinds`, keyed by library title or Plex
-section id; a library not named there is music:
+libraries with what each holds: `{items: [{id, title, sectionId, kind, mediaKind}],
+default: "music"}`. `kind` is the audio family the phone reads, one of `music`, `books`
+(book, scripture), `talks` (talks, courses, poems); `mediaKind` is the library's media
+kind (`__docs/reference/content/content-playback.md`, Media kinds and terms). The kinds
+are the household media config's `play_on_demand.library_kinds`, keyed by library title
+or Plex section id; a library not named there is music. The older values (`books`)
+still read:
 
 ```yaml
 play_on_demand:
   library_kinds:
-    Audiobooks: books
-    Education: talks
+    Audiobooks: book
+    Education: course
 ```
+
+Continue rows keep `kind` as the same audio family and also carry `terms`,
+`relations` and `art` for the part they play.
 
 The phone's library, search groups, pages and Now playing controls follow it
 (`__docs/reference/android/phone.md`, Lookup and browse). The audio-lists catalog

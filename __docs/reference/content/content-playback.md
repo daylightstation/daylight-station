@@ -105,23 +105,25 @@ What order a container comes back in depends on what it is
 | A show, a season, a music list, anything else | Unwatched first in order, then watched by recency. Songs are never resumable, so a music list keeps its own order | absent | shuffles both pools |
 | Any of these asked with `start=<contentId>` | The container's own order (an ordered work: unchanged), the start item at its saved place | **at the item** | the item first, the rest shuffled (`startIndex` 0); an ordered work ignores it |
 
-An **ordered work** is a container whose items come from a library that the
-household media config names `books` or `talks`:
+An **ordered work** is a container whose items are of an in-order media kind
+(`course`, `book`, `talks`, `poems`, `scripture`; see Media kinds and terms below).
+For Plex the kind usually comes from the library the household media config names:
 
 ```yaml
 # media config, play_on_demand
-library_kinds:        # library title or Plex section id -> books | talks | music
-  Audiobooks: books
-  Education: talks
+library_kinds:        # library title or Plex section id -> a media kind
+  Audiobooks: book    # the older value `books` still reads as book
+  Education: course
 ```
 
 A library not named is music. A list that mixes a book with songs is not an
 ordered work. A Plex album's tracks take the album's library
 (`PlexAdapter.getList` carries it to the children). An item may also declare
-its kind itself in `metadata.libraryKind` (`books`, `talks` or `music`), as a
-source with no library does (Libby audiobook parts are `books`); a declared kind
-wins over the library's. Without `library_kinds` only declared items make an
-ordered work, and every other container keeps the order above.
+its kind itself (`metadata.mediaKind`, or the older `metadata.libraryKind`), as a
+source with no library does (Libby parts are `book`, readalong collections
+declare theirs in their manifest); a declared kind, and a Plex `kind:<kind>`
+label above that, win over the library's. Without `library_kinds` only declared
+items make an ordered work, and every other container keeps the order above.
 
 `startIndex` is where to start, an index into `items`; that item's
 `resumePosition` is its place:
@@ -196,6 +198,89 @@ Queues can contain items of **mixed formats**:
   ]
 }
 ```
+
+---
+
+## Media kinds, terms, relations and art
+
+Spec: `docs/superpowers/specs/2026-12-11-media-kinds-terms-relations.md` (ops repo).
+Code: `__capabilities/content-catalog/server/media-terms.mjs` (public face; domain in
+`server/domain/media/`, `MediaDescriber` in `server/application/`).
+
+Every item and container in these answers carries three objects:
+
+| Route | Where |
+|-------|-------|
+| `GET /api/v1/list/...` (content catalog browse) | each `items[]` entry, and the answer itself (the container) |
+| `GET /api/v1/queue/...` | each `items[]` entry, and the answer itself (the queue's container) |
+| `GET /api/v1/play/...` | the answer (the item played) |
+| `GET /api/v1/media/household/continue` and `/carry-on` | each row (the part it plays) |
+
+### Kind
+
+One of `show`, `course`, `film`, `clip`, `collection`, `sessions`, `music`, `book`,
+`talks`, `poems`, `scripture`, `hymns`, `songs`, or `unknown`. Each source defines
+itself; no kind is read from an id prefix, a library title pattern or a season name.
+First answer wins:
+
+1. a Plex label `kind:<kind>` on the item (an episode also reads its show's labels);
+2. the source's own declaration: a flat-file manifest's `kind:`, an adapter's constant
+   (Libby `book`, Immich `clip`), as `metadata.mediaKind` (older `metadata.libraryKind`);
+3. `play_on_demand.library_kinds` (library title or Plex section id → kind);
+4. the Plex type default: show/season/episode → `show`, movie → `film`,
+   artist/album/track → `music`;
+5. `unknown`, which reads as the default row (unit "track").
+
+Old values still read: `books` → `book`. `talks` is unchanged.
+
+### `terms`
+
+```json
+{ "kind": "poems", "collection": "collection", "collections": "collections",
+  "unit": "poem", "units": "poems", "parent": "Collection", "grandparent": null,
+  "ordinal": "Poem 70 of 74", "next": "Next poem", "inOrder": true,
+  "roles": { "maker": "Poet", "owner": "Editor" } }
+```
+
+The words come from a table per kind. `ordinal` is rendered on the server: "Track 3 of
+12", "Disc 2 · Track 3", "S1 E3", "Hymn 12", "Chapter 2 of 3", "1999 · 2h 16m",
+"Jul 4, 2024". It uses the item's own number (`itemIndex`, an episode's number) and
+count; an item with no number of its own takes its place in the list it came in.
+A container has no ordinal. `inOrder` is the ordered-work rule above.
+
+Overrides:
+
+- a flat-file manifest's `terms:` replaces single words for its collection
+  (`unit`, `units`, `collection`, `collections`, `parent`, `grandparent`, `next`,
+  `roles.<role>`);
+- `play_on_demand.default_terms` replaces words of the default row only.
+
+A manifest whose `kind` or `terms` is not valid is logged once at startup:
+`content.manifest.invalid {file, field, value}`; the bad value is ignored.
+
+### `relations`
+
+```json
+{ "tree": [ { "role": "parent", "kind": "album", "id": "plex:200", "title": "…" },
+            { "role": "grandparent", "kind": "artist", "id": "plex:100", "title": "…" } ],
+  "credits": [ { "role": "maker", "label": "Artist", "name": "…", "id": null } ],
+  "source": { "kind": "playlist", "id": "plex:440001", "title": "…", "ordinal": 3, "count": 40 } }
+```
+
+- `tree`: the item's containers, nearest first (album/artist, season/show,
+  book/series, collection or volume, event/year).
+- `credits`: people, labelled with the kind's role words. A Plex track's makers come
+  from its `originalTitle` (split on feat., `&`, `;`), else the album artist. "Various
+  Artists" is never a person. Libby lists authors as makers and narrators as
+  `narrator`. Readalong poems list the poet and the collection's editor.
+- `source`: where play was started from (queue and play answers), absent for a
+  direct play.
+
+### `art`
+
+`{url, shape}`, `shape` one of `square`, `tall`, `landscape`, `vertical`: from the
+picture's size when known, else the source's hint (Plex track/album square, episode
+landscape, movie tall), else the kind's default.
 
 ---
 
