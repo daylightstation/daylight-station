@@ -222,6 +222,30 @@ export function plexAddedAt(item) {
 // Recently added: which collection a new item is offered as (episodes and
 // seasons → their show, tracks → their album), so a new season reads as one
 // "Bluey", not twelve episodes.
+/**
+ * An episode's place in its series, from Plex's words: `grandparentTitle` (the show),
+ * `parentIndex` / `parentTitle` (the season), `index` (the episode), and the counts the
+ * caller read (the show's seasons, the season's episodes). The neutral block of
+ * shared/contracts/media/series.mjs; null when the episode has no number.
+ */
+function plexSeries(item, { seasonCount = null, episodeCount = null } = {}) {
+  const number = Number(item.index);
+  if (item.index == null || !Number.isInteger(number) || number < 1) return null;
+  const series = {};
+  if (typeof item.grandparentTitle === 'string' && item.grandparentTitle.trim()) series.title = item.grandparentTitle.trim();
+  const seasonNumber = Number(item.parentIndex);
+  if (item.parentIndex != null && Number.isInteger(seasonNumber) && seasonNumber >= 0) {
+    const season = { number: seasonNumber };
+    if (typeof item.parentTitle === 'string' && item.parentTitle.trim()) season.title = item.parentTitle.trim();
+    if (Number.isInteger(seasonCount) && seasonCount >= Math.max(1, seasonNumber)) season.of = seasonCount;
+    series.season = season;
+  }
+  const episode = { number };
+  if (Number.isInteger(episodeCount) && episodeCount >= number) episode.of = episodeCount;
+  series.episode = episode;
+  return series;
+}
+
 function recentlyAddedCollection(item) {
   if (item.type === 'episode' && item.grandparentRatingKey) {
     return { key: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, thumb: item.grandparentThumb || item.parentThumb || item.thumb };
@@ -611,22 +635,32 @@ export class PlexAdapter {
         if (!item) return null;
 
         // For episodes, also fetch show-level labels (governance labels are typically on the show)
+        // and, beside them, the season's episode count and the show's season count (the
+        // series line, spec S6). The two reads run together, so a play waits for the slower.
         let showLabels = [];
-        if (item.type === 'episode' && item.grandparentRatingKey) {
-          const showKey = item.grandparentRatingKey;
+        let seasonCount = null;
+        let episodeCount = null;
+        if (item.type === 'episode') {
           const cache = opts.showLabelCache;
-
-          // Check cache first if provided
-          if (cache && cache.has(showKey)) {
-            showLabels = cache.get(showKey);
-          } else {
+          const showKey = item.grandparentRatingKey;
+          const seasonKey = item.parentRatingKey;
+          const readShow = async () => {
+            if (!showKey) return;
+            // Check cache first if provided
+            if (cache && cache.has(showKey)) {
+              showLabels = cache.get(showKey);
+              seasonCount = cache.get(`seasons:${showKey}`) ?? null;
+              return;
+            }
             try {
               const showData = await this.client.getMetadata(showKey);
               const show = showData?.MediaContainer?.Metadata?.[0];
               showLabels = this._extractLabels(show?.Label);
+              seasonCount = Number.isInteger(Number(show?.childCount)) && Number(show.childCount) > 0 ? Number(show.childCount) : null;
               // Store in cache if provided
               if (cache) {
                 cache.set(showKey, showLabels);
+                cache.set(`seasons:${showKey}`, seasonCount);
               }
             } catch (err) {
               // Debug log but don't fail - episode can still play without show labels
@@ -638,10 +672,25 @@ export class PlexAdapter {
                 cache.set(showKey, []);
               }
             }
-          }
+          };
+          const readSeason = async () => {
+            if (!seasonKey) return;
+            const cached = cache?.get(`episodes:${seasonKey}`);
+            if (cached !== undefined) { episodeCount = cached; return; }
+            try {
+              const seasonData = await this.client.getMetadata(seasonKey);
+              const leaves = Number(seasonData?.MediaContainer?.Metadata?.[0]?.leafCount);
+              episodeCount = Number.isInteger(leaves) && leaves > 0 ? leaves : null;
+            } catch (err) {
+              // The line keeps its number without the count.
+              this.logger.debug?.('plex.season-count.fetch-failed', { error: err.message });
+            }
+            cache?.set(`episodes:${seasonKey}`, episodeCount);
+          };
+          await Promise.all([readShow(), readSeason()]);
         }
 
-        return this._toPlayableItem(item, { showLabels });
+        return this._toPlayableItem(item, { showLabels, seasonCount, episodeCount });
       }
 
       // Otherwise treat as container path. Ask for the header only (a zero-size
@@ -767,7 +816,11 @@ export class PlexAdapter {
           : item));
       }
 
-      return this._toContainerItems(items);
+      // A season's episodes, listed whole: the container's size is how many the season holds.
+      const size = Number(container.size);
+      const episodeCount = container.viewGroup === 'episode' && Number.isInteger(size) && size > 0 && size === items.length
+        ? size : null;
+      return this._toContainerItems(items, episodeCount ? { episodeCount } : {});
     } catch (err) {
       this.logger.error?.('plex.getList.exception', {
         error: err.message,
@@ -982,10 +1035,10 @@ export class PlexAdapter {
    * duration, episode number and other playback metadata; the rest are listable.
    * @private
    */
-  _toContainerItems(items) {
+  _toContainerItems(items, opts = {}) {
     const playableTypes = ['episode', 'track', 'movie', 'clip'];
     return items.map(item => (playableTypes.includes(item.type)
-      ? this._toPlayableItem(item)
+      ? this._toPlayableItem(item, opts)
       : this._toListableItem(item)));
   }
 
@@ -1360,6 +1413,9 @@ export class PlexAdapter {
       if (item.index !== undefined && item.index !== null) {
         metadata.itemIndex = parseInt(item.index);
       }
+      // The episode's place in its series, in neutral words (shared/contracts/media/series.mjs).
+      const series = plexSeries(item, opts);
+      if (series) metadata.series = series;
     }
 
     // Add music-specific fields

@@ -16,4 +16,10 @@ describe('toQueueItem: episode context', () => {
     expect(item).not.toHaveProperty('showId');
     expect(item).not.toHaveProperty('seasonId');
   });
+  it('an episode carries its series block (series.mjs); a song none', () => {
+    const series = { title: 'Sample Courses', season: { number: 5, title: 'Talking With Kids' }, episode: { number: 2, of: 31 } };
+    const item = toQueueItem({ id: 'plex:1002', source: 'plex', title: 'Lecture 2', metadata: { type: 'episode', series } });
+    expect(item.series).toEqual(series);
+    expect(toQueueItem({ id: 'plex:9', source: 'plex', title: 'A song', metadata: { type: 'track' } })).not.toHaveProperty('series');
+  });
 });

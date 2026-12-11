@@ -3,6 +3,7 @@ import { validatePlaybackOwnerSessionSnapshot } from './playback-owner.mjs';
 import { validateSessionControls } from './sessionControls.mjs';
 import { shareShapeErrors } from './shareRef.mjs';
 import { episodeContextShapeErrors } from './episodeContext.mjs';
+import { seriesShapeErrors } from './series.mjs';
 
 const FORMATS = new Set([
   'video', 'dash_video', 'hls_video', 'audio', 'singalong', 'readalong',
@@ -36,6 +37,8 @@ export function validatePlayableItem(obj) {
   if (obj.share !== undefined) e.push(...shareShapeErrors(obj.share));
   // Optional: a TV episode's show and season (episodeContext.mjs), source-qualified ids.
   e.push(...episodeContextShapeErrors(obj));
+  // Optional: an episode's place in its series (series.mjs).
+  e.push(...seriesShapeErrors(obj));
   return result(e);
 }
 
