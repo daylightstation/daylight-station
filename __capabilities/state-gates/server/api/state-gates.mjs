@@ -122,6 +122,20 @@ function mountParentCode(router, parentPresence) {
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'kiosk';
     res.json(await parentPresence.lock(req.householdId, { ...presenceBody(req.body), reason }));
   }));
+  // The phone method: ask the parent's enrolled phone (or, right after a code,
+  // enrol it), then poll until their biometric approval opens the grant.
+  router.post('/parent-code/phone', asyncHandler(async (req, res) => {
+    const enrol = req.body?.enrol === true;
+    res.json(await parentPresence.askPhone(req.householdId, { ...presenceBody(req.body), enrol }));
+  }));
+  router.get('/parent-code/phone/:requestId', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(parentPresence.phoneStatus(req.householdId, {
+      requestId: req.params.requestId,
+      subjectId: typeof req.query?.subjectId === 'string' ? req.query.subjectId : null,
+      deviceId: typeof req.query?.deviceId === 'string' ? req.query.deviceId : null,
+    }));
+  }));
 }
 
 export function createStateGatesRouter({ operations, actorFromRequest, parentPresence = null }) {

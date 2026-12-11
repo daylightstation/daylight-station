@@ -1,5 +1,5 @@
 import {
-  PARENT_CODE_CLAIM_TYPE, candidateSteps, emptyGateState, isLockedOut, isParentCodeShape,
+  PARENT_CODE_CLAIM_TYPE, PARENT_PHONE_CLAIM_TYPE, PARENT_PHONE_ENROL_WINDOW_MS, candidateSteps, emptyGateState, isLockedOut, isParentCodeShape,
   isPresenceDeviceId, parentPresencePeriod, recordAttempt,
 } from "../../domain/index.mjs";
 import { appError } from "../errors.mjs";
@@ -23,19 +23,44 @@ export const PARENT_PRESENCE_MAX_MS = 60 * 60 * 1000;
  * run one at a time, so parallel guesses cannot share a free try. A restart
  * forgets the open grants (renew then fails, and the kiosk locks) and the
  * lockout run.
+ *
+ * The phone is the second method (`parent-phone.verified`, its own publisher):
+ * `askPhone` raises an approval only that parent can decide, on a phone they
+ * enrolled, with the device-trust biometric key; approvals hands the verified
+ * decision to `phoneApproved`, which opens the same kind of grant (renewed and
+ * locked like a code's). A phone is enrolled by an `askPhone({enrol: true})`
+ * that is allowed only within two minutes of a right code for that parent on
+ * that kiosk. Each request is single use, expires with the approval, and is
+ * bound to the parent and the kiosk that asked.
  */
+const METHODS = Object.freeze({
+  code: Object.freeze({ claimTypeId: PARENT_CODE_CLAIM_TYPE, prefix: 'parent-code', evidence: 'parent-code:totp' }),
+  phone: Object.freeze({ claimTypeId: PARENT_PHONE_CLAIM_TYPE, prefix: 'parent-phone', evidence: 'parent-phone:biometric' }),
+});
+const REQUEST_ID = /^[A-Za-z0-9_.:-]{1,96}$/;
+
 export class ParentPresenceByCode {
-  #verifier; #directory; #observe; #now; #idleMs; #maxMs; #logger;
+  #verifier; #directory; #observe; #observePhone; #phone; #enrolments; #now; #idleMs; #maxMs; #logger;
   #gates = new Map();
+  #requests = new Map();
   #grants = new Map();
   #revisions = new Map();
   #queue = new Map();
 
-  constructor({ verifier, directory, observe, now, idleMs = PARENT_PRESENCE_IDLE_MS, maxMs = PARENT_PRESENCE_MAX_MS, logger = null }) {
+  constructor({
+    verifier, directory, observe, now, idleMs = PARENT_PRESENCE_IDLE_MS, maxMs = PARENT_PRESENCE_MAX_MS,
+    phone = null, enrolments = null, observePhone = null, logger = null,
+  }) {
     if (!verifier || !directory || typeof observe !== 'function' || typeof now !== 'function') {
       throw new TypeError('ParentPresenceByCode requires verifier, directory, observe and now');
     }
+    if (phone && (!enrolments || typeof observePhone !== 'function')) {
+      throw new TypeError('The phone method requires enrolments and observePhone');
+    }
+    // Without a phone publisher the phone claim is never written, not even `false`.
+    observePhone ??= async () => { throw new Error('The parent-phone publisher is not wired'); };
     this.#verifier = verifier; this.#directory = directory; this.#observe = observe; this.#now = now;
+    this.#phone = phone; this.#enrolments = enrolments; this.#observePhone = observePhone;
     this.#idleMs = idleMs; this.#maxMs = maxMs; this.#logger = logger;
   }
 
@@ -56,11 +81,13 @@ export class ParentPresenceByCode {
     return next;
   }
 
-  async #publish(householdId, { subjectId, deviceId, value, nowMs, validUntil = null }) {
-    const assertionId = `parent-code:${subjectId}:${deviceId}`;
-    await this.#observe(householdId, {
+  async #publish(householdId, { subjectId, deviceId, value, nowMs, validUntil = null, method = 'code' }) {
+    const { claimTypeId, prefix, evidence } = METHODS[method];
+    const assertionId = `${prefix}:${subjectId}:${deviceId}`;
+    const observe = method === 'phone' ? this.#observePhone : this.#observe;
+    await observe(householdId, {
       assertionId,
-      claimTypeId: PARENT_CODE_CLAIM_TYPE,
+      claimTypeId,
       subject: { kind: 'learner', id: subjectId },
       period: parentPresencePeriod(deviceId),
       value: value === true,
@@ -68,7 +95,24 @@ export class ParentPresenceByCode {
       observedAt: nowMs,
       validFrom: nowMs,
       ...(value === true && validUntil != null ? { validUntil } : {}),
-      evidenceRef: value === true ? 'parent-code:totp' : 'parent-code:locked',
+      evidenceRef: value === true ? evidence : `${prefix}:locked`,
+    });
+  }
+
+  /** Publishes every method a grant was opened with; a method that fails to publish is dropped from it. */
+  async #publishGrant(householdId, { subjectId, deviceId, nowMs, validUntil, methods }) {
+    for (const method of methods) {
+      await this.#publish(householdId, { subjectId, deviceId, value: true, nowMs, validUntil, method });
+    }
+  }
+
+  #openGrant(key, { nowMs, validUntil, method }) {
+    const previous = this.#grants.get(key);
+    const live = previous && previous.validUntil > nowMs;
+    this.#grants.set(key, {
+      verifiedAt: nowMs, validUntil,
+      methods: new Set([...(live ? previous.methods : []), method]),
+      codeAt: method === 'code' ? nowMs : (live ? previous.codeAt ?? null : null),
     });
   }
 
@@ -104,7 +148,28 @@ export class ParentPresenceByCode {
       configured,
       idleMs: this.#idleMs,
       lockedOutUntil: isLockedOut(gate, nowMs) ? gate.lockedOutUntilMs : null,
+      phones: await this.#phoneStates(householdId, parents),
     };
+  }
+
+  /**
+   * Per parent: `ready` (a capable phone is enrolled), `setup` (a capable phone,
+   * none enrolled yet) or `none`. Empty when the phone method is not wired.
+   */
+  async #phoneStates(householdId, parents) {
+    if (!this.#phone) return {};
+    const states = {};
+    for (const subjectId of parents) {
+      try {
+        const capable = new Set(await this.#phone.devicesFor(subjectId));
+        const enrolled = (await this.#enrolments.list(householdId, subjectId)).filter((e) => capable.has(e.deviceId));
+        states[subjectId] = enrolled.length ? 'ready' : (capable.size ? 'setup' : 'none');
+      } catch (error) {
+        this.#log('warn', 'phone-state-failed', { householdId, subjectId, error: error.message });
+        states[subjectId] = 'none';
+      }
+    }
+    return states;
   }
 
   /**
@@ -151,8 +216,8 @@ export class ParentPresenceByCode {
         this.#log('error', 'publish-failed', { householdId, subjectId, deviceId, code: error.code ?? null, error: error.message });
         throw appError('The parent gate is not available', 'PARENT_CODE_UNAVAILABLE', 503);
       }
-      this.#grants.set(`${householdId}|${subjectId}|${deviceId}`, { verifiedAt: nowMs, validUntil });
-      this.#log('info', 'opened', { householdId, subjectId, deviceId, validUntil });
+      this.#openGrant(`${householdId}|${subjectId}|${deviceId}`, { nowMs, validUntil, method: 'code' });
+      this.#log('info', 'opened', { householdId, subjectId, deviceId, validUntil, method: 'code' });
       return { ok: true, validUntil };
     });
   }
@@ -174,7 +239,7 @@ export class ParentPresenceByCode {
         this.#grants.delete(key);
         return { ok: false, reason: 'expired' };
       }
-      await this.#publish(householdId, { subjectId, deviceId, value: true, nowMs, validUntil });
+      await this.#publishGrant(householdId, { subjectId, deviceId, nowMs, validUntil, methods: grant.methods });
       this.#grants.set(key, { ...grant, validUntil });
       return { ok: true, validUntil };
     });
@@ -186,11 +251,125 @@ export class ParentPresenceByCode {
       this.#requireDevice(deviceId);
       await this.#requireParent(householdId, subjectId);
       const nowMs = this.#now();
-      this.#grants.delete(`${householdId}|${subjectId}|${deviceId}`);
+      const key = `${householdId}|${subjectId}|${deviceId}`;
+      const methods = this.#grants.get(key)?.methods ?? new Set();
+      this.#grants.delete(key);
+      for (const [requestId, request] of this.#requests) {
+        if (request.key === key && request.state === 'pending') this.#requests.set(requestId, { ...request, state: 'refused' });
+      }
       await this.#publish(householdId, { subjectId, deviceId, value: false, nowMs });
+      // The phone claim too, so `any` reads two falses rather than a false and
+      // a missing claim. Must succeed when the grant used the phone; a policy
+      // without the phone claim is no reason to leave the code's lock unsaid.
+      {
+        try {
+          await this.#publish(householdId, { subjectId, deviceId, value: false, nowMs, method: 'phone' });
+        } catch (error) {
+          if (methods.has('phone')) throw error;
+        }
+      }
       this.#log('info', 'locked', { householdId, subjectId, deviceId, reason: String(reason).slice(0, 32) });
       return { ok: true };
     });
+  }
+
+  /**
+   * Asks the parent's phone. `{ok: true, requestId, expiresAt}`, or `{ok: false,
+   * reason}`: `not-enrolled` (no enrolled phone, so set one up with the code
+   * first), `already-open`, `limit`. `enrol` is allowed only within two minutes
+   * of a right code for this parent on this kiosk (403 CODE_FIRST). Not wired,
+   * or the approval type missing, is a 503.
+   */
+  askPhone(householdId, { subjectId, deviceId, enrol = false } = {}) {
+    return this.#serial(householdId, async () => {
+      this.#requireDevice(deviceId);
+      await this.#requireParent(householdId, subjectId);
+      if (!this.#phone) throw appError('The phone method is not set up', 'PARENT_PHONE_UNAVAILABLE', 503);
+      const nowMs = this.#now();
+      const key = `${householdId}|${subjectId}|${deviceId}`;
+      if (enrol === true) {
+        const grant = this.#grants.get(key);
+        if (!grant || grant.validUntil <= nowMs || grant.codeAt == null || nowMs - grant.codeAt > PARENT_PHONE_ENROL_WINDOW_MS) {
+          throw appError('Enter the parent code first', 'CODE_FIRST', 403);
+        }
+      } else if (!(await this.#enrolments.list(householdId, subjectId)).length) {
+        return { ok: false, reason: 'not-enrolled' };
+      }
+      let raised;
+      try {
+        raised = await this.#phone.raise({ subjectId, deviceId });
+      } catch (error) {
+        this.#log('error', 'phone-raise-failed', { householdId, subjectId, deviceId, error: error.message });
+        throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
+      }
+      if (!raised?.ok) {
+        const code = raised?.code ?? 'UNKNOWN';
+        this.#log('warn', 'phone-raise-refused', { householdId, subjectId, deviceId, code });
+        if (code === 'ALREADY_OPEN') return { ok: false, reason: 'already-open' };
+        if (code === 'LIMIT_REACHED') return { ok: false, reason: 'limit' };
+        throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
+      }
+      for (const [id, request] of this.#requests) if (request.expiresAt <= nowMs) this.#requests.delete(id);
+      this.#requests.set(raised.requestId, {
+        key, householdId, subjectId, deviceId, enrol: enrol === true, expiresAt: raised.expiresAt, state: 'pending', validUntil: null,
+      });
+      this.#log('info', 'phone-asked', { householdId, subjectId, deviceId, requestId: raised.requestId, enrol: enrol === true });
+      return { ok: true, requestId: raised.requestId, expiresAt: raised.expiresAt };
+    });
+  }
+
+  /**
+   * The approval's handoff: the phone's verified decision. Opens a grant only
+   * for the request this class raised, still pending and in time, decided by
+   * that parent with the biometric key, on an enrolled phone and key (or, for
+   * an enrolment, enrols them). Used once.
+   */
+  phoneApproved(householdId, { requestId, subjectId, deviceId, approver } = {}) {
+    return this.#serial(householdId, async () => {
+      const nowMs = this.#now();
+      const request = typeof requestId === 'string' && REQUEST_ID.test(requestId) ? this.#requests.get(requestId) : null;
+      const refuse = (reason) => {
+        if (request?.state === 'pending') this.#requests.set(requestId, { ...request, state: 'refused' });
+        this.#log('warn', 'phone-refused', { householdId, requestId: request ? requestId : null, reason });
+        return { ok: false, reason };
+      };
+      if (!request || request.householdId !== householdId) return refuse('unknown-request');
+      if (request.state !== 'pending') return refuse('used');
+      if (request.expiresAt <= nowMs) return refuse('expired');
+      if (request.subjectId !== subjectId || request.deviceId !== deviceId) return refuse('mismatch');
+      if (approver?.userId !== subjectId || approver?.biometric !== true) return refuse('not-the-parent');
+      if (typeof approver.deviceId !== 'string' || typeof approver.keyId !== 'string') return refuse('no-proof');
+      const capable = await this.#phone.devicesFor(subjectId);
+      if (!capable.includes(approver.deviceId)) return refuse('not-their-phone');
+      if (request.enrol) {
+        await this.#enrolments.add(householdId, { subjectId, deviceId: approver.deviceId, keyId: approver.keyId, enrolledAt: nowMs });
+        this.#log('info', 'phone-enrolled', { householdId, subjectId, phoneId: approver.deviceId, keyId: approver.keyId });
+      } else {
+        const enrolled = await this.#enrolments.list(householdId, subjectId);
+        if (!enrolled.some((e) => e.deviceId === approver.deviceId && e.keyId === approver.keyId)) return refuse('not-enrolled');
+      }
+      const validUntil = nowMs + this.#idleMs;
+      try {
+        await this.#publish(householdId, { subjectId, deviceId, value: true, nowMs, validUntil, method: 'phone' });
+      } catch (error) {
+        this.#log('error', 'publish-failed', { householdId, subjectId, deviceId, method: 'phone', code: error.code ?? null, error: error.message });
+        return refuse('gate-unavailable');
+      }
+      this.#openGrant(request.key, { nowMs, validUntil, method: 'phone' });
+      this.#requests.set(requestId, { ...request, state: 'open', validUntil });
+      this.#log('info', 'opened', { householdId, subjectId, deviceId, validUntil, method: 'phone', requestId });
+      return { ok: true };
+    });
+  }
+
+  /** The kiosk's poll: `{state: pending|open|refused|expired, validUntil?}`, only to the kiosk and parent that asked. */
+  phoneStatus(householdId, { requestId, subjectId, deviceId } = {}) {
+    const request = typeof requestId === 'string' ? this.#requests.get(requestId) : null;
+    if (!request || request.householdId !== householdId || request.subjectId !== subjectId || request.deviceId !== deviceId) {
+      throw appError('No such request', 'NOT_FOUND', 404);
+    }
+    if (request.state === 'pending' && request.expiresAt <= this.#now()) return { state: 'expired' };
+    return request.state === 'open' ? { state: 'open', validUntil: request.validUntil } : { state: request.state };
   }
 }
 

@@ -3,6 +3,8 @@ import { createLocationModule } from '../../__capabilities/location/server/publi
 import { createSpeechModule } from '../../__capabilities/speech/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
+// The approvals request type a parent's phone confirms their presence at a kiosk with.
+const PARENT_PRESENCE_APPROVAL_TYPE = 'parent.presence';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
 import { createNotesRouter } from './4_api/v1/routers/notes.mjs';
@@ -1791,6 +1793,15 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       listUserIds: (id) => (configService.getHouseholdUsers(id) ?? [])
         .map((u) => (typeof u === 'string' ? u : (u?.username ?? u?.userId ?? u?.id))).filter(Boolean),
       getProfile: (userId) => userService.getProfile(userId),
+      // The phone method: approvals type `parent.presence` (approvers: subject,
+      // tier: high, grant: handoff, entitlement piano.adult-profile) in
+      // household/state-gates/approvals.yml. Without it no phone is offered.
+      // approvalsModule is made below; these run only after boot.
+      phone: {
+        raise: ({ subjectId, deviceId }) => approvalsModule.raise({ type: PARENT_PRESENCE_APPROVAL_TYPE, subjectId, deviceId }),
+        devicesFor: async (subjectId) => (approvalsModule.hasType(PARENT_PRESENCE_APPROVAL_TYPE)
+          ? approvalsModule.biometricDevicesFor(subjectId) : []),
+      },
     },
     logger: rootLogger,
   });
@@ -1824,6 +1835,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     historyDir: () => configService.getHouseholdPath('history/approvals', householdId),
     timezone: () => configService.getHouseholdTimezone(householdId),
     scheduleEvery: (ms, task) => { const timer = setInterval(task, ms); timer.unref?.(); return () => clearInterval(timer); },
+    // A parent's biometric approval of their own presence at a kiosk goes to
+    // State Gates' parent presence, which checks it and opens the grant.
+    handoffs: {
+      'piano.adult-profile': (grant) => stateGatesModule.parentPresence?.phoneApproved(householdId, grant) ?? { ok: false, reason: 'not_wired' },
+    },
     logger: rootLogger,
   });
   notificationStack.notificationActions.register(approvalsModule.actionHandler);

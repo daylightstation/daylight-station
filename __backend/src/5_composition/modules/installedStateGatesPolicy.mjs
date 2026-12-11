@@ -18,7 +18,7 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
   // types/gates/entitlements never exist at runtime. See
   // tests/isolated/composition/installedStateGatesPolicy.test.mjs for the
   // regression test covering this exact failure mode.
-  policy_revision: 8,
+  policy_revision: 9,
   publishers: {
     'household-presence': {description:'Trusted household approval-mode evidence'},
     supervision: { description: 'Durable parent intervention authority' },
@@ -26,6 +26,7 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
     fitness: { description: 'Fitness weekly movement authority' },
     'kiosk-friction-tracker': { description: 'Per-device unsupervised-input friction score' },
     'parent-code': { description: 'A parent entered the household parent code on a kiosk' },
+    'parent-phone': { description: 'A parent approved a kiosk with the biometric key on their own enrolled phone' },
   },
   subject_sets: {},
   claim_types: {
@@ -61,6 +62,16 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
       subject_kinds: ['learner'],
       period_kinds: ['interval'],
       accepted_publishers: ['parent-code'],
+      visibility: 'subscriber',
+    },
+    // The same, proved instead by the parent's biometric approval on a phone
+    // they enrolled (device-trust biometric key, via approvals).
+    'parent-phone.verified': {
+      schema_version: 1,
+      value: { type: 'boolean' },
+      subject_kinds: ['learner'],
+      period_kinds: ['interval'],
+      accepted_publishers: ['parent-phone'],
       visibility: 'subscriber',
     },
     'kiosk.friction-score': {
@@ -125,8 +136,8 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
       },
     },
     // A parent is at this kiosk. ANY one presence method satisfies it: the
-    // parent code today; a second method (a biometric approval on the parent's
-    // phone) is one more child of `any`, on the same subject and period.
+    // parent code, or a biometric approval on the parent's enrolled phone,
+    // each on the same subject and period.
     'parent.present': {
       schema_version: 1,
       subject_kinds: ['learner'],
@@ -134,12 +145,13 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
       expression: {
         any: [
           { claim: { type: 'parent-code.verified', publisher: 'parent-code', subject: '$subject', period: '$period' } },
+          { claim: { type: 'parent-phone.verified', publisher: 'parent-phone', subject: '$subject', period: '$period' } },
         ],
       },
       reason_labels: {
-        CLAIM_FALSE: 'Locked. Enter the parent code.',
-        CLAIM_MISSING: 'Enter the parent code.',
-        CLAIM_STALE: 'The parent code has run out. Enter it again.',
+        CLAIM_FALSE: 'Locked. Enter the parent code or approve on your phone.',
+        CLAIM_MISSING: 'Enter the parent code or approve on your phone.',
+        CLAIM_STALE: 'Parent access has run out. Enter the code or approve on your phone again.',
       },
     },
     'kiosk.friction-ok': {

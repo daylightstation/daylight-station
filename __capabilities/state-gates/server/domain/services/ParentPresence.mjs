@@ -26,6 +26,11 @@ export const PARENT_CODE_MAX_LOCKOUT_MS = 60 * 60 * 1000;
 /** The claim a parent-presence method writes, and the period it is bound to. */
 export const PARENT_CODE_CLAIM_TYPE = 'parent-code.verified';
 export const PARENT_CODE_PUBLISHER = 'parent-code';
+/** The phone method: a biometric approval on the parent's own enrolled phone. */
+export const PARENT_PHONE_CLAIM_TYPE = 'parent-phone.verified';
+export const PARENT_PHONE_PUBLISHER = 'parent-phone';
+/** A phone is enrolled only within this long of a right code for that parent on that kiosk. */
+export const PARENT_PHONE_ENROL_WINDOW_MS = 2 * 60 * 1000;
 const PERIOD_PREFIX = 'parent-present:';
 const DEVICE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 

@@ -5,6 +5,7 @@ import {
   HttpStateGatesIdentityAdapter,
   StateGatesEventBusPublisher,
   ProfileParentDirectory,
+  YamlParentPhoneEnrolments,
   RoleStateGatesAdministrationAuthorizer,
   TotpParentCodeVerifier,
   YamlStateGatesPolicySource,
@@ -13,7 +14,7 @@ import {
   YamlStateGatesTransitionRepository,
 } from "./adapters/index.mjs";
 import { ParentPresenceByCode } from "./application/usecases/ParentPresenceByCode.mjs";
-import { PARENT_CODE_PUBLISHER } from "./domain/index.mjs";
+import { PARENT_CODE_PUBLISHER, PARENT_PHONE_PUBLISHER } from "./domain/index.mjs";
 import { createEntitlementsRouter, createStateGatesRouter } from "./api/state-gates.mjs";
 
 function normalizeRetryPolicy(value = {}) {
@@ -64,7 +65,11 @@ export async function createStateGatesModule({
   retryPolicy: retryPolicyInput = {},
   // The parent code as a parent-presence method: `{loadSecret(householdId),
   // listUserIds(householdId), getProfile(userId)}`. Absent, the routes are not
-  // mounted and the `parent-code` publisher does not exist.
+  // mounted (the `parent-code` publisher is still declared, and nothing can
+  // assert it). Its optional `phone: {raise({subjectId, deviceId}),
+  // devicesFor(subjectId)}` adds the phone method (approvals' self-approved,
+  // biometric, handoff type), with enrolments kept in
+  // household/state/state-gates/parent-phones.yml.
   parentCode = null,
 }) {
   const moduleLogger = logger.child?.({ module: 'state-gates' }) ?? logger;
@@ -93,7 +98,8 @@ export async function createStateGatesModule({
   // always declared, so the installed policy activates even where the code
   // is not wired (nothing can then assert it, and the gate stays closed).
   const parentCodePrincipal = Object.freeze({ service: 'state-gates-parent-code' });
-  const principals = { ...producerPrincipals, [PARENT_CODE_PUBLISHER]: parentCodePrincipal };
+  const parentPhonePrincipal = Object.freeze({ service: 'state-gates-parent-phone' });
+  const principals = { ...producerPrincipals, [PARENT_CODE_PUBLISHER]: parentCodePrincipal, [PARENT_PHONE_PUBLISHER]: parentPhonePrincipal };
   const publisherIds = async () => ['manual-attestation', ...Object.keys(principals)];
   const container = new StateGatesContainer({
     policySource,
@@ -246,6 +252,11 @@ export async function createStateGatesModule({
     verifier: new TotpParentCodeVerifier({ loadSecret: parentCode.loadSecret }),
     directory: new ProfileParentDirectory({ listUserIds: parentCode.listUserIds, getProfile: parentCode.getProfile }),
     observe: (id, assertion) => ingress.observe(id, parentCodePrincipal, assertion),
+    ...(parentCode.phone ? {
+      phone: parentCode.phone,
+      enrolments: new YamlParentPhoneEnrolments({ path: id => `${configService.getHouseholdPath('state/state-gates/parent-phones', id)}.yml` }),
+    } : {}),
+    observePhone: (id, assertion) => ingress.observe(id, parentPhonePrincipal, assertion),
     now: () => clock.now(),
     logger: moduleLogger,
   }) : null;
