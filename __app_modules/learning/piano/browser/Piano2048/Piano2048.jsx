@@ -11,6 +11,7 @@ import { usePianoRunSession } from '../game-platform/runtime/usePianoRunSession.
 import { useAutoGameLifecycle } from '../useAutoGameLifecycle.js';
 import { computeKeyboardRange } from '../noteUtils.js';
 import { GAME_ID, use2048Game } from './use2048Game.js';
+import { Board2048, tileStep, useScoreGains } from './Board2048.jsx';
 import './Piano2048.scss';
 
 /** Icon and accessible name for each direction's tile. */
@@ -41,28 +42,7 @@ export function keyboardSpan(level) {
   return computeKeyboardRange([Math.min(...pitches), Math.max(...pitches)]);
 }
 
-/** A colour step per tile value; past 2048 there is nothing to tell apart. */
-const tileStep = (value) => Math.min(11, Math.log2(value));
-
 const FIRED_MS = 180;
-
-function Board({ board }) {
-  return (
-    <div className="piano-2048__board" role="grid" aria-label="Board">
-      {board.map((value, index) => (
-        <div
-          // A cell's place IS its identity on this board.
-          // eslint-disable-next-line react/no-array-index-key
-          key={index}
-          role="gridcell"
-          className={`piano-2048__cell${value ? ` piano-2048__cell--v${tileStep(value)}` : ''}`}
-        >
-          {value ? <span className={`piano-2048__value${value >= 1024 ? ' piano-2048__value--long' : ''}`}>{value}</span> : null}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function Result({ phase, score, bestTile, moves }) {
   if (phase !== 'COMPLETE' && phase !== 'GAME_OVER') return null;
@@ -130,19 +110,24 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
   const levelKey = JSON.stringify(game.level);
   const { startNote, endNote } = useMemo(() => keyboardSpan(game.level), [levelKey]); // eslint-disable-line react-hooks/exhaustive-deps -- level by content
 
+  const gains = useScoreGains(game.runId ?? null, game.score);
+
   const tile = (slot) => {
     const prompt = game.prompts?.[slot] ?? null;
     return (
-      <ActionStaff
-        key={slot}
-        {...DIRECTION_CHROME[slot]}
-        targetPitches={prompt?.kind === 'staff' ? prompt.pitches : []}
-        clef={prompt?.kind === 'staff' ? prompt.clef : undefined}
-        symbol={prompt?.kind === 'chord' ? prompt.symbol : undefined}
-        matched={game.matched === slot}
-        fired={fired === slot}
-        activeNotes={activeNotes}
-      />
+      <div key={slot} className="piano-2048__card">
+        <ActionStaff
+          {...DIRECTION_CHROME[slot]}
+          targetPitches={prompt?.kind === 'staff' ? prompt.pitches : []}
+          clef={prompt?.kind === 'staff' ? prompt.clef : undefined}
+          symbol={prompt?.kind === 'chord' ? prompt.symbol : undefined}
+          matched={game.matched === slot}
+          fired={fired === slot}
+          activeNotes={activeNotes}
+        />
+        {/* The neon edge flashes once per move, on the card that made it. */}
+        {lastMove === slot ? <span key={moveCount} className="piano-2048__card-flash" aria-hidden="true" /> : null}
+      </div>
     );
   };
 
@@ -160,8 +145,11 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
         <div className="piano-2048__stat piano-2048__stat--score">
           <span className="piano-2048__stat-value">{game.score.toLocaleString()}</span>
           <span className="piano-2048__stat-label">Score</span>
+          {gains.map((g) => (
+            <span key={g.id} className="piano-2048__gain" aria-hidden="true">{`+${g.gained.toLocaleString()}`}</span>
+          ))}
         </div>
-        <div className="piano-2048__stat piano-2048__stat--best">
+        <div className={`piano-2048__stat piano-2048__stat--best${game.bestTile >= 2 ? ` piano-2048__stat--v${tileStep(game.bestTile)}` : ''}`}>
           <span className="piano-2048__stat-value">{game.bestTile}</span>
           <span className="piano-2048__stat-label">Best tile</span>
         </div>
@@ -172,7 +160,13 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
           {tile('down')}
         </div>
         <div className="piano-2048__board-area">
-          <Board board={game.board} />
+          <Board2048
+            runId={game.runId ?? null}
+            board={game.board}
+            moves={game.moves}
+            blocked={game.blocked}
+            won={game.phase === 'COMPLETE'}
+          />
         </div>
         <div className="piano-2048__tiles piano-2048__tiles--right">
           {tile('up')}
