@@ -68,7 +68,7 @@ export function createApiRouters(config) {
 
   const { contentCatalog, contentIdResolver, aliasResolver, contentQueryService, siblingsService } = createContentQueryContext({ prefixAliases, registry, logger, configService, mediaProgressMemory });
 
-  const { surroundStore, surroundEnforceOrder, playResponseService } = createPlaybackSurroundContext({ dataPath, logger, configService, mediaProgressMemory, progressSyncService, progressSyncSources });
+  const { surroundStore, surroundEnforceOrder, playResponseService, mediaDescriber } = createPlaybackSurroundContext({ dataPath, logger, configService, mediaProgressMemory, progressSyncService, progressSyncSources });
 
   // Per-user video course progress store (piano kiosk). Injected into the play
   // router (write side, via /play/log) and exposed for the piano router (read side).
@@ -140,9 +140,9 @@ export function createApiRouters(config) {
       ...(playbackRiskMemory?.outcomesRouter ? { playback: playbackRiskMemory.outcomesRouter } : {}),
       // GET /playback-settings, POST /playback-settings/choice: the settings context layer.
       ...(playbackSettings ? { playbackSettings: createPlaybackSettingsRouter({ ...playbackSettings, viewerForRequest, logger }) } : {}),
-      list: createListRouter({ browseCatalog, listBrowse, viewerForRequest, resourceAliases, recordMenuSelection: itemService.recordMenuSelection.bind(itemService), logger }),
+      list: createListRouter({ browseCatalog, listBrowse, viewerForRequest, resourceAliases, recordMenuSelection: itemService.recordMenuSelection.bind(itemService), mediaDescriber, logger }),
       siblings: createSiblingsRouter({ siblingsService, contentIdResolver, logger }),
-      queue: createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore, dataPath, configService, logger }),
+      queue: createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore, dataPath, configService, mediaDescriber, logger }),
       local: createLocalMediaRouter({ localMediaAdapter, getLocalMediaResource, getLocalMediaThumbnail, logger }),
       // /api/v1/stream: the singalong, readalong and ambient files first, then the
       // neutral stream request (GET /stream/:contentId, spec S1) for `source:` ids.

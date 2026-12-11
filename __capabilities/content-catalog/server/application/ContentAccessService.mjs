@@ -224,8 +224,15 @@ export class ContentAccessService {
     const source = resolved?.source ?? parsedSource;
     if (!resolved) return { kind: 'unknown_source', source };
     const finalId = `${resolved.source}:${resolved.localId}`;
+    // The container itself (its title and type), read beside its playables: the queue
+    // echoes it as each item's launch source (media kinds spec, relations.source).
+    // Best effort; a source that cannot describe it leaves the source without a title.
+    const containerRead = Promise.resolve()
+      .then(() => this.catalog.getItem(resolved, finalId))
+      .catch(() => null);
     const playables = await this.catalog.resolvePlayables(resolved, finalId);
     if (playables === null) return { kind: 'unsupported', source };
+    const container = await containerRead;
     const items = await this.#orderQueue(playables, source, finalId, shuffle, start);
     // An ordered work (a book), or a queue asked to begin at an item, names its start; carried by id so
     // the audio projection and the presentation (limit, surround) can keep it.
@@ -233,6 +240,7 @@ export class ContentAccessService {
     return {
       kind: 'found', source, finalId, audio: playables.audio || null,
       thumbnail: playables.thumbnail || null,
+      container: container ?? null,
       items: profile === 'audio-only' ? await this.#projectAudio(items) : await this.#withQualityOptions(items),
       ...(startId ? { startId } : {}),
     };

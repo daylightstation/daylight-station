@@ -90,10 +90,20 @@ export class PlaybackReadService {
     if (!item) return { kind: 'item_not_found', source, localId, adapterSource: source };
     if (item.isContainer?.() || item.itemType === 'container') {
       const containerId = `${source}:${localId}`;
+      // Where the play was started from (relations.source): this container, and the
+      // picked item's place in it when known.
+      const launchedFrom = (picked, list) => {
+        const at = Array.isArray(list) ? list.findIndex((p) => p?.id === picked?.id) : -1;
+        return {
+          kind: item.metadata?.type ?? item.type ?? null, id: containerId, title: item.title ?? null,
+          ...(at >= 0 ? { ordinal: at + 1, count: list.length } : {}),
+        };
+      };
       // A book starts where its queue would: the part heard last at its place, and a
       // finished book from part 1 at 0. The watchlist pick below would take the part
       // furthest along and replay a finished book's part 1 at its old place.
-      const ordered = await this.#orderedStart(await playablesOrNull(), source);
+      const orderedList = await playablesOrNull();
+      const ordered = await this.#orderedStart(orderedList, source);
       if (ordered) {
         this.logger.debug?.('play.ordered_work.start', { compoundId, itemId: ordered.item.id, restarted: ordered.restarted });
         return {
@@ -107,6 +117,7 @@ export class PlaybackReadService {
             quality,
             reported,
             containerId,
+            launchedFrom: launchedFrom(ordered.item, orderedList),
           }),
         };
       }
@@ -138,6 +149,7 @@ export class PlaybackReadService {
           quality,
           reported,
           containerId,
+          launchedFrom: launchedFrom(list[0], orderedList),
         }),
       };
     }

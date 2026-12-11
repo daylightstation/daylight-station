@@ -12,6 +12,7 @@
 import { libraryKindsMap, resolveKind } from '../domain/media/mediaKinds.mjs';
 import { describeMedia } from '../domain/media/describeMedia.mjs';
 import { validateTermsOverride } from '../domain/media/mediaTerms.mjs';
+import { launchSource } from '../domain/media/mediaRelations.mjs';
 
 export class MediaDescriber {
   #readConfig;
@@ -72,7 +73,9 @@ export class MediaDescriber {
 
   /**
    * @param {Object} item
-   * @param {{context?: {index: number, count: number}, source?: Object, kind?: string}} [opts]
+   * @param {{context?: {index: number, count: number}, source?: {kind?: string, id: string,
+   *   title?: string, ordinal?: number, count?: number}, kind?: string}} [opts] - `source`
+   *   is where it was started from (relations.source); empties are left out
    * @returns {{terms: Object, relations: Object, art: Object}}
    */
   describe(item, { context = null, source = null, kind = null } = {}) {
@@ -80,7 +83,7 @@ export class MediaDescriber {
     return describeMedia(item, {
       libraryKinds: this.#kinds(config),
       defaultTerms: this.#defaultTerms(config),
-      context, source, kind,
+      context, source: source ? launchSource(source) : null, kind,
     });
   }
 

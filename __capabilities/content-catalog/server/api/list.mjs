@@ -296,6 +296,27 @@ export function toListItem(item, { capabilities } = {}) {
 }
 
 /**
+ * Terms, relations and art on a list answer (media kinds spec): each item described
+ * (a leaf with no number of its own takes its place in this list for its ordinal),
+ * and the container described with its own kind, or the one kind its items share.
+ * @param {Object} describer - MediaDescriber
+ * @param {Object} response - the list answer (mutated)
+ * @param {{container: Object|null, items: Object[], pageItems: Object[], skip: number, total: number}} opts
+ */
+export function describeListResponse(describer, response, { container, items, pageItems, skip = 0, total }) {
+  pageItems.forEach((item, i) => {
+    const leaf = item?.itemType !== 'container';
+    describer.attach(response.items[i], item, leaf ? { context: { index: skip + i + 1, count: total } } : {});
+  });
+  const kind = describer.containerKindOf(container, items);
+  const described = describer.describe(container ?? { metadata: {} }, { kind });
+  // The container's own picture is the answer's image when it has none of its own.
+  if (!described.art.url && response.image) described.art = { ...described.art, url: response.image };
+  Object.assign(response, described);
+  return response;
+}
+
+/**
  * Create list API router for browsing content containers
  *
  * Endpoints:
@@ -330,6 +351,9 @@ export function pageListItems(items, query = {}) {
 
 export function createListRouter(config) {
   const { browseCatalog, listBrowse, recordMenuSelection, resourceAliases, viewerForRequest = req => req.user ?? null, logger = console } = config;
+  // Media kinds (spec 2026-12-11): terms, relations and art on every item and on the
+  // container. Optional: without one the answer is as before.
+  const { mediaDescriber = null } = config;
   const router = express.Router();
 
   /**
@@ -575,6 +599,18 @@ export function createListRouter(config) {
         total: page.total,
         items: page.items.map(item => toListItem(item, {capabilities:browseResult.sourceResult?.resolveCapabilities ? listBrowse.capabilitiesFor(item) : undefined}))
       };
+      // A description that fails leaves the answer as it was; the list still answers.
+      if (mediaDescriber) try {
+        describeListResponse(mediaDescriber, response, {
+          container: containerInfo ?? browseResult.sourceResult ?? null,
+          items,
+          pageItems: page.items,
+          skip: parseListPage(req.query)?.skip ?? 0,
+          total: page.total,
+        });
+      } catch (error) {
+        logger.warn?.('list.media_describe_failed', { source, localId, error: error?.message });
+      }
 
       const presentation = browseResult.sourceResult;
       if (presentation) {

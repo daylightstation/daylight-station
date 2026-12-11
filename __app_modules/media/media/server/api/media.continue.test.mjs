@@ -9,6 +9,7 @@ import request from 'supertest';
 import { createMediaRouter } from "./media.mjs";
 import { errorHandlerMiddleware } from '#system/http/middleware/index.mjs';
 import { HouseholdMediaMemoryService } from "../application/HouseholdMediaMemoryService.mjs";
+import { MediaDescriber } from '../../../../../__capabilities/content-catalog/server/media-terms.mjs';
 
 const BOOK = 'plex:900';
 // A Libby loan: no library, its kind declared on the item; a part names its book by
@@ -42,7 +43,7 @@ const LISTS = {
   'loan/1/2': [ITEMS[LIBBY_A], ITEMS[LIBBY_B]], 'loan/1/3': [ITEMS[LIBBY_UNTIMED]],
 };
 
-function makeApp({ records = [], minListenedMin, ledgerRows = null, failingLists = [], screenPlaces = null, nowPlaying = [], clock = { now: () => Date.parse('2026-11-26T12:00:00Z') } } = {}) {
+function makeApp({ mediaDescriber = null, records = [], minListenedMin, ledgerRows = null, failingLists = [], screenPlaces = null, nowPlaying = [], clock = { now: () => Date.parse('2026-11-26T12:00:00Z') } } = {}) {
   const getList = vi.fn(async (_r, ref) => {
     if (failingLists.includes(ref)) throw new Error('loan could not be opened');
     return LISTS[ref] ?? [];
@@ -73,6 +74,7 @@ function makeApp({ records = [], minListenedMin, ledgerRows = null, failingLists
     continueConfig: () => (minListenedMin === undefined ? null : { minListenedMin }),
     libraryKinds: () => ({ Audiobooks: 'books', Talks: 'talks', Music: 'music' }),
     playLedger: ledgerRows ? { plays: async () => ledgerRows } : null,
+    mediaDescriber,
     logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
   });
   const app = express();
@@ -96,6 +98,15 @@ const heard = [
 ];
 
 describe('GET /media/household/continue', () => {
+  it('rows carry the terms, relations and art of the part they play (media kinds)', async () => {
+    const mediaDescriber = new MediaDescriber({ readConfig: () => ({ library_kinds: { Audiobooks: 'books' } }) });
+    const res = await request(makeApp({ records: heard, mediaDescriber }).app).get('/api/v1/media/household/continue').expect(200);
+    expect(res.body.items[0]).toMatchObject({ kind: 'books', terms: { kind: 'book', ordinal: 'Chapter 2 of 3', inOrder: true }, art: { url: '/t/902' } });
+    expect(res.body.items[0].relations).toBeDefined();
+    const plain = await request(makeApp({ records: heard }).app).get('/api/v1/media/household/continue').expect(200);
+    expect(plain.body.items[0].terms).toBeUndefined();
+  });
+
   it('a row last heard on another device names it and says what it does with the item; the asking one names none', async () => {
     const places = {
       'fleet:office-tv': { id: 'fleet:office-tv', name: 'Office Screen', shortName: 'Office', preposition: 'in' },

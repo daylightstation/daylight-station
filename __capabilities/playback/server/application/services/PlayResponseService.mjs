@@ -38,6 +38,7 @@ export class PlayResponseService {
   #surroundLogger;
   #now;
   #timeZone;
+  #mediaDescriber;
 
   /**
    * @param {Object} deps
@@ -51,7 +52,9 @@ export class PlayResponseService {
    *   the offset `lastPlayedAt` is written with
    * @param {Object} [deps.logger] - Logger instance
    */
-  constructor({ mediaProgressMemory, progressSyncService, progressSyncSources, surroundStore, now = () => Date.now(), timeZone = 'UTC', logger }) {
+  constructor({ mediaProgressMemory, progressSyncService, progressSyncSources, surroundStore, now = () => Date.now(), timeZone = 'UTC', mediaDescriber = null, logger }) {
+    // Media kinds (spec 2026-12-11): terms, relations and art on the play answer. Optional.
+    this.#mediaDescriber = mediaDescriber;
     this.#mediaProgressMemory = mediaProgressMemory;
     this.#progressSyncService = progressSyncService ?? null;
     this.#progressSyncSources = progressSyncSources ?? null;
@@ -82,9 +85,11 @@ export class PlayResponseService {
    *   media item, which is what keeps a standalone étude a whole work.
    * @param {Array<{id: string, format?: string}>|null} [options.qualityOptions] - What the
    *   item announces it can be played at (spec S5), from the catalog.
+   * @param {{kind?: string, id: string, title?: string, ordinal?: number, count?: number}|null} [options.launchedFrom]
+   *   - The container the play was started from, echoed as relations.source.
    * @returns {Object} Play response DTO
    */
-  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {}, qualityOptions = null } = {}) {
+  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {}, qualityOptions = null, launchedFrom = null } = {}) {
     const normalizedQuality = normalizePlaybackQuality(quality);
     const response = {
       ...normalizedQuality,
@@ -206,6 +211,15 @@ export class PlayResponseService {
     if (colonIdx > 0) {
       const sourceKey = item.id.slice(0, colonIdx);
       response[sourceKey] = item.id.slice(colonIdx + 1);
+    }
+
+    // What the item is, in words; its tree, people and launch source; its picture's shape.
+    if (this.#mediaDescriber) {
+      try {
+        this.#mediaDescriber.attach(response, item, { source: launchedFrom });
+      } catch (err) {
+        this.#surroundLogger?.warn?.('media.describe.failed', { contentId: item.id, error: err?.message });
+      }
     }
 
     // Surround is purely additive: an authored sidecar frames the player, and
