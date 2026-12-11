@@ -2995,7 +2995,14 @@ const Player = forwardRef(function Player(props, ref) {
     setPlaybackRate: setOwnerPlaybackRate,
     getVolume: () => sessionVolume,
     // What the element actually plays at (session > item > queue > 1).
-    getPlaybackRate: () => effectivePlaybackRate,
+    // The rate the mounted media element plays at, not only the one asked for: a
+    // remote (the phone's speed chip) can then see a speed the screen did not apply.
+    // A remote-timeline item's element clock is a live stream's, so it says the asked rate.
+    getPlaybackRate: () => {
+      if (readRemoteTimelineState() != null) return effectivePlaybackRate;
+      const actual = Number(_getMediaElFallback()?.playbackRate);
+      return Number.isFinite(actual) && actual > 0 ? actual : effectivePlaybackRate;
+    },
     getMediaElement: _getMediaElFallback,
     // What the installed intro holds this title's play request for, or null.
     getRequestHold: readRequestHold,

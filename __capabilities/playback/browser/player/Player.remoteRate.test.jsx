@@ -60,6 +60,22 @@ describe('Player: remote playback rate', () => {
     bridge.stop();
   });
 
+  // The phone's speed chip reads this: it must be what the screen plays at, so a
+  // speed the screen did not apply shows as not applied.
+  it('reports the rate the mounted media element plays at, not only the one asked for', async () => {
+    const ref = React.createRef();
+    const item = fresh(7);
+    render(<Player ref={ref} play={item} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(item.contentId));
+    const el = document.createElement('video');
+    act(() => { state.frame.onMediaRef?.(el, { contentId: item.contentId }); });
+    setRate(1.5);
+    expect(state.frame.playbackRate).toBe(1.5);
+    expect(ref.current.getPlaybackRate()).toBe(1);
+    el.playbackRate = 1.5;
+    expect(ref.current.getPlaybackRate()).toBe(1.5);
+  });
+
   it.each([['a live stream', live], ['an embed', embed]])('refuses %s with a plain error and leaves the rate alone', async (_name, item) => {
     const ref = React.createRef();
     render(<Player ref={ref} play={item} clear={() => {}} />);
