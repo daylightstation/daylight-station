@@ -2554,7 +2554,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private boolean longForm() {
         MediaController c = controller;
-        if (c == null || c.getMediaItemCount() == 0) return false;
+        // Before the player connects, the first frame's entry says it (phone 375: a poem's first frame was music's).
+        if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.longForm(remote());
         long d = c.getDuration();
         if (remote() && d == C.TIME_UNSET) return true;
         // A video is never long-form audio: it is the third kind (see kind()). Home's text kind
@@ -2566,7 +2567,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Whether the item playing is a video (the payload's flag, never its length). */
     private boolean isVideo() {
         MediaController c = controller;
-        return c != null && c.getMediaItemCount() > 0 && NodeItems.isVideo(c.getCurrentMediaItem());
+        if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.video();
+        return NodeItems.isVideo(c.getCurrentMediaItem());
     }
 
     /** "video", "spoken" or "music": what the controls and the keep row follow. */
@@ -3624,9 +3626,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         show(albumLine, null);
         showStart("");
         statusIsSleep = false;
-        String line = f.line(remote() ? targetName : "");
+        String line = f.statusLine(remote() ? targetName : "", !remote());
         status.setText(line);
-        status.setVisibility(View.VISIBLE);
+        status.setVisibility(line.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         status.setContentDescription(line);
         drawPlayPause(e.playing, false);
         enable(playPause, false);
@@ -7425,6 +7427,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deck.addView(chapterLine);
         qualityLine = line();
         qualityLine.setPadding(0, dp(Space.S), 0, 0);
+        // Never shown (the quality is in the chip row or ⋮); GONE from the start: VISIBLE and empty, it took 26 dp
+        // of the cover's room on phone 375's first frame until the first render hid it.
+        qualityLine.setVisibility(View.GONE);
         deck.addView(qualityLine);
         status = line();
         // A failed start's line is its retry (this phone only).
