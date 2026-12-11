@@ -29,20 +29,16 @@ public class StopHomeTest {
         assertTrue(body(src, "private void goHome(").contains("press(NowPlayingFrame.HOME_INPUT, null)"));
         assertTrue("the pad's Home", body(src, "private View homePadKey()").contains("goHome(v, \"pad\")"));
         assertTrue("the paused pill", src.contains("stopHome.setOnClickListener(v -> goHome(v, \"paused-pill\"))"));
-        assertTrue("the device sheet", body(src, "private void openDeviceSheet()").contains("goHome(null, \"device-sheet\")"));
+        assertTrue("⋮ on a screen", body(src, "private void openMore()").contains("goHome(null, \"more\")"));
         assertFalse("no other Home press", src.contains("press(\"home\""));
         assertTrue("ui.tap control=stop-home", src.contains("UiTelemetry.tag(stopHome, \"stop-home\")"));
     }
 
-    @Test public void moreHasNoStopRow() throws Exception {
+    /** Phone 381, header vs ⋮: Stop and go home and power are ⋮'s rows now (the header's device sheet is gone). */
+    @Test public void moreHoldsStopAndPower() throws Exception {
         String more = body(np(), "private void openMore()");
-        assertFalse(more.contains("daylight_ic_stop"));
-        assertFalse(more.contains("\"Stop"));
-        assertFalse("power is the device sheet's", more.contains("powerRow"));
-    }
-
-    @Test public void theHeaderChipOpensTheDeviceSheet() throws Exception {
-        assertTrue(np().contains("viewChip.root.setOnClickListener(v -> openDeviceSheet())"));
+        assertTrue(more.contains("NowPlayingFrame.stopHomeRow(shortName)"));
+        assertTrue(more.contains("DeviceSurface.powerRow(targetName, reach)"));
     }
 
     @Test public void theToggleIsNeverThePlayMark() throws Exception {

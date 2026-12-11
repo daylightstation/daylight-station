@@ -191,9 +191,9 @@ public class NowPlayingFrameTest {
             assertTrue(NowPlayingFrame.iconRow(l, r).size() <= 4);
         assertFalse("this phone: no device button", NowPlayingFrame.iconRow(true, false).contains("where"));
         // Phone 374: Move is always in the audio icon row (AudioLayoutTest), so lyrics are a ⋮ row, on any view.
-        assertTrue(NowPlayingFrame.moreRows(true, false, true, true).contains("lyrics"));
-        assertFalse(NowPlayingFrame.moreRows(true, false, true, false).contains("lyrics"));
-        assertFalse(NowPlayingFrame.moreRows(true, false, true, true).contains("move"));
+        assertTrue(NowPlayingFrame.moreRows(more(false, true, false, true, true)).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(more(false, true, false, true, false)).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(more(false, true, false, true, true)).contains("move"));
         assertTrue("music on this phone has a visible Move", NowPlayingFrame.audioSlots(NowPlayingFrame.AudioKind.MUSIC, false).contains("move"));
     }
 
@@ -338,24 +338,50 @@ public class NowPlayingFrameTest {
         assertFalse(NowPlayingFrame.pullMatches("plex:902", ""));
     }
 
-    /** More: item things only. Shuffle and repeat first (not for a course), then search; never Stop, never power. */
-    @Test public void moreHoldsItemThingsOnly() {
-        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false));
-        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false));
-        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false));
-        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false));
+    private static NowPlayingFrame.More more(boolean screen, boolean session, boolean episode, boolean iconRow, boolean lyrics) {
+        NowPlayingFrame.More m = new NowPlayingFrame.More();
+        m.screen = screen;
+        m.session = session;
+        m.episode = episode;
+        m.iconRow = iconRow;
+        m.lyrics = lyrics;
+        return m;
+    }
+
+    /** ⋮ on this phone: search, then what it plays (shuffle and repeat not for a course, nor music), then the phone's rows. */
+    @Test public void moreOnThisPhone() {
+        assertEquals(Arrays.asList("search", "shuffle", "repeat", "phone"), NowPlayingFrame.moreRows(more(false, true, false, false, false)));
+        assertEquals("a course plays in order", Arrays.asList("search", "phone"), NowPlayingFrame.moreRows(more(false, true, true, false, false)));
+        assertEquals("music keeps them in its icon row", Arrays.asList("search", "phone"), NowPlayingFrame.moreRows(more(false, true, false, true, false)));
+        assertEquals("no session", Arrays.asList("search", "phone"), NowPlayingFrame.moreRows(more(false, false, false, false, false)));
         for (boolean a : new boolean[] { false, true }) for (boolean b : new boolean[] { false, true }) {
-            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("stop"));
-            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("power"));
+            assertFalse("Stop and power are a screen's", NowPlayingFrame.moreRows(more(false, a, b, !a, b)).contains("stop-home"));
+            assertFalse(NowPlayingFrame.moreRows(more(false, a, b, !a, b)).contains("power"));
         }
     }
 
-    /** The device sheet: Stop and go home first, always; power, volume and Move grouped with it. */
-    @Test public void theDeviceSheetLeadsWithStopAndGoHome() {
-        for (boolean p : new boolean[] { false, true }) for (boolean v : new boolean[] { false, true })
-            assertEquals("stop-home", NowPlayingFrame.deviceRows(p, v).get(0));
-        assertEquals(Arrays.asList("stop-home", "power", "volume-down", "volume-up", "move", "view"), NowPlayingFrame.deviceRows(true, true));
+    /** Phone 381: ⋮ holds every action for the device shown, in the owner's order. */
+    @Test public void moreOnAScreenInTheOwnersOrder() {
+        NowPlayingFrame.More m = more(true, true, false, false, false);
+        m.power = true; m.volume = true; m.quality = true; m.captions = true; m.clearable = true;
+        assertEquals(Arrays.asList("stop-home", "power", "volume-down", "volume-up", "quality", "captions", "search",
+                "shuffle", "repeat", "clear-queue"), NowPlayingFrame.moreRows(m));
+        NowPlayingFrame.More bare = more(true, true, true, false, false);
+        assertEquals("Stop and go home is always first on a screen", Arrays.asList("stop-home", "search"), NowPlayingFrame.moreRows(bare));
         assertEquals("Stop and go home on Portal", NowPlayingFrame.stopHomeRow("Portal"));
+    }
+
+    /** Guard: ⋮ never switches devices or moves; each action appears once. */
+    @Test public void moreNeverSwitchesDevicesAndNoActionRepeats() {
+        boolean[] tf = { false, true };
+        for (boolean screen : tf) for (boolean power : tf) for (boolean quality : tf) for (boolean captions : tf) for (boolean iconRow : tf) {
+            NowPlayingFrame.More m = more(screen, true, false, iconRow, true);
+            m.power = power; m.volume = power; m.quality = quality; m.captions = captions; m.clearable = true;
+            java.util.List<String> rows = NowPlayingFrame.moreRows(m);
+            assertFalse(rows.contains("view"));
+            assertFalse(rows.contains("move"));
+            assertEquals("no row twice", new java.util.HashSet<>(rows).size(), rows.size());
+        }
     }
 
     /** The paused stop pill: visible only while paused; otherwise it takes no space of its own (its slot is reserved). */

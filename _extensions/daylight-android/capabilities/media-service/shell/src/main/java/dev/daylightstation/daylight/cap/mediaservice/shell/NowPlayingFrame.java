@@ -147,40 +147,52 @@ final class NowPlayingFrame {
         return r;
     }
 
+    /** What ⋮ is asked about the device shown and what it plays (moreRows). */
+    static final class More {
+        /** The view is a screen (or speaker), not this phone. */
+        boolean screen;
+        /** That screen has power and volume controls. */
+        boolean power, volume;
+        /** Quality can be chosen here and the bottom row does not already offer it (one place per action). */
+        boolean quality;
+        /** The item has captions to choose. */
+        boolean captions;
+        /** Something is loaded; it is an episode (plays in order); music's icon row holds shuffle and repeat; it has lyrics. */
+        boolean session, episode, iconRow, lyrics;
+        /** The queue can be cleared. */
+        boolean clearable;
+    }
+
     /**
-     * More's first rows (item things only, the owner's stop/home hierarchy): shuffle and repeat (HOW; never for a
-     * course or a show, which play in order; music keeps them in its icon row, {@code iconRow}), lyrics when the icon
-     * row is full, and Search (on the device shown). Never Stop or a screen's power: those are the device sheet's
-     * (deviceRows).
+     * ⋮: every action for the device shown, in the owner's order (phone 381, header vs ⋮): Stop and go home (screens
+     * only), power, volume, quality (when choosable), captions (when there are any), search; then what it plays (shuffle
+     * and repeat, never for a course or a show and not for music, whose icon row has them; lyrics when that row is full),
+     * this phone's own rows ("phone": sleep timer, text size, progress bar, keep, crossfade), and Clear queue last. Never a
+     * way to show another device (the header's) or Move (the bottom row's).
      */
-    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean lyrics) {
+    static List<String> moreRows(More m) {
         List<String> r = new ArrayList<>();
-        if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
-        // Music's lyrics (phone 374): the icon row's four are Queue · Shuffle · Repeat · Move, so lyrics are a ⋮ row.
-        if (session && iconRow && lyrics) r.add("lyrics");
+        if (m.screen) {
+            r.add("stop-home");
+            if (m.power) r.add("power");
+            if (m.volume) { r.add("volume-down"); r.add("volume-up"); }
+        }
+        if (m.quality) r.add("quality");
+        if (m.captions) r.add("captions");
         r.add("search");
+        if (m.session && !m.episode && !m.iconRow) { r.add("shuffle"); r.add("repeat"); }
+        // Music's lyrics (phone 374): the icon row's four are Queue · Shuffle · Repeat · Move, so lyrics are a ⋮ row.
+        if (m.session && m.iconRow && m.lyrics) r.add("lyrics");
+        if (!m.screen) r.add("phone");
+        if (m.session && m.clearable) r.add("clear-queue");
         return r;
     }
+
+    /** ⋮'s Stop row on a screen: "Stop and go home on Office". */
+    static String stopHomeRow(String shortName) { return "Stop and go home on " + shortName; }
 
     /** The input both Stop-and-go-home and the D-pad's Home send a screen: it unwinds to the root and closes the player. */
     static final String HOME_INPUT = "home";
-
-    /**
-     * The device sheet (the header's "Portal ▾" on a screen's view): Stop and go home first, always; then power and
-     * volume when the screen has them, Move, and the way to show another device.
-     */
-    static List<String> deviceRows(boolean power, boolean volume) {
-        List<String> r = new ArrayList<>();
-        r.add("stop-home");
-        if (power) r.add("power");
-        if (volume) { r.add("volume-down"); r.add("volume-up"); }
-        r.add("move");
-        r.add("view");
-        return r;
-    }
-
-    /** "Stop and go home on Office": the device sheet's first row. */
-    static String stopHomeRow(String shortName) { return "Stop and go home on " + shortName; }
 
     /** The paused stop pill's words (a screen's player view). */
     static final String STOP_HOME = "Stop and go home";

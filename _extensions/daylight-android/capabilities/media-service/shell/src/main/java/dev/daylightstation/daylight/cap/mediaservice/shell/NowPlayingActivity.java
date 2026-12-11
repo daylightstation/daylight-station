@@ -6531,13 +6531,59 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 .item(cover, CoverFace.glyphKind(isVideo(), longForm() ? dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK : dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.TRACK),
                         name, remote() ? dev.daylightstation.daylight.shellkit.PlaceLabel.of(targetName,
                                 TargetPicker.shortNameOf(knownTargets(), target), TargetPicker.prepositionOf(knownTargets(), target)) : by, kept == null ? "" : dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept));
-        // HOW, search and a screen's power first (NowPlayingFrame.moreRows): shuffle and repeat never for a course or
-        // a show (they play in order), and music keeps them on its icon row.
+        // Every action for the device shown, in the owner's order (phone 381, header vs ⋮; NowPlayingFrame.moreRows):
+        // Stop and go home, power and volume on a screen, quality, captions, search, then what it plays, this
+        // phone's own rows, and Clear queue. Showing another device is the header's; Move is the bottom row's.
         boolean episode = any && ContextBlock.of(namesSeries, namesContext, "").episode();
         if (any && !quality.isEmpty() && Chrome.showsQuality(kind()))
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Format", quality, () -> { });
-        for (String row : NowPlayingFrame.moreRows(any, episode, !isVideo(), !lyrics.isEmpty())) {
+        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
+        ContextQuality.Answer qa = q == null ? null : q.answer();
+        boolean qualityInRow = qualityButton != null && qualityButton.getVisibility() == View.VISIBLE;
+        DeviceSurface.Controls controls = remote() ? zoneControls() : null;
+        NowPlayingFrame.More m = new NowPlayingFrame.More();
+        m.screen = remote();
+        m.power = controls != null && controls.power;
+        m.volume = controls != null && controls.volume;
+        m.quality = qa != null && qa.choosable() && !qualityInRow;
+        m.captions = any && hasCaptions();
+        m.session = any;
+        m.episode = episode;
+        m.iconRow = !isVideo();
+        m.lyrics = !lyrics.isEmpty();
+        m.clearable = can(Player.COMMAND_CHANGE_MEDIA_ITEMS);
+        String shortName = TargetPicker.shortNameOf(knownTargets(), target);
+        note("player.more-open", "device", remote() ? target : "local");
+        for (String row : NowPlayingFrame.moreRows(m)) {
             switch (row) {
+                case "stop-home":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, NowPlayingFrame.stopHomeRow(shortName), () -> goHome(null, "more"));
+                    break;
+                case "power": {
+                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
+                    String reach = remoteReach;
+                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
+                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
+                    });
+                    break;
+                }
+                case "volume-down":
+                    sheet.row(R.drawable.daylight_np_volume_down, "Volume down", () -> volumeTapped(null, false));
+                    break;
+                case "volume-up":
+                    sheet.row(R.drawable.daylight_np_volume_up, "Volume up", () -> volumeTapped(null, true));
+                    break;
+                case "quality":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
+                    break;
+                case "captions":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Captions", captionsOn() ? "On" : "Off", this::toggleCaptions);
+                    break;
+                case "search":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
+                            remote() ? "Search on " + targetName : "Search", remote() ? "Plays there" : "", this::openSearch);
+                    if (stage == Stage.TEXT) sheet.row(R.drawable.daylight_np_text, "Text size", "", () -> textStage.showSizes(null));
+                    break;
                 case "shuffle": {
                     ShuffleControl sc = shuffleControl(true, MediaKind.controls(kind()).jumps);
                     boolean on = controller.getShuffleModeEnabled();
@@ -6556,15 +6602,25 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     sheet.row(R.drawable.daylight_np_lyrics, stage == Stage.LYRICS ? "Hide the lyrics" : "Lyrics",
                             () -> setStage(stage == Stage.LYRICS ? Stage.ART : Stage.LYRICS));
                     break;
-                case "search":
-                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
-                            remote() ? "Search on " + targetName : "Search", remote() ? "Plays there" : "", this::openSearch);
+                case "phone":
+                    phoneRows(sheet, any, current, kept);
+                    break;
+                case "clear-queue":
+                    sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
                     break;
                 default:
             }
         }
+        if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
+            note("download.remove.tap");
+            KeepStore.get(this).remove(kept.optString("contentId"), this::say);
+        });
+        sheet.show();
+    }
+
+    /** ⋮'s rows for this phone's own player: sleep timer, text size, progress bar, keep, crossfade. */
+    private void phoneRows(dev.daylightstation.daylight.shellkit.ItemSheet sheet, boolean any, MediaItem current, org.json.JSONObject kept) {
         if (!remote() && (any || SleepTimer.isSet())) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_timer, "Sleep timer", SleepTimer.isSet() ? SleepTimer.describeNow() : "", this::chooseSleep);
-        if (stage == Stage.TEXT) sheet.row(R.drawable.daylight_np_text, "Text size", "", () -> textStage.showSizes(null));
         if (!remote() && !chapters.isEmpty()) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_progress_bar, "Progress bar",
                 barMode() == BarScope.Mode.BOOK ? "Whole book" : "Chapter", this::chooseBarMode);
         // Keep on this phone: the collection now playing (its list, or the track's album).
@@ -6579,22 +6635,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept), () -> DownloadsActivity.open(this));
             }
         }
-        // Quality: this phone's video, when it announced a rung or audio only (a screen resolves its own); not when
-        // the bottom row's Quality control already offers it (one path to one sheet).
-        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
-        ContextQuality.Answer qa = q == null ? null : q.answer();
-        boolean qualityInRow = qualityButton != null && qualityButton.getVisibility() == View.VISIBLE;
-        if (qa != null && qa.choosable() && !qualityInRow)
-            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
-        if (can(Player.COMMAND_CHANGE_MEDIA_ITEMS) && any) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
-        if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
-            note("download.remove.tap");
-            KeepStore.get(this).remove(kept.optString("contentId"), this::say);
-        });
-        sheet.show();
+    }
+
+    /** The item has captions to choose (a text track), and the player takes a track choice. */
+    private boolean hasCaptions() {
+        MediaController c = controller;
+        return c != null && can(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS) && can(Player.COMMAND_GET_TRACKS)
+                && c.getCurrentTracks().containsType(C.TRACK_TYPE_TEXT);
+    }
+
+    private boolean captionsOn() {
+        MediaController c = controller;
+        return c != null && !c.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                && c.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_TEXT);
+    }
+
+    /** Captions on or off: the text tracks, enabled (the player picks one) or disabled. */
+    private void toggleCaptions() {
+        MediaController c = controller;
+        if (c == null) return;
+        boolean on = !captionsOn();
+        note("player.captions", "on", on);
+        c.setTrackSelectionParameters(c.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+                .setPreferredTextLanguage(on ? java.util.Locale.getDefault().getLanguage() : null).build());
     }
 
     /** Keeps the collection {@code item} belongs to: its household list when it came from one, its album otherwise. */
@@ -6846,48 +6913,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (v != null) tick(v);
         note("device.stop-home", "from", from);
         press(NowPlayingFrame.HOME_INPUT, null);
-    }
-
-    /**
-     * The device sheet, the header's device chip on a screen's view: Stop and go home first, always, then power,
-     * volume, Move, and showing another device (NowPlayingFrame.deviceRows). This phone's chip opens the picker.
-     */
-    private void openDeviceSheet() {
-        if (!remote()) { openTargets(); return; }
-        DeviceSurface.Controls controls = zoneControls();
-        String shortName = TargetPicker.shortNameOf(knownTargets(), target);
-        note("device.sheet.open", "device", target);
-        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
-                .heading(targetName, "");
-        for (String row : NowPlayingFrame.deviceRows(controls.power, controls.volume)) {
-            switch (row) {
-                case "stop-home":
-                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, NowPlayingFrame.stopHomeRow(shortName), () -> goHome(null, "device-sheet"));
-                    break;
-                case "power": {
-                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
-                    String reach = remoteReach;
-                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
-                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
-                    });
-                    break;
-                }
-                case "volume-down":
-                    sheet.row(R.drawable.daylight_np_volume_down, "Volume down", () -> volumeTapped(null, false));
-                    break;
-                case "volume-up":
-                    sheet.row(R.drawable.daylight_np_volume_up, "Volume up", () -> volumeTapped(null, true));
-                    break;
-                case "move":
-                    if (controller != null && controller.getMediaItemCount() > 0) sheet.row(R.drawable.daylight_np_cast, "Move to another device", this::moveTo);
-                    break;
-                case "view":
-                    sheet.row(R.drawable.daylight_np_cast, "Show another device", this::openTargets);
-                    break;
-                default:
-            }
-        }
-        sheet.show();
     }
 
     /** The paused stop pill (a screen's player view): shown only while paused, in its reserved slot under the transport. */
@@ -7469,7 +7494,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         top.setMinimumHeight(dp(NowPlayingFrame.TARGET_DP));
         viewChip = WhereChip.build(this, base, base.ink, null, "device.view");
         viewChip.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
-        viewChip.root.setOnClickListener(v -> openDeviceSheet());
+        viewChip.root.setOnClickListener(v -> openTargets());
         LinearLayout.LayoutParams viewLp = new LinearLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP));
         // Its icon on the page's 20 dp margin: the chip's own padding reaches back into the margin.
         viewLp.setMarginStart(-dp(PlayButton.CHIP_PAD_DP));

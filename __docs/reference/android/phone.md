@@ -1354,7 +1354,7 @@ Everything on the page belongs to one of five concerns, and each has exactly one
 | B | **Session: what** | the item, its place, the queue | the media, the bar, the transport, **Queue** |
 | C | **Session: how** | speed, quality, shuffle and repeat | **2×** and **Quality** in the bottom row; shuffle and repeat in ⋮ |
 | D | **Session: where** | which device plays it | the bottom row's WHERE chip, **Move to…** |
-| E | **Device** | the device itself | the volume keys, the D-pad toggle, ⋮'s **Turn off <TV>…** |
+| E | **Device** | the device itself | the volume keys, the D-pad toggle, ⋮ (Stop and go home, power, volume) |
 
 - A view pick never moves anything, and a move pick never only changes the view
   (`DeviceSurface.act`: `Picker.VIEW` gives `SHOW` or nothing; `Picker.MOVE` gives `HAND_OFF`, `PULL`
@@ -1372,10 +1372,12 @@ Left, the view switcher, drawn as Browse's play-button where-chip (`WhereChip`, 
 no close chevron (Back and the swipe down close Now playing), no search icon (search is in ⋮), and no
 "Paused" in the header (the play disc says it).
 
-A tap on the switcher opens the device picker titled **Show what's playing on** (`TargetPicker`,
-`TargetPicker.Purpose`): **This phone** (its row says what plays here: `PickerGroups.phoneLine`),
-**Screens**, **Speakers** (Browse's grouping, `PickerGroups.Section`), each row with what plays there,
-and **Unavailable · N** collapsed. A pick only switches the view (`device.view`).
+A tap on the switcher opens the device list titled **Show what's playing on** (`TargetPicker`,
+`TargetPicker.Purpose`): the same tiles and the same order as Move (`PickerOrder`: the device in view
+first, then playing, then paused, then idle), the device in view checked. A pick only switches the
+view (`device.view`): nothing moves, stops or is asked. Since phone 381 the header opens nothing else;
+the device sheet it opened on a screen (Stop and go home, power, volume, Move, Show another device) is
+gone, its rows now ⋮'s. There is no long-press anywhere on Now playing.
 
 #### The bottom row and WHERE
 
@@ -1444,10 +1446,17 @@ needs none):
 
 #### More (⋮)
 
-In order (`NowPlayingFrame.moreRows`): **Shuffle** and **Repeat** (not for a course or a show, which
-play in order; not for music, whose icon row has them), **Search** (or **Search on <screen>**, which
-plays there), **Turn off <screen>…** (a screen with power; it confirms, naming the screen), then the
-rows it already had (Sleep timer, Text size, Keep on this phone, Crossfade, Stop on <screen>, Clear queue and the rest).
+Every action for the device in view, in the owner's order (phone 381; `NowPlayingFrame.moreRows(More)`):
+**Stop and go home on <screen>** (screens only, always first there), **Turn off <screen>…** (a screen
+with power; it confirms, naming the screen), **Volume down** / **Volume up** (where home steps its
+volume, or a speaker's session), **Quality** (when it can be chosen and the bottom row does not already
+offer it), **Captions** (On / Off, when the item has a text track), **Search** (or **Search on
+<screen>**, which plays there), Text size on the text stage; then what it plays: **Shuffle** and
+**Repeat** (not for a course or a show, which play in order; not for music, whose icon row has them),
+Lyrics when music's icon row is full; this phone's own rows (Sleep timer, Progress bar, Keep on this
+phone, Crossfade); **Clear queue** last, then Remove from this phone. ⋮ never switches the view (the
+header's) and never moves (the bottom row's Move); each action has one place
+(`HeaderVsMoreTest`). The D-pad face's − 🔊 + pill is the remote's own face, shown only with the pad up.
 
 #### The order, top to bottom
 
