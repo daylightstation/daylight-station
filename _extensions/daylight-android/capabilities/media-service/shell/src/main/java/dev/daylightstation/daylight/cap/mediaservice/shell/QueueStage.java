@@ -338,6 +338,9 @@ final class QueueStage {
         boolean refused = item != null && !isNow && ShareUnavailable.has(item.mediaId);
         String byLine = refused ? ShareUnavailable.WORDS : needsNet ? "Needs a connection" : r.region == Region.RADIO
                 ? (TextUtils.isEmpty(by) ? "Radio" : "Radio · " + by) : QueueRows.byWords(NodeItems.series(item), by);
+        // A video set to play below its best says so (the quality its collection is set to, QualityBadge).
+        String qualityMark = item == null ? "" : QualityBadge.queueMark(NodeItems.quality(item), NodeItems.qualityOptions(item));
+        if (!qualityMark.isEmpty()) byLine = byLine.isEmpty() ? qualityMark : byLine + " · " + qualityMark;
         if (!byLine.isEmpty()) row.supporting(byLine, 1);
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER_VERTICAL);

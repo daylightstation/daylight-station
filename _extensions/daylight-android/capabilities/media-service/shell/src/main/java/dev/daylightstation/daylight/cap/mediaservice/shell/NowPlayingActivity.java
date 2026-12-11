@@ -228,6 +228,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private ImageView backdrop;
     private View backdropFade;
     private TextView targetLabel, title, artistLine, albumLine, qualityLine, status, elapsed, remaining, queueHeading;
+    /** The video quality badge beside the remaining time (QualityBadge): "240p", "480p ↓"; gone at the best. */
+    private TextView qualityBadge;
     /** The playing item's metadata the name lines were drawn from; null when nothing plays. */
     private MediaMetadata namesMeta;
     /** The playing episode's place in its series (from the item itself, never the session's display words), or null. */
@@ -996,6 +998,27 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         long length = s.chapterMode ? s.lengthMs() : duration;
         elapsed.setText(clock(at));
         remaining.setText(timeDisplay.right(at, length, speed));
+        renderQualityBadge();
+    }
+
+    /** The badge's words for this phone's video now ("" at its best, or for anything else). */
+    private String qualityBadgeText() {
+        MediaController c = controller;
+        if (c == null || remote() || !isVideo()) return "";
+        ContextQuality q = DaylightMediaService.qualityNow();
+        ContextQuality.Answer a = q == null ? null : q.answer();
+        if (a == null) return "";
+        androidx.media3.common.VideoSize size = c.getVideoSize();
+        String delivered = QualityBadge.delivered(NodeItems.quality(c.getCurrentMediaItem()), size.width, size.height);
+        return QualityBadge.text(delivered, a.best, false, a.capped && delivered.equals(q.decided()));
+    }
+
+    private void renderQualityBadge() {
+        if (qualityBadge == null) return;
+        String text = qualityBadgeText();
+        if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
+        qualityBadge.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        qualityBadge.setContentDescription(text.isEmpty() ? null : "Quality " + text + ". Change quality");
     }
 
     private void chooseBarMode() {
@@ -5795,6 +5818,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             @Override public boolean touchExploration() { return touchExploring(); }
             @Override public boolean sheetOpen() { return dev.daylightstation.daylight.shellkit.BottomSheet.anyOpen(NowPlayingActivity.this); }
             @Override public void note(String event, String key, Object value) { NowPlayingActivity.this.note(event, key, value); }
+            @Override public String qualityBadge() { return qualityBadgeText(); }
+            @Override public void openQuality() { chooseQuality(); }
         });
         root.addView(fsLayer, new FrameLayout.LayoutParams(-1, -1));
 
@@ -6087,6 +6112,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         seekRow.addView(elapsed);
         // Its own height: 48 dp, and the time scale's band above the bars for an item of 10 min or more.
         seekRow.addView(wave, new LinearLayout.LayoutParams(0, -2, 1));
+        // The quality badge: says when a video plays below its best; a tap opens the Quality sheet.
+        qualityBadge = new TextView(this);
+        qualityBadge.setMinHeight(dp(48));
+        qualityBadge.setGravity(Gravity.CENTER_VERTICAL);
+        qualityBadge.setPadding(dp(Space.S), 0, 0, 0);
+        qualityBadge.setVisibility(View.GONE);
+        qualityBadge.setOnClickListener(v -> chooseQuality());
+        seekRow.addView(qualityBadge);
         seekRow.addView(remaining);
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
         seekLp.topMargin = dp(Space.L);
@@ -6473,6 +6506,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         paintPadSwitch();
         t.style(elapsed, Type.CAPTION, t.inkMuted, false);
         t.style(remaining, Type.CAPTION, t.inkMuted, false);
+        if (qualityBadge != null) t.style(qualityBadge, Type.CAPTION, t.primary, true);
         elapsed.setFontFeatureSettings("tnum");
         remaining.setFontFeatureSettings("tnum");
         wave.setColors(t.primary, t.trackBuffered);
