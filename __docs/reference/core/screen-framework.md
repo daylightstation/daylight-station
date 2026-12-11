@@ -367,6 +367,7 @@ Priority rule: a fullscreen overlay with `priority: 'high'` (like Piano from MID
 | `display:content` | Mounts an ad-hoc scene (e.g. an `art:<preset>` ArtMode slideshow) fullscreen |
 | `pip:doorbell` / `pip:promote` / `pip:dismiss` | Picture-in-picture controls |
 | `escape` | Defers to a registered escape interceptor (e.g. MenuStack pops its own stack), then dismisses PIP, then walks a configurable escape chain or dismisses the overlay |
+| `home` | Back, level by level, until the screen is at its root view, in one press (see "Home" below) |
 
 The handler receives the screen's `inputType`; ad-hoc scenes use it to decide raw-key defaults (remotes get the full interactive surface, macro-keypad screens default it off to avoid companion-key double-triggers). Hardware Back (popstate) is bridged through the menu-navigation context so a "dumb" fullscreen scene above the menu is dismissed by Back before the hidden menu stack is popped.
 
@@ -393,7 +394,7 @@ Processing: for each topic, subscribe via `useWebSocketSubscription`. When a mes
 ### Remote input from another device (the phone's D-pad)
 
 A screen takes remote-style presses from another device as an `input` command on its
-`screen:<deviceId>` topic: `params {action: navigate|select|escape, direction?}`
+`screen:<deviceId>` topic: `params {action: navigate|select|escape|home, direction?}`
 (`shared/contracts/media/commands.mjs` `INPUT_ACTIONS`). `useScreenCommands` hands it to
 `deliverPress` (`__capabilities/screen-host/browser/input/deliverPress.js`), the same
 path a gamepad press takes: the ActionBus first (`navigate`, `select`, `escape`); if no
@@ -401,7 +402,8 @@ owner consumed it, a synthetic `keydown` (`ArrowUp/Down/Left/Right`, `Enter`, `E
 on `window`, marked `__gamepadSynthetic` (and `__remoteSynthetic`) so KeyboardAdapter
 and `useScopedRemoteControls` do not handle it twice. So anything that works with a TV
 remote or gamepad (TVMenu, the FHE menu, Party Games / Charades) works with the phone,
-with no change to the app.
+with no change to the app. `home` has no key: it goes to the ActionBus only, where
+`ScreenActionHandler` unwinds the screen ("Home" below), and is acked `went: 'bus'`.
 
 A press is not provenance: no "started by" stamp and no screen note, but it marks human
 input. It is acked with `remote:input-delivered` once delivered. The sender is
@@ -409,6 +411,60 @@ input. It is acked with `remote:input-delivered` once delivered. The sender is
 `__docs/reference/android/phone.md` ("Now playing and the screen remote"), and a
 Garmin watch can send the same request over Wi-Fi
 (`__docs/reference/integrations/garmin-watch-remote.md`).
+
+### Home: Back until the root view, in one press
+
+`home` does what pressing Back over and over does until the screen shows its root view
+(its home menu or bare layout), in one press. Sources:
+
+- the phone's remote: an `input` command with `params {action: home}`
+- a keyboard's `Home` key (KeyboardAdapter, RemoteAdapter; ignored while typing in a
+  text field), a keymap entry `function: home` (`actionMap.js`)
+- a gamepad's Guide button (Standard mapping button 16, GamepadAdapter)
+- `system` command `reset`, which emits `home {reason: 'reset'}`, so reset unwinds the
+  same way (it used to send one `escape`)
+
+`ScreenActionHandler` runs it with `unwindToRoot`
+(`__capabilities/screen-host/browser/input/homeUnwind.js`). Each level is one `escape`,
+delivered by `deliverPress` exactly as the phone's Back is: the ActionBus first (a modal
+that captured `escape` gets it), then the `Escape` keydown if nothing claimed it. Before
+each level it reads the screen's state (fullscreen overlay, PIP, active shader, menu
+nav-stack depth, pending menu lookup, and how many modals hold `escape`); after it, it
+waits for that state to change (up to 400 ms) and for the Back handlers to re-register.
+
+The screen is at its root when there is no fullscreen overlay, no PIP, no shader that
+Back would clear, no pending menu lookup, and the nav stack is empty. Home stops:
+
+| `stopped` | When |
+|-----------|------|
+| `root` | the screen is at its root (at the root Home sends nothing: a no-op) |
+| `unhandled` | a Back changed nothing (an owner blocked it, e.g. a lesson checkpoint or the piano game) |
+| `cycle` | a Back led back to a state already seen (a quit-confirm that opens and closes on alternate Backs) |
+| `cap` | 20 levels were sent |
+
+It logs `screen.home {levels, stopped, reason}` (`reason` is `press` or `reset`); the
+phone's press is also in `commands.input`. A Home that arrives while one is running is
+dropped (`screen.home.busy`).
+
+**What Home does to playback:** exactly what Back does at each level, no rule of its
+own. Back on the player closes it, so Home closes it too, and playback stops:
+
+- a player opened as a fullscreen overlay (`media:play`, `media:queue`, a queue
+  `play-now` on an idle screen) is dismissed, unmounting the Player;
+- a player pushed onto the menu stack is popped off it, unmounting the Player;
+- a panel over the player (the player-features panel, which captures `escape`) closes
+  first, then the player on the next level;
+- a doorbell/camera PIP is dismissed.
+
+Nothing is paused and kept. If an owner blocks Back (it consumes `escape` and changes
+nothing), Home stops there and the player keeps playing, as it would on Back. The one
+difference from pressing Back by hand at the root: Home never sends that extra press, so
+the escape chain's `idle` step (`do: reload`) never runs from Home (its `escape` carries
+`{home: true}` and the idle step skips it).
+
+A screen whose root layout is an app that holds `escape` for its own levels (a modal app
+using `useScopedRemoteControls` without an overlay) is "at root" for Home: Home does not
+walk the app's own internal levels.
 
 ### Remote volume is the screen master
 

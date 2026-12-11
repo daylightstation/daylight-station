@@ -106,6 +106,12 @@ hardware Back button (popstate) is bridged through the same path via the menu-
 navigation context, so a "dumb" fullscreen scene above the menu is dismissed by Back
 before the hidden menu stack is popped.
 
+### Home unwinds the same stack
+
+`home` (phone remote, keyboard `Home`, gamepad Guide, `system` `reset`) sends one escape
+per level through this same model until the screen is at its root, and never at the root
+itself, so the `idle` reload step does not run. See screen-framework.md, "Home".
+
 ### Known caveat: `currentMenuRef` Stale After Overlay Replacement (LOW)
 
 **Root cause:** If a MIDI session_start opens PianoVisualizer via `showOverlay()` with `priority: 'high'`, it replaces the menu overlay. But `currentMenuRef` still holds the old menu ID.

@@ -2322,13 +2322,14 @@ Mutates the remote session's queue.
 A remote-control press from another device (the phone's D-pad) for a screen-framework
 screen.
 
-**Request body:** `{ "action": "navigate" | "select" | "escape", "direction": "up" |
+**Request body:** `{ "action": "navigate" | "select" | "escape" | "home", "direction": "up" |
 "down" | "left" | "right" (navigate only), "commandId": "<uuid>", "origin"?: {...} }`
 
 Published as an `input` CommandEnvelope on `screen:<id>`; the screen delivers it like a
 gamepad press (screen-framework.md, "Remote input from another device") and acks with
 `remote:input-delivered`. **200** delivered, **409** screen offline, **502** no ack,
-**400** a bad action/direction. One press, one request; senders never retry (a late OK
+**400** a bad action/direction. `home` is Back repeated until the screen's root view, in
+one press (screen-framework.md, "Home"). One press, one request; senders never retry (a late OK
 on a menu is worse than none).
 
 ### 4.5 Session configuration setters

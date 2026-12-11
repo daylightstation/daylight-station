@@ -182,7 +182,7 @@ Defined in `BarcodeCommandMap.mjs`. Each command maps to a WS payload shape:
 | `prev` | `{ playback: 'prev' }` | `media:playback` |
 | `ffw` | `{ playback: 'fwd' }` | `media:playback` |
 | `rew` | `{ playback: 'rew' }` | `media:playback` |
-| `stop` | `{ action: 'reset' }` | `escape` |
+| `stop` | `{ action: 'reset' }` | `home` (Back to the root view; closes the player) |
 | `off` | `{ action: 'sleep' }` | `display:sleep` |
 | `blackout` | `{ shader: 'blackout' }` | `display:shader` |
 | `volume:N` | `{ volume: N }` | `display:volume` |
