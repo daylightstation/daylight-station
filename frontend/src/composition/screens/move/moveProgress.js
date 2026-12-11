@@ -14,8 +14,14 @@
  * Log lines (component `screen-move`), all with `moveId`: move.received,
  * move.old-cleared, move.fetch-done, move.first-frame, move.source-paused,
  * move.source-released. Contract: shared/contracts/media/move.mjs.
+ *
+ * The Android kiosk is told a move is in progress (`daylight.activity('move', …)`)
+ * from the card's first state until its first frame, timeout, release or
+ * abandonment, so its idle close (webview.closeIdleSec) cannot shut the window
+ * while the screen is silent between the old item and the new one.
  */
 import getLogger from '../../../lib/logging/Logger.js';
+import { reportActivity } from '../../../lib/kioskBridge.js';
 
 let _logger;
 function logger() {
@@ -39,8 +45,19 @@ export function subscribeMove(listener) {
   return () => { listeners.delete(listener); };
 }
 
+// Is a move holding the kiosk open? From the card until the new item's first
+// frame (receiving), or until the source lets go or gives up (sending).
+const holdsKiosk = (s) => !!s && !(s.role === 'receiving' && s.phase !== 'covering');
+let kioskHeldFor = null;
+
 function setState(next) {
   state = next;
+  // Said once per move (a new move restarts the app's 2 min hold), and once when it ends.
+  const holdFor = holdsKiosk(next) ? next.moveId : null;
+  if (holdFor !== kioskHeldFor) {
+    kioskHeldFor = holdFor;
+    reportActivity('move', holdFor !== null);
+  }
   for (const listener of [...listeners]) {
     try { listener(state); } catch { /* a listener never breaks the store */ }
   }
@@ -164,6 +181,7 @@ export function noteFirstFrame(moveId) {
   const s = state;
   if (s?.role !== 'receiving' || s.moveId !== moveId || s.phase !== 'covering') return;
   setState({ ...s, phase: 'revealing' });
+  reportActivity('media', true);
   restoreMuted();
   logger().info('move.first-frame', { moveId, ms: Math.round(now() - s.receivedAt), contentId: s.contentId });
 }
