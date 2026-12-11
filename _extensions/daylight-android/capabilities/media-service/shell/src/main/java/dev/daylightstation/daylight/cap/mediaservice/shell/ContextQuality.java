@@ -32,6 +32,10 @@ import java.util.concurrent.Executor;
  * {@link #onItem}, {@link #pick}, {@link #autoStep}.
  */
 final class ContextQuality {
+    /** Now playing's quality sheet: the person picked {@link #ARG_QUALITY} (a session command). */
+    static final String ACTION_CHOOSE = "dev.daylightstation.daylight.media.QUALITY_CHOSEN";
+    static final String ARG_QUALITY = "quality";
+
     static final String AUTO = "auto";
     static final String AUDIO = "audio";
     /** The ladder's ids (shared/contracts/media/playbackQuality.mjs QUALITY_IDS), with auto. */

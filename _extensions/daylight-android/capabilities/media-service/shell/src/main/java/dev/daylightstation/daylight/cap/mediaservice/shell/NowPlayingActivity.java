@@ -5114,6 +5114,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept), () -> DownloadsActivity.open(this));
             }
         }
+        // Quality: this phone's video, when it announced a rung or audio only (a screen resolves its own).
+        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
+        ContextQuality.Answer qa = q == null ? null : q.answer();
+        if (qa != null && qa.choosable())
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
@@ -5234,6 +5239,34 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     crossfadeLabel(sec), sec == now ? "Chosen" : null, () -> {
                         getSharedPreferences(CrossfadeEngine.PREFS, MODE_PRIVATE).edit().putInt(CrossfadeEngine.KEY_CHOSEN, sec).apply();
                         note("player.crossfade", "seconds", sec);
+                    });
+        }
+        sheet.show();
+    }
+
+    /**
+     * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
+     * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
+     */
+    private void chooseQuality() {
+        ContextQuality q = DaylightMediaService.qualityNow();
+        ContextQuality.Answer a = q == null ? null : q.answer();
+        MediaController c = controller;
+        if (a == null || c == null || remote()) return;
+        String why = QualityRows.reason(a);
+        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
+                .heading("Quality", why.isEmpty() ? "Kept for this course" : "Now: " + why);
+        for (QualityRows.Row row : QualityRows.rows(a, q.decided())) {
+            final String id = row.id;
+            sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
+                    row.label, row.checked ? "Chosen" : row.detail, () -> {
+                        Bundle args = new Bundle();
+                        args.putString(ContextQuality.ARG_QUALITY, id);
+                        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
+                        MediaController now = controller;
+                        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
+                        note("player.quality", "quality", id);
+                        main.postDelayed(this::render, 300);
                     });
         }
         sheet.show();

@@ -182,6 +182,7 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         commands.add(new SessionCommand(SleepTimer.ACTION, Bundle.EMPTY));
         commands.add(new SessionCommand(TalkStage.ACTION_PICTURE, Bundle.EMPTY));
         commands.add(new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY));
+        commands.add(new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY));
         return commands.build();
     }
 
@@ -190,6 +191,8 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
     java.util.function.Consumer<Boolean> pictureWanted = on -> { };
     /** Now playing's speed sheet closed: the session posts the speed chosen in it now (ContextSpeed.ACTION_SETTLE). */
     Runnable speedSettled = () -> { };
+    /** Now playing's quality sheet: the person picked a quality (ContextQuality.ACTION_CHOOSE). */
+    java.util.function.Consumer<String> qualityChosen = q -> { };
 
     @Override
     public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller,
@@ -203,6 +206,10 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         }
         if (ContextSpeed.ACTION_SETTLE.equals(command.customAction)) {
             speedSettled.run();
+            return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+        }
+        if (ContextQuality.ACTION_CHOOSE.equals(command.customAction)) {
+            qualityChosen.accept(arguments.getString(ContextQuality.ARG_QUALITY, ""));
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
         }
         if (SleepTimer.ACTION.equals(command.customAction)) {

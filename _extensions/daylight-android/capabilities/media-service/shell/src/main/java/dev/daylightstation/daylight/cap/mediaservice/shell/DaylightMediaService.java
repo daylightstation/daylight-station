@@ -306,6 +306,12 @@ public class DaylightMediaService extends MediaLibraryService {
         return "";
     }
 
+    /** This phone's quality policy for the item playing (Now playing reads its answer and pick), or null. Main thread. */
+    static ContextQuality qualityNow() {
+        DaylightMediaService service = current;
+        return service == null ? null : service.quality;
+    }
+
     /**
      * The quality policy's view of a video that can be asked for at a quality; null for anything else (its quality
      * is the answer's own). Keyed as the speed policy keys a video ("video:" + its collection).
@@ -972,6 +978,7 @@ public class DaylightMediaService extends MediaLibraryService {
         callback.pictureWanted = on -> { pictureWanted = on; applyVideoTrack("wish"); };
         // Now playing's speed sheet closed: its last speed is posted now rather than after the quiet period.
         callback.speedSettled = () -> { if (longFormPolicy != null) longFormPolicy.settleChoice(); };
+        callback.qualityChosen = q -> { if (quality != null) quality.pick(q); };
         // "At the end of this": ExoPlayer pauses at the item's end, before the next one makes a sound.
         callback.sleep.setPauseAtEndSink(on -> { if (player != null) player.setPauseAtEndOfMediaItems(on); });
         MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, sessionPlayer, callback);

@@ -121,7 +121,7 @@ final class FullscreenLayer extends FrameLayout {
         words.addView(subtitle);
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         target = button(R.drawable.daylight_np_cast, "Play on", host::openTargets);
-        settings = button(R.drawable.daylight_np_more, "Settings: quality, speed, tracks", host::openSettings);
+        settings = button(R.drawable.daylight_np_more, "Settings: quality, speed", host::openSettings);
         top.addView(target, new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
