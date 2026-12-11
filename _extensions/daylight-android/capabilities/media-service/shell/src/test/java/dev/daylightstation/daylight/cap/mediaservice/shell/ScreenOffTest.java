@@ -7,7 +7,7 @@ import org.junit.Test;
 /** A screen that reports off: Resume on this phone and Choose device in place of the transport (the approved frame). */
 public class ScreenOffTest {
     static ScreenOff.Place lecture(float rate) {
-        return new ScreenOff.Place("office-tv", "plex:900", "Episode 11", "https://art/900.jpg", true, true, "", 986_000, rate);
+        return new ScreenOff.Place("office-tv", "plex:900", "Episode 11", "https://art/900.jpg", true, true, "", 986_000);
     }
 
     @Test public void anOffScreenWithWhatWasOnItShowsTheTwoActions() {
@@ -31,20 +31,15 @@ public class ScreenOffTest {
         assertEquals("Office Screen is off", ScreenOff.line("Office Screen"));
     }
 
-    @Test public void resumingHerePlaysTheItemAtTheScreensPlaceAndRate() {
+    /** The place, never the screen's rate: the course's remembered rate applies here (ContextSpeedTest). */
+    @Test public void resumingHerePlaysTheItemAtTheScreensPlace() {
         ScreenOff.Place p = lecture(2f);
         assertEquals("p:plex:900", p.playId());
         assertEquals(986_000, p.positionMs);
-        assertEquals(2f, p.rateHere(), 0.001f);
-    }
-
-    @Test public void aRateTheScreenNeverReportedIsNotApplied() {
-        assertEquals(-1f, lecture(-1f).rateHere(), 0.001f);
-        assertEquals(-1f, lecture(0f).rateHere(), 0.001f);
     }
 
     @Test public void aTextItemResumesUnderItsCanonicalLeaf() {
-        ScreenOff.Place talk = new ScreenOff.Place("office-tv", "plex:77", "A talk", "", false, true, "talk", 1000, 1f);
+        ScreenOff.Place talk = new ScreenOff.Place("office-tv", "plex:77", "A talk", "", false, true, "talk", 1000);
         assertEquals("p:" + TextIds.leafCanonical("plex:77"), talk.playId());
     }
 }

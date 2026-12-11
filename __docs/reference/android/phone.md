@@ -1361,14 +1361,15 @@ so the timeline and the transport stay in the same thumb zone when playback move
   ("Playback stops there", Cancel / Turn off); an off screen offers **Turn on Office Screen**
   without asking. There is no bare power button.
 - **A screen that is off.** While a screen plays, Now playing keeps what it reports (the item,
-  its names, its place and its rate: `ScreenOff.Place`; Turn off keeps it once more as it sends
+  its names and its place: `ScreenOff.Place`; Turn off keeps it once more as it sends
   the command). When the screen then reports off (`OFF` or `NOT_ON`, after Turn off or
   otherwise), the context block and the artwork stay, the status says "Office Screen is off",
   and in place of the seek bar, transport and chips there are two actions (`ScreenOff`):
   **Resume on this phone** switches to this phone and starts the item here at the screen's
   last place (`p:<item>`, as a video when it was one; a text item as the hand-back's leaf),
-  then sets the screen's last reported rate once the item has landed (that is then this phone's
-  speed choice for the course, as any change here is); **Choose device** opens the target
+  at the course's remembered speed (the session's ContextSpeed), never the screen's rate, so a
+  screen that declined 2× and played 1× cannot save 1× over the course's 2×; nothing is posted
+  as a speed choice; **Choose device** opens the target
   picker. A screen that is off with nothing known about what was on it keeps the start panel's
   off rows (Play on this phone instead, Play on another screen).
 

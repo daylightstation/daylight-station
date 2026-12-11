@@ -343,10 +343,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Resume on this phone / Choose device, in place of the transport while the screen is off (ScreenOff). */
     private LinearLayout offActions;
     private TextView offResume, offChoose;
-    /** The screen's rate to apply here once its item has landed (Resume on this phone); -1 for none. */
-    private float resumeRate = -1f;
-    private String resumeRateFor = "";
-    private long resumeRateUntil;
     /** The current chapter's title, the long-form title line ("" without chapters). */
     private String chapterName = "";
     /** Whether the by-line sits under the album line (a book) rather than above the title. */
@@ -3103,7 +3099,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (remote() && hasItem && !ScreenOff.off(remoteReach)) keepScreenPlace(c, meta);
         // Off with what was on it known: its names stay, and Resume on this phone / Choose device replace the transport.
         boolean screenOff = ScreenOff.showsActions(remote(), remoteReach, screenPlace, target);
-        applyResumeRate(c);
         // This phone with nothing loaded: a place to start something, as a screen's start panel is.
         boolean idleHere = !remote() && c != null && c.isConnected() && !hasItem;
         if (hasItem) lastDrawn = NowPlayingNotes.entry(target, targetName, c);
@@ -5310,7 +5305,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         render();
     }
 
-    /** Keeps what the screen reports playing, its place and rate, and its names: its off state shows them (ScreenOff). */
+    /** Keeps what the screen reports playing, its place, and its names: its off state shows them (ScreenOff). */
     private void keepScreenPlace(MediaController c, MediaMetadata meta) {
         MediaItem own = c.getCurrentMediaItem();
         if (own == null || own.mediaId.isEmpty() || isRequest(own.mediaId)) return;
@@ -5318,7 +5313,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         Uri artUri = meta == null ? null : meta.artworkUri;
         screenPlace = new ScreenOff.Place(target, own.mediaId, name == null ? "" : name.toString(),
                 artUri == null ? "" : artUri.toString(), NodeItems.isVideo(own), longForm(), NodeItems.textKind(own),
-                c.getCurrentPosition(), remoteRate[0]);
+                c.getCurrentPosition());
         placeMeta = meta;
         placeSeries = NodeItems.series(own);
         placeContext = remoteContext;
@@ -5342,32 +5337,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * Resume on this phone, from a screen that is off: the item here at the screen's last reported place, and its
-     * reported rate once the item has landed (applyResumeRate). A text item goes as the hand-back's (its leaf).
+     * Resume on this phone, from a screen that is off: the item here at the screen's last reported place. Its speed
+     * is the course's (the session's ContextSpeed), never the screen's rate: a screen that declined 2x must not save
+     * 1x over it. A text item goes as the hand-back's (its leaf).
      */
     private void resumeHere() {
         ScreenOff.Place p = screenPlace;
         if (p == null || !remote()) return;
-        note("player.resume-here", "from", p.target, "atMs", p.positionMs, "rate", p.rate);
+        note("player.resume-here", "from", p.target, "atMs", p.positionMs);
         switchTo(LOCAL, "This phone", null);
-        resumeRate = p.rateHere();
-        resumeRateFor = p.contentId;
-        resumeRateUntil = SystemClock.elapsedRealtime() + 60_000;
         playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, p.video);
-    }
-
-    /** The screen's rate, set here once the resumed item plays on this phone (it is then this phone's speed choice). */
-    private void applyResumeRate(MediaController c) {
-        if (resumeRate <= 0) return;
-        if (SystemClock.elapsedRealtime() > resumeRateUntil) { resumeRate = -1f; return; }
-        if (remote() || c == null || starting != null || c.getMediaItemCount() == 0) return;
-        MediaItem item = c.getCurrentMediaItem();
-        if (item == null || isRequest(item.mediaId) || !item.mediaId.endsWith(resumeRateFor)) return;
-        float rate = resumeRate;
-        resumeRate = -1f;
-        if (Math.abs(c.getPlaybackParameters().speed - rate) < 0.001f || !can(Player.COMMAND_SET_SPEED_AND_PITCH)) return;
-        note("player.resume-rate", "speed", rate);
-        c.setPlaybackSpeed(rate);
     }
 
     /** The phone home's cached screens list ({id, name, type} rows) as picker targets. */

@@ -3,7 +3,8 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 /**
  * A screen that reports it is off (after "Turn off Office Screen", or otherwise), the approved frame's off state:
  * the context block stays, and in place of the transport two actions, <b>Resume on this phone</b> (the item
- * here, at the screen's last reported place and rate) and <b>Choose device</b> (the target picker). Only when
+ * here, at the screen's last reported place; its speed is the course's remembered one, never the screen's,
+ * so a screen that declined 2x cannot save 1x over it) and <b>Choose device</b> (the target picker). Only when
  * what was last on that screen is known ({@link Place}, kept while it played); otherwise the start panel's
  * off rows stand. Pure.
  */
@@ -18,11 +19,9 @@ final class ScreenOff {
         final String target, contentId, title, art, textKind;
         final boolean video, longForm;
         final long positionMs;
-        /** The rate it reported; 0 or less when it never did. */
-        final float rate;
 
         Place(String target, String contentId, String title, String art, boolean video, boolean longForm, String textKind,
-              long positionMs, float rate) {
+              long positionMs) {
             this.target = target == null ? "" : target;
             this.contentId = contentId == null ? "" : contentId;
             this.title = title == null ? "" : title;
@@ -31,7 +30,6 @@ final class ScreenOff {
             this.longForm = longForm;
             this.textKind = textKind == null ? "" : textKind;
             this.positionMs = Math.max(0, positionMs);
-            this.rate = rate;
         }
 
         /** The play request for this phone: the item's own (a text item under its canonical leaf, as the hand-back). */
@@ -39,9 +37,6 @@ final class ScreenOff {
             String hand = TextStage.Rules.handBackId(contentId, textKind);
             return hand != null ? hand : "p:" + contentId;
         }
-
-        /** The rate to play at here: the screen's reported rate, or -1 (the course's own applies). */
-        float rateHere() { return rate > 0 ? rate : -1f; }
     }
 
     static boolean off(String reach) { return "OFF".equals(reach) || "NOT_ON".equals(reach); }
