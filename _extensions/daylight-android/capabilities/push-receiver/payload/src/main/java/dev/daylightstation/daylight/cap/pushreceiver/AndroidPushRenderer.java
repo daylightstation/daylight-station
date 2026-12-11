@@ -117,6 +117,16 @@ final class AndroidPushRenderer implements PushRenderer {
         for (String old : OLD_CHANNELS) {
             if (m.getNotificationChannel(old) != null) m.deleteNotificationChannel(old);
         }
+        // Families named before sentence case ("approvals"): the same id again renames the group.
+        try {
+            for (NotificationChannelGroup g : m.getNotificationChannelGroups()) {
+                String name = g.getName() == null ? null : g.getName().toString();
+                String want = ChannelPlan.renamed(g.getId(), name);
+                if (want != null) m.createNotificationChannelGroup(new NotificationChannelGroup(g.getId(), want));
+            }
+        } catch (RuntimeException unreadable) {
+            // The next push names its own group again.
+        }
     }
 
     /** The family's group and the tier's channel, made the first time a push needs them. */

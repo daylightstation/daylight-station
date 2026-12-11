@@ -255,6 +255,9 @@ public final class PrivacyActivity extends Activity {
      * setting, the only place it can come back on. A running service's own notice (a recording, Now
      * playing, a play starting) has no switch and says when it shows; a tap opens its Android
      * setting. Each group ends with "Sound and vibration", Android's page for its categories.
+     * Each group is one card headed by its name and a summary ("6 on", "4 on · 1 off", "All off");
+     * the header folds the rows in place, closed by default, and each group's fold is remembered.
+     * Row names are NotificationCategories.rowName ("Calendar", "Household alerts — urgent").
      * Drawn again on each return.
      */
     private void renderCategories() {
@@ -276,42 +279,99 @@ public final class PrivacyActivity extends Activity {
         java.util.List<android.app.NotificationChannel> household = new java.util.ArrayList<>();
         java.util.List<android.app.NotificationChannel> phone = new java.util.ArrayList<>();
         for (android.app.NotificationChannel c : all) (NotificationCategories.household(c.getId()) ? household : phone).add(c);
-        java.util.Comparator<android.app.NotificationChannel> byName = (x, y) -> {
-            // The switchable first, then the notices a running service shows; within each by group, then name.
-            int bySwitch = Boolean.compare(!dev.daylightstation.daylight.shellkit.NotificationChoices.switchable(x.getId()),
-                    !dev.daylightstation.daylight.shellkit.NotificationChoices.switchable(y.getId()));
-            if (bySwitch != 0) return bySwitch;
-            int byGroup = NotificationCategories.groupLabel(groupNames.get(x.getGroup())).compareTo(NotificationCategories.groupLabel(groupNames.get(y.getGroup())));
-            return byGroup != 0 ? byGroup : String.valueOf(x.getName()).compareTo(String.valueOf(y.getName()));
-        };
+        // The switchable first, then the notices a running service shows; within each by family, loudest tier, then name.
+        java.util.Comparator<android.app.NotificationChannel> byName = NotificationCategories.rowOrder(
+                c -> c.getId(), c -> groupNames.get(c.getGroup()), c -> String.valueOf(c.getName()));
         household.sort(byName);
         phone.sort(byName);
         TextView heading = t.text(this, "Notifications", Type.LABEL, t.inkMuted, true);
         heading.setPadding(dp(Space.XS), dp(Space.L), 0, 0);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         categoriesBox.addView(heading);
-        categoryGroup("Household", household, groupNames, blockedGroups, appOff);
-        categoryGroup("This phone", phone, groupNames, blockedGroups, appOff);
+        categoryGroup(NotificationCategories.HOUSEHOLD, household, groupNames, blockedGroups, appOff);
+        categoryGroup(NotificationCategories.THIS_PHONE, phone, groupNames, blockedGroups, appOff);
     }
+
+    private static final String OPEN_PREFS = "daylight_this_device", OPEN_KEY = "notifications.open.";
+    private static final long FOLD_MS = 150;
 
     private void categoryGroup(String heading, java.util.List<android.app.NotificationChannel> channels,
                                java.util.Map<String, String> groupNames, java.util.Set<String> blockedGroups, boolean appOff) {
         if (channels.isEmpty()) return;
-        LinearLayout g = group(categoriesBox, heading);
+        // One card: a header row (name, "6 on", chevron) that folds the rows below it in place.
+        LinearLayout card = column();
+        card.setBackground(t.round(t.surface, Radius.MEDIUM));
+        card.setClipToOutline(true);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.topMargin = dp(Space.S);
+        categoriesBox.addView(card, cardLp);
+        LinearLayout g = column();
+        g.addView(rule(Space.M));
+        // A family with more than one tier names each tier ("Household alerts — urgent").
+        java.util.Map<String, Integer> tiers = new java.util.HashMap<>();
+        for (android.app.NotificationChannel c : channels) {
+            if (c.getGroup() != null && NotificationCategories.tier(c.getId()) != null) tiers.merge(c.getGroup(), 1, Integer::sum);
+        }
         java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+        int on = 0, off = 0;
         for (android.app.NotificationChannel c : channels) {
             ids.add(c.getId());
-            String group = NotificationCategories.groupLabel(groupNames.get(c.getGroup()));
-            String name = group.isEmpty() || group.equals(String.valueOf(c.getName())) ? String.valueOf(c.getName()) : group + " · " + c.getName();
+            boolean manyTiers = c.getGroup() != null && tiers.getOrDefault(c.getGroup(), 0) > 1;
+            String name = NotificationCategories.rowName(c.getId(), String.valueOf(c.getName()), groupNames.get(c.getGroup()), manyTiers);
             boolean androidOff = appOff || c.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE
                     || (c.getGroup() != null && blockedGroups.contains(c.getGroup()));
-            addCategoryRow(g, c.getId(), name, c.getImportance(), androidOff, appOff,
-                    NotificationCategories.purpose(c.getId(), c.getDescription() == null ? "" : c.getDescription()));
+            if (addCategoryRow(g, c.getId(), name, c.getImportance(), androidOff, appOff,
+                    NotificationCategories.purpose(c.getId(), c.getDescription() == null ? "" : c.getDescription()))) on++;
+            else off++;
         }
         addSoundRow(g, heading, ids);
+        card.addView(groupHeader(heading, NotificationCategories.summary(on, off), g));
+        card.addView(g);
     }
 
-    private void addCategoryRow(LinearLayout g, String channel, String name, int importance, boolean androidOff, boolean appOff, String what) {
+    /** A group's header: its name over "6 on", a chevron; a tap folds or unfolds the group, remembered per group. */
+    private View groupHeader(String heading, String summary, LinearLayout rows) {
+        android.content.SharedPreferences prefs = getSharedPreferences(OPEN_PREFS, MODE_PRIVATE);
+        boolean open = prefs.getBoolean(OPEN_KEY + heading, false);
+        rows.setVisibility(open ? View.VISIBLE : View.GONE);
+        LinearLayout h = new LinearLayout(this);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.setMinimumHeight(dp(56));
+        h.setPaddingRelative(dp(Space.M), dp(Space.XS), dp(Space.M), dp(Space.XS));
+        LinearLayout words = column();
+        TextView nameView = t.text(this, heading, Type.BODY, t.ink, true);
+        nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        words.addView(nameView);
+        TextView summaryView = t.text(this, summary, Type.LABEL, t.inkMuted, false);
+        summaryView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+        words.addView(summaryView);
+        h.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setRotation(open ? -90 : 90);
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        h.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        h.setBackground(t.pressable(null));
+        if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
+        h.setContentDescription(NotificationCategories.headerSaid(heading, summary, open));
+        h.setOnClickListener(v -> {
+            boolean opening = rows.getVisibility() != View.VISIBLE;
+            android.view.ViewGroup root = scroll != null && scroll.getChildCount() > 0 && scroll.getChildAt(0) instanceof android.view.ViewGroup
+                    ? (android.view.ViewGroup) scroll.getChildAt(0) : categoriesBox;
+            android.transition.TransitionManager.beginDelayedTransition(root, new android.transition.AutoTransition().setDuration(FOLD_MS));
+            rows.setVisibility(opening ? View.VISIBLE : View.GONE);
+            chevron.animate().rotation(opening ? -90 : 90).setDuration(FOLD_MS).start();
+            prefs.edit().putBoolean(OPEN_KEY + heading, opening).apply();
+            h.setContentDescription(NotificationCategories.headerSaid(heading, summary, opening));
+            dev.daylightstation.daylight.shellkit.UiTelemetry.note("Privacy", "device.notification-group.fold", "group", heading, "open", opening);
+        });
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(h, "device.notification-group");
+        return h;
+    }
+
+    /** One category's row; true when it counts as on (its state does not read "Off"). */
+    private boolean addCategoryRow(LinearLayout g, String channel, String name, int importance, boolean androidOff, boolean appOff, String what) {
         boolean switchable = dev.daylightstation.daylight.shellkit.NotificationChoices.switchable(channel);
         boolean personOn = dev.daylightstation.daylight.shellkit.NotificationChoices.allows(this, channel);
         String state = NotificationCategories.state(channel, importance, androidOff, personOn);
@@ -321,6 +381,7 @@ public final class PrivacyActivity extends Activity {
         r.setPaddingRelative(dp(Space.M), dp(Space.XS), dp(Space.S), dp(Space.XS));
         LinearLayout words = column();
         TextView nameView = t.text(this, name, Type.BODY, t.ink, false);
+        nameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
         nameView.setMaxLines(1);
         nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         words.addView(nameView);
@@ -365,6 +426,7 @@ public final class PrivacyActivity extends Activity {
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(r, "device.notification-category");
         addRule(g, Space.M);
         g.addView(r);
+        return NotificationCategories.on(state);
     }
 
     /** "Sound and vibration ›": Android's page for this group's categories (filtered to them where Android allows). */
@@ -373,7 +435,9 @@ public final class PrivacyActivity extends Activity {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(dp(48));
         r.setPaddingRelative(dp(Space.M), dp(Space.XS), dp(Space.M), dp(Space.XS));
-        r.addView(t.text(this, "Sound and vibration", Type.BODY, t.ink, false), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView words = t.text(this, NotificationCategories.SOUND_ROW, Type.BODY, t.ink, false);
+        words.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         android.widget.ImageView chevron = new android.widget.ImageView(this);
         chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
         chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
@@ -410,11 +474,16 @@ public final class PrivacyActivity extends Activity {
     /** A hairline between rows that have no icon tile, inset by {@code insetDp}. */
     private void addRule(LinearLayout group, int insetDp) {
         if (group.getChildCount() == 0) return;
+        group.addView(rule(insetDp));
+    }
+
+    private View rule(int insetDp) {
         View rule = new View(this);
         rule.setBackgroundColor(t.background);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
         lp.setMarginStart(dp(insetDp));
-        group.addView(rule, lp);
+        rule.setLayoutParams(lp);
+        return rule;
     }
 
     // ── a locked tablet, open for a parent: the session running and Wi-Fi ──

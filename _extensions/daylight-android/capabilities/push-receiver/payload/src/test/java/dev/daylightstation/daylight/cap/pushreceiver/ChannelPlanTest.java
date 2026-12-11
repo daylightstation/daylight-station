@@ -51,4 +51,25 @@ public class ChannelPlanTest {
         assertEquals("General", ChannelPlan.familyLabel(null));
         assertEquals("General", ChannelPlan.familyLabel("!!!"));
     }
+
+    /** A family sent as a bare id reads in sentence case; a producer's own capitals are kept. */
+    @Test public void aBareFamilyIdReadsInSentenceCase() {
+        assertEquals("Approvals", ChannelPlan.familyLabel("approvals"));
+        assertEquals("Household alerts", ChannelPlan.familyLabel("household-alerts"));
+        assertEquals("Household alerts", ChannelPlan.familyLabel("household_alerts"));
+        assertEquals("Calendar", ChannelPlan.familyLabel(" calendar "));
+        assertEquals("Household alerts", ChannelPlan.familyLabel("Household alerts"));
+        assertEquals("General", ChannelPlan.familyLabel("general"));
+    }
+
+    /** An existing group named before this fix is renamed on start; a good name is left alone. */
+    @Test public void anOldGroupNameIsRenamedOnlyWhenItReadsWrong() {
+        assertEquals("Approvals", ChannelPlan.renamed("push-approvals", "approvals"));
+        assertEquals("Household alerts", ChannelPlan.renamed("push-household-alerts", "household-alerts"));
+        assertNull(ChannelPlan.renamed("push-calendar", "Calendar"));
+        assertNull(ChannelPlan.renamed("push-donow", "DoNow approvals"));
+        assertNull(ChannelPlan.renamed("daylight", "daylight"));
+        assertNull(ChannelPlan.renamed(null, "x"));
+        assertEquals("Approvals", ChannelPlan.renamed("push-approvals", null));
+    }
 }

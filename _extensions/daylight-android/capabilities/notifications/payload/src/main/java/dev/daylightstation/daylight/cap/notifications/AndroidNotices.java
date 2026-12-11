@@ -42,7 +42,9 @@ final class AndroidNotices implements NotificationsCapability.NoticeSink {
         NotificationChannel uploads = new NotificationChannel("daylight_" + LocalNotices.UPLOADS, "Uploads", NotificationManager.IMPORTANCE_LOW);
         uploads.setGroup(group);
         m.createNotificationChannel(uploads);
-        NotificationChannel general = new NotificationChannel("daylight_" + LocalNotices.GENERAL, "General", NotificationManager.IMPORTANCE_DEFAULT);
+        // Never "General": the household's own pushes have a "General" family on the same page (This device).
+        // Creating the channel again with a new name renames it on phones that already have it.
+        NotificationChannel general = new NotificationChannel("daylight_" + LocalNotices.GENERAL, "Setup and app notices", NotificationManager.IMPORTANCE_DEFAULT);
         general.setGroup(group);
         m.createNotificationChannel(general);
     }

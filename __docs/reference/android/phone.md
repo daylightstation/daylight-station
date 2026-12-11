@@ -2087,10 +2087,22 @@ and the screen remote.
   `push-battery`), one row: the budget headline, the measure nearest its budget (or furthest past
   it) as "Kept awake: 117% of budget" with its bar; a tap opens each measure (wake-ups, kept
   awake, processor) as a bar with a mark at its budget, and the last five notifications shown
-  smaller (`DeviceBattery`). **Notifications:** two short groups, open on the page (no collapsed row):
-  **Household** (the household's pushes, `push-<family>-<tier>`, and `daylight-car`) and **This
-  phone** (the app's own notices). Each row is the category's name, one line (13sp, secondary) saying
-  what the person sees and hears, and a switch at the end with a 48dp target. The state words
+  smaller (`DeviceBattery`). **Notifications:** two groups, each one card
+  headed by a 56dp row: **Household** (the household's pushes, `push-<family>-<tier>`, and
+  `daylight-car`) and **This phone** (the app's own notices). The header is the group's name over a
+  13sp muted summary ("6 on", "4 on · 1 off", "All off": `NotificationCategories.summary`; a row
+  counts on unless its state reads "Off") and a chevron; a tap folds or unfolds the group's rows in
+  place (150 ms). Both start folded; each group's fold is remembered (preferences
+  `daylight_this_device`, `notifications.open.<group>`), and TalkBack reads "Household, 6 on,
+  collapsed". Each row is the category's name (15sp), one line (13sp, secondary) saying what the
+  person sees and hears, and a switch at the end with a 48dp target, about 56dp a row. Names
+  (`NotificationCategories.rowName`), all in sentence case: a push family with one tier reads as the
+  family alone ("Calendar"); with more, one row per tier, "Household alerts — urgent", "Household
+  alerts — low priority" ("— urgent, no sound", "— alarm" for the other tiers), loudest first. A
+  family that reached Android as a bare id ("approvals") reads "Approvals": `ChannelPlan.familyLabel`
+  sentence-cases it when the group is made, and the push receiver's `ensureChannels` renames existing
+  `push-*` groups on every start (`ChannelPlan.renamed`). The app's own setup notices
+  (`daylight_general`) read "Setup and app notices", never "General", which is a push family's name. The state words
   (`NotificationCategories.state`): "Off" (the app's switch off, or Android blocks it), "In the list
   only" (importance MIN), "Shown, no sound" (LOW), "Shown with sound" (DEFAULT), "Pops up with sound"
   (HIGH), "Shown while connected" for "Connected to home" when on (Android raises a foreground
@@ -2115,8 +2127,13 @@ and the screen remote.
   background-service limits; the link keeps running). Every later start, the payload's on each load,
   `PushBootReceiver`'s after a reboot or an update, and Android's sticky restart, is a
   `startForegroundService`, so `onStartCommand` enters the foreground (Android ends an app that does
-  not) and, with the switch off, leaves it at once; the card is removed before Android's deferred
-  foreground notice shows. The choice lives in the app's preferences, so it survives a reboot and an
+  not) and, with the switch off, leaves it at once. Android 12+ defers a foreground notice by up to
+  about 10 s, and a deferred notice posted after the cancel stays as a plain card (seen on phone 367:
+  the card on `daylight_push_link_2` with `flags=0` while the service ran in the background). So, off:
+  the start's notice is built with `FOREGROUND_SERVICE_DEFERRED`, the cancel is repeated on a
+  main-thread Handler at about 1 s and 11 s while the switch is still off, and `onCreate` clears a
+  leftover notice with that id (`PushLinkNotice`). Each step logs `push.link.notice` with
+  `action` shown, removed or recancelled. The choice lives in the app's preferences, so it survives a reboot and an
   update. A category created off cannot hide a foreground service's card instead: Android raises it
   to low importance (tried on build 353). To check the link still runs with the card off:
   `adb -s <phone> shell dumpsys activity services dev.daylightstation.daylight.phone` lists
