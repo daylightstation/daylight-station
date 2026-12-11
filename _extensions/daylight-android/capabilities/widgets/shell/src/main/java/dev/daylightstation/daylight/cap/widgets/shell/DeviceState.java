@@ -40,11 +40,12 @@ enum DeviceState {
         return fresh == UNKNOWN && shown != null && shown != UNKNOWN ? shown : fresh;
     }
 
-    /** The tile's line when nothing is loaded ("" for PLAYING and PAUSED, which say what plays). */
+    /**
+     * The tile's line when nothing is loaded: "" for nothing to say (phone 375: an idle device is blank, READY and
+     * ASLEEP alike, since a send wakes it), and "" for PLAYING and PAUSED, which say what plays.
+     */
     String word() {
         switch (this) {
-            case READY: return "Ready";
-            case ASLEEP: return "Ready";
             case OFF: return "Off";
             case UNKNOWN: return "Not answering";
             default: return "";

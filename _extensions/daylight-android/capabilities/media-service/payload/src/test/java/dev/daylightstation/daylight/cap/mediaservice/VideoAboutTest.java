@@ -83,6 +83,15 @@ public class VideoAboutTest {
         assertEquals("Talking With Kids", about.getString("seasonTitle"));
     }
 
+    /** A season's page names its show by id: a swipe up from its rows opens the show (phone 370). */
+    @Test public void aSeasonNamesItsShowById() throws Exception {
+        JSONObject season = info("season");
+        season.getJSONObject("metadata").put("parentId", "226458").put("parentTitle", "Sample Courses");
+        JSONObject about = VideoAbout.of(season, null);
+        assertEquals("plex:226458", about.getString("showId"));
+        assertEquals("Sample Courses", about.getString("show"));
+    }
+
     @Test public void anIdThatIsNotOneIsLeftOut() throws Exception {
         JSONObject ep = info("episode");
         ep.getJSONObject("metadata").put("parentId", "a|b").put("grandparentId", "");

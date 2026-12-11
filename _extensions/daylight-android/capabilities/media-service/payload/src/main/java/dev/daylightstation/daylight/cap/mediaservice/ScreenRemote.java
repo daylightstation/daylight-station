@@ -503,6 +503,9 @@ final class ScreenRemote {
         if (request.has("playbackRate")) q.append("&playbackRate=").append(number(request, "playbackRate", 0.5, 3.0));
         // A paused phone: the screen holds the item paused there.
         if (request.optBoolean("paused", false)) q.append("&paused=1");
+        // A Move replaces the target's queue: the screen's play-now with clearRest drops what it had (its Player reads
+        // the item's queue from /queue and replaces its own), never puts the moved item in front of it.
+        if (request.optBoolean("replace", false)) q.append("&clearRest=true");
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));

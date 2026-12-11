@@ -430,8 +430,7 @@ public class PhoneHomeActivity extends Activity {
             // This device: its connections, battery and permissions on one page, a tablet's as much as a phone's.
             android.widget.ImageButton device = new android.widget.ImageButton(this);
             boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
-            device.setImageResource(tablet ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tablet
-                    : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_phone);
+            device.setImageResource(dev.daylightstation.daylight.shellkit.DeviceTile.icon(tablet ? "tablet" : "phone", ""));
             device.setImageTintList(android.content.res.ColorStateList.valueOf(t.ink));
             device.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
             device.setContentDescription("This device");
@@ -1864,10 +1863,12 @@ public class PhoneHomeActivity extends Activity {
         String id = item.optString("id");
         if (!reachable) card.setAlpha(0.45f);
         card.setOnClickListener(v -> {
-            // Left on another device (home says so): a tap shows that device's Now playing, nothing moves.
-            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE && online()) { showDevice(item); return; }
             if (!here && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
-            playHere(id, title, sub, item.optString("art"), true);
+            // Always the book's or collection's page, its button armed on the resume point and the device it was left on.
+            ContinueRow.Page page = ContinueRow.page(item, false);
+            // Offline, a part with no book of its own can't be looked up: it resumes here, as it is kept here.
+            if (page.lookup && !online()) { playHere(id, title, sub, item.optString("art"), true); return; }
+            openContinue(page, "continue");
         });
         // Press and hold: Open · Keep on this phone (or its state) · Mark finished · Remove from Continue listening.
         card.setOnLongClickListener(v -> continueMenu(card, item));
@@ -1877,7 +1878,7 @@ public class PhoneHomeActivity extends Activity {
 
     /**
      * A Continue card's long-press (ops:docs/superpowers/specs/2026-11-26-phone-lookup-and-browse.md
-     * §10): Open (the book's page), Keep on this phone or its state, Mark finished (every
+     * §10; the tap is Open since 2026-12-11): Resume on this phone, Keep on this phone or its state, Mark finished (every
      * part, by the book's id), Remove from Continue listening. Remove and Mark finished take
      * the card away at once, with Undo for 6 s; the hide is home's (every device and the web)
      * and is queued on the phone while home is away.
@@ -1891,14 +1892,13 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
                 .item(item.optString("art"), dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(
                         dev.daylightstation.daylight.shellkit.CoverFace.isVideo(item.optBoolean("video"), item.optString("kind")),
-                        dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), title, item.optString("subtitle"), state)
-                .row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open, "Open", () -> {
-                    if (ContinueRow.grouped(item)) openPage(cid, "book", title, item.optString("art"));
-                    else openBookOf(cid, title, item.optString("art"));
-                });
-        // Left on another device: bring it here (a move when that device has it now).
-        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
-                "Resume on this phone", () -> resumeOnPhone(item, () -> playHere(id, title, item.optString("subtitle"), item.optString("art"), true)));
+                        dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), title, item.optString("subtitle"), state);
+        // The straight resume (the tap is Open: the book's page, armed): a move here when another device has it now.
+        sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Resume on this phone", () -> {
+            if (kept == null && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
+            // Online, the part in its list (ContinueRow.listPlayId); a kept copy away from home plays as it is.
+            resumeOnPhone(item, () -> playHere(online() ? ContinueRow.listPlayId(item) : id, title, item.optString("subtitle"), item.optString("art"), true));
+        });
         if (kept == null) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_download, "Keep on this phone",
                 () -> keepHere(id, title));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describe(kept), () -> {
@@ -1911,16 +1911,25 @@ public class PhoneHomeActivity extends Activity {
         return true;
     }
 
+    /** Browse's extras for an armed page (BrowseActivity.EXTRA_ARM_*, by name: that class is another capability's). */
+    private static Intent armed(Intent i, ContinueRow.Page p) {
+        return i.putExtra("arm.id", p.armId).putExtra("arm.content", p.armContent).putExtra("arm.head", p.armHead)
+                .putExtra("arm.time", p.armTime).putExtra("arm.textKind", p.armTextKind)
+                .putExtra("arm.target", p.target).putExtra("arm.targetName", p.targetName);
+    }
+
     /**
-     * A Continue row left on another device: Now playing showing that device (the view switch, A), nothing
-     * moved. The row's place came from home, so the device is one home knows.
+     * A Continue card's or row's tap: the item's course or collection page (ContinueRow.page), its play
+     * button armed on the resume point and its chip on the device the item was left on. A part with no
+     * book of its own is looked up first (its album).
      */
-    private void showDevice(JSONObject item) {
-        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.show_device", new JSONObject());
+    private void openContinue(ContinueRow.Page p, String from) {
+        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", from + ".open_page", new JSONObject(java.util.Map.of(
+                "kind", p.lookup ? "lookup" : p.kind, "device", !ContinueRow.PHONE.equals(p.target))));
+        if (p.lookup) { openBookOf(p.armContent, p.title, p.art, p); return; }
         try {
-            startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
-                    .putExtra("targetName", ContinueRow.targetNameOf(item))
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            startActivity(armed(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", p.parent)
+                    .putExtra("kind", p.kind).putExtra("title", p.title).putExtra("subtitle", p.subtitle).putExtra("art", p.art), p));
         } catch (RuntimeException absent) { toast("Not available in this build"); }
     }
 
@@ -1932,8 +1941,8 @@ public class PhoneHomeActivity extends Activity {
     private void resumeOnPhone(JSONObject item, Runnable here) {
         boolean moves = ContinueRow.resumeHereMoves(item);
         dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.resume_here", new JSONObject(java.util.Map.of("move", moves)));
-        if (!online()) { toast("Needs a connection"); return; }
         if (!moves) { here.run(); return; }
+        if (!online()) { toast("Needs a connection"); return; }
         try {
             startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
                     .putExtra("targetName", ContinueRow.targetNameOf(item)).putExtra("np.pull", ContinueRow.pullIds(item))
@@ -1941,24 +1950,20 @@ public class PhoneHomeActivity extends Activity {
         } catch (RuntimeException absent) { toast("Not available in this build"); }
     }
 
-    /** A book's page by its own id (a Continue row is the book, §13). */
-    private void openPage(String contentId, String kind, String title, String art) {
-        try {
-            startActivity(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", "c:" + contentId)
-                    .putExtra("kind", kind).putExtra("title", title).putExtra("art", art == null ? "" : art));
-        } catch (RuntimeException absent) { toast("Not available in this build"); }
-    }
-
     /** Open: the page of the book a Continue card's part belongs to (its info's album). */
-    private void openBookOf(String contentId, String title, String art) {
+    private void openBookOf(String contentId, String title, String art) { openBookOf(contentId, title, art, null); }
+
+    /** {@code arm}: the tap's armed button (null: Open from the menu, nothing armed). */
+    private void openBookOf(String contentId, String title, String art, ContinueRow.Page arm) {
         call("media", request("parents", "id", contentId).toString(), reply -> {
             JSONObject parents = reply.optJSONObject("parents");
             JSONObject album = parents == null ? null : parents.optJSONObject("album");
             if (album == null || album.optString("id").isEmpty()) { toast("Can't find its book now"); return; }
             try {
-                startActivity(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", album.optString("id"))
+                Intent open = new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", album.optString("id"))
                         .putExtra("kind", album.optString("kind", "book")).putExtra("title", album.optString("title", title))
-                        .putExtra("art", art == null ? "" : art));
+                        .putExtra("art", art == null ? "" : art);
+                startActivity(arm == null ? open : armed(open, arm));
             } catch (RuntimeException absent) { toast("Not available in this build"); }
         }, failure -> toast("Can't reach home: " + failure));
     }
@@ -2129,9 +2134,8 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(card, "play.watching");
         card.setOnClickListener(v -> {
             if (!online()) { toast("Needs a connection: video is not kept on the phone"); return; }
-            // Left on another device: a tap shows that device's Now playing, nothing moves.
-            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) { showDevice(item); return; }
-            playVideoHere(item, WatchingRows.resumeAtMs(item));
+            // Always its season's page (a film's own), armed on this episode and the device it was left on.
+            openContinue(ContinueRow.page(item, true), "watching");
         });
         // Press and hold, and TalkBack's "More options": Play from the start · Play on… · Mark watched · Remove from list.
         card.setOnLongClickListener(v -> watchingMenu(item));
@@ -2168,8 +2172,9 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
                 .item(item.optString("art"), dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(true,
                         dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), item.optString("title"), item.optString("subtitle"), "");
-        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
-                "Resume on this phone", () -> resumeOnPhone(item, () -> playVideoHere(item, WatchingRows.resumeAtMs(item))));
+        // Long-press keeps the straight resume: left elsewhere it is a move here, else it plays here from its place.
+        sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Resume on this phone",
+                () -> resumeOnPhone(item, () -> playVideoHere(item, WatchingRows.resumeAtMs(item))));
         if (!item.optBoolean("upNext")) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay, "Play from the start", () -> playVideoHere(item, 0));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Play", () -> playVideoHere(item, -1));
         sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on…", () -> {
@@ -2571,46 +2576,13 @@ public class PhoneHomeActivity extends Activity {
      */
     private View fleetTile(JSONObject m, long now) {
         String state = m.optString("state");
-        LinearLayout tile = new LinearLayout(this);
-        tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setMinimumHeight(dp(68));
-        tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
-        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
-        frame.setClipChildren(false);
-        ImageView picture = new ImageView(this);
-        picture.setImageResource(FleetWords.icon(m.optString("kind")));
-        picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-        picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-        picture.setPadding(dp(11), dp(11), dp(11), dp(11));
-        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        frame.addView(picture, new android.widget.FrameLayout.LayoutParams(dp(48), dp(48)));
-        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
-        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        dot.setColor("online".equals(state) ? t.primary : "offline".equals(state) ? t.danger : t.outline);
-        dot.setStroke(dp(3), t.surface);
-        View d = new View(this);
-        d.setBackground(dot);
-        android.widget.FrameLayout.LayoutParams dlp = new android.widget.FrameLayout.LayoutParams(dp(16), dp(16),
-                Gravity.BOTTOM | Gravity.END);
-        dlp.setMargins(0, 0, -dp(4), -dp(4));
-        frame.addView(d, dlp);
-        tile.addView(frame, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp(Space.M), 0, 0, 0);
         String name = m.optString("name"), id = m.optString("id");
-        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        words.addView(title);
-        String line = FleetWords.tileLine(m, now);
-        TextView sub = t.text(this, line, Type.LABEL, "offline".equals(state) ? t.danger : t.inkMuted, false);
-        sub.setSingleLine(true);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sub.getTextSize() * 0.88f);
-        words.addView(sub);
-        tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        // The device tile (shell-kit DeviceTile): its kind's icon, its health as a dot, and its line.
+        dev.daylightstation.daylight.shellkit.DeviceTile tile = new dev.daylightstation.daylight.shellkit.DeviceTile(this, t,
+                dev.daylightstation.daylight.shellkit.DeviceTile.Size.CARD, FleetWords.icon(m.optString("kind")));
+        tile.setDot("online".equals(state) ? t.primary : "offline".equals(state) ? t.danger : t.outline);
+        tile.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.status(name, FleetWords.tileLine(m, now)));
+        if ("offline".equals(state)) tile.setLineColor(t.danger);
         tile.setContentDescription(name + ", " + FleetWords.line(m, now) + ". Details");
         tile.setOnClickListener(v -> openFleetMember(id, name));
         UiTelemetry.tag(tile, "devices.fleet-row");
@@ -2667,31 +2639,10 @@ public class PhoneHomeActivity extends Activity {
         String name = s.optString("name", s.optString("id"));
         String line = IntakeWords.line(s, screenName);
         boolean live = IntakeWords.playing(s);
-        LinearLayout tile = new LinearLayout(this);
-        tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setMinimumHeight(dp(68));
-        tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
-        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
-        ImageView picture = new ImageView(this);
-        picture.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_phone);
-        picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-        picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-        picture.setPadding(dp(11), dp(11), dp(11), dp(11));
-        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.addView(picture, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp(Space.M), 0, 0, 0);
-        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        words.addView(title);
-        TextView sub = t.text(this, line, Type.LABEL, live ? t.primary : t.inkMuted, false);
-        sub.setSingleLine(true);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sub.getTextSize() * 0.88f);
-        words.addView(sub);
-        tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        dev.daylightstation.daylight.shellkit.DeviceTile tile = new dev.daylightstation.daylight.shellkit.DeviceTile(this, t,
+                dev.daylightstation.daylight.shellkit.DeviceTile.Size.CARD, dev.daylightstation.daylight.shellkit.DeviceTile.icon("phone", name));
+        tile.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.status(name, line));
+        if (live) tile.setLineColor(t.primary);
         tile.setContentDescription(name + ", " + line);
         tile.setOnClickListener(v -> intakeSheet(s, name, line, screenName));
         UiTelemetry.tag(tile, "devices.intake");
@@ -2808,7 +2759,7 @@ public class PhoneHomeActivity extends Activity {
     /** The last state line per player id, so a redraw keeps it until the next answer. */
     private final java.util.Map<String, JSONObject> liveStates = new java.util.HashMap<>();
     /** The tiles on screen by player id, filled in place as each answer arrives. */
-    private final java.util.Map<String, DeviceTile> deviceTiles = new java.util.HashMap<>();
+    private final java.util.Map<String, PlayerCard> deviceTiles = new java.util.HashMap<>();
     private static final long LIVE_POLL_MS = 20_000;
 
     /** Asks every player what it is doing (and Other its state), while Devices is shown, every 20 s. */
@@ -2830,7 +2781,7 @@ public class PhoneHomeActivity extends Activity {
         catch (Exception impossible) { return; }
         call("media", body, reply -> {
             liveStates.put(id, reply);
-            DeviceTile tile = deviceTiles.get(id);
+            PlayerCard tile = deviceTiles.get(id);
             if (tile != null) tile.show(reply);
         }, failure -> { /* the tile keeps its last line */ });
     }
@@ -2862,7 +2813,7 @@ public class PhoneHomeActivity extends Activity {
         players.sort(java.util.Comparator.comparingInt(sc -> stateOf(sc.optString("id"), wakeableOf(sc)).rank()));
         for (JSONObject sc : players) {
             String id = sc.optString("id"), name = sc.optString("name", id);
-            DeviceTile tile = new DeviceTile(id, name, sc.optString("type"), remote, wakeableOf(sc));
+            PlayerCard tile = new PlayerCard(id, name, sc.optString("type"), remote, wakeableOf(sc));
             deviceTiles.put(id, tile);
             JSONObject known = liveStates.get(id);
             if (known != null) tile.show(known);
@@ -2878,78 +2829,26 @@ public class PhoneHomeActivity extends Activity {
      * ("Flows", "Flows · paused", "Ready", "Off": DeviceState). An off player is dimmed and
      * listed last. A tap opens what its state calls for ({@link #tapped}).
      */
-    private final class DeviceTile {
-        final View root;
+    private final class PlayerCard {
+        final dev.daylightstation.daylight.shellkit.DeviceTile root;
         final String name;
         final boolean speaker;
-        final int kind;
-        final ImageView picture;
-        final TextView state;
         final String id;
         final Boolean wakeable;
         final Intent remote;
         DeviceState now = DeviceState.UNKNOWN;
 
-        DeviceTile(String id, String name, String type, Intent remote, Boolean wakeable) {
+        PlayerCard(String id, String name, String type, Intent remote, Boolean wakeable) {
             this.name = name;
             this.id = id;
             this.wakeable = wakeable;
             this.remote = remote;
             speaker = "speaker".equals(type);
-            switch (type) {
-                case "shield-tv": kind = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tv; break;
-                case "browser":
-                case "linux-pc": kind = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_desktop; break;
-                case "android-tablet": kind = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tablet; break;
-                case "phone": kind = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_phone; break;
-                default:
-                    kind = speaker && name.toLowerCase(java.util.Locale.ROOT).matches(".*head(set|band|phone).*")
-                            ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_headphones : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speaker;
-            }
-            LinearLayout tile = new LinearLayout(PhoneHomeActivity.this);
-            tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            tile.setMinimumHeight(dp(68));
-            tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
-            tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
-
-            android.widget.FrameLayout frame = new android.widget.FrameLayout(PhoneHomeActivity.this);
-            frame.setClipChildren(false);
-            picture = new ImageView(PhoneHomeActivity.this);
-            picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-            picture.setClipToOutline(true);
-            picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            showKind();
-            frame.addView(picture, new android.widget.FrameLayout.LayoutParams(dp(48), dp(48)));
-            ImageView badge = new ImageView(PhoneHomeActivity.this);
-            badge.setImageResource(speaker ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_volume : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_gamepad);
-            badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-            android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
-            ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            ring.setColor(t.surface);
-            badge.setBackground(ring);
-            badge.setPadding(dp(3), dp(3), dp(3), dp(3));
-            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(dp(20), dp(20),
-                    android.view.Gravity.BOTTOM | android.view.Gravity.END);
-            blp.setMargins(0, 0, -dp(5), -dp(5));
-            frame.addView(badge, blp);
-            tile.addView(frame, new LinearLayout.LayoutParams(dp(48), dp(48)));
-
-            LinearLayout words = new LinearLayout(PhoneHomeActivity.this);
-            words.setOrientation(LinearLayout.VERTICAL);
-            words.setPaddingRelative(dp(Space.M), 0, 0, 0);
-            TextView title = t.text(PhoneHomeActivity.this, name, Type.LABEL, t.ink, true);
-            title.setMaxLines(2);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            words.addView(title);
-            state = t.text(PhoneHomeActivity.this, " ", Type.LABEL, t.inkMuted, false);
-            state.setSingleLine(true);
-            state.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            state.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, state.getTextSize() * 0.88f);
-            words.addView(state);   // reserved, so nothing moves when the answer arrives
-            tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-
-            tile.setContentDescription(name);
+            // The device tile (shell-kit DeviceTile, phone 375): the same pattern as Move to… and Show what's playing on.
+            dev.daylightstation.daylight.shellkit.DeviceTile tile = new dev.daylightstation.daylight.shellkit.DeviceTile(PhoneHomeActivity.this, t,
+                    dev.daylightstation.daylight.shellkit.DeviceTile.Size.CARD, dev.daylightstation.daylight.shellkit.DeviceTile.icon(type, name));
+            tile.setBadge(speaker ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_volume : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_gamepad);
+            tile.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.idle(name));
             dev.daylightstation.daylight.shellkit.UiTelemetry.tag(tile, speaker ? "connect.speaker" : "connect.remote");
             tile.setOnClickListener(v -> tapped());
             root = tile;
@@ -3025,14 +2924,6 @@ public class PhoneHomeActivity extends Activity {
             });
         }
 
-        private void showKind() {
-            picture.setTag(null);
-            picture.setImageResource(kind);
-            picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            picture.setPadding(dp(11), dp(11), dp(11), dp(11));
-        }
-
         /** The payload's screen-session answer: 200 playing or paused, 204 idle, 503 off, 404 never seen. */
         void show(JSONObject reply) {
             int status = reply.optInt("status", 0);
@@ -3045,30 +2936,21 @@ public class PhoneHomeActivity extends Activity {
             // What the household's players are doing, as this phone saw it: each change, not each poll.
             dev.daylightstation.daylight.shellkit.UiTelemetry.transition("Home", "device.state", "tile:" + id, now.name().toLowerCase(java.util.Locale.ROOT),
                     "device", id, "status", status, "wakeable", wakeable);
-            String line;
-            boolean live = false, off = now.dimmed();
-            if (now == DeviceState.PLAYING || now == DeviceState.PAUSED) {
-                boolean playing = now == DeviceState.PLAYING;
-                String title = item.optString("title", "").trim();
-                if (title.isEmpty()) title = playing ? "Playing" : "Paused";
-                else if (!playing) title += " · paused";
-                line = title;
-                live = playing;
-                String art = item.optString("thumbnail", "");
-                if (!art.isEmpty()) {
-                    picture.setImageTintList(null);
-                    picture.setPadding(0, 0, 0, 0);
-                    picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    loadCover(picture, art);
-                } else showKind();
+            if ((now == DeviceState.PLAYING || now == DeviceState.PAUSED) && item != null) {
+                // The fleet session shape screens and hub speakers share (HubFleetBridge): position in seconds,
+                // currentItem.duration; no bar without both. The answer has no sample time: stamped as received.
+                Object pos = snap.opt("position"), dur = item.opt("duration");
+                long positionMs = pos instanceof Number ? Math.round(((Number) pos).doubleValue() * 1000) : -1;
+                long durationMs = dur instanceof Number && ((Number) dur).doubleValue() > 0 ? Math.round(((Number) dur).doubleValue() * 1000) : -1;
+                JSONObject config = snap.optJSONObject("config");
+                float rate = config == null ? 1f : (float) config.optDouble("playbackRate", 1);
+                root.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.playing(name, new dev.daylightstation.daylight.shellkit.DeviceTileModel.NowPlaying(
+                        item.optString("thumbnail", ""), item.optString("title", ""), positionMs, durationMs,
+                        now == DeviceState.PLAYING, android.os.SystemClock.elapsedRealtime(), rate)));
             } else {
-                line = now.word();
-                showKind();
+                root.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.status(name, now.word()));
             }
-            state.setText(line.isEmpty() ? " " : line);
-            state.setTextColor(live ? t.primary : t.inkMuted);
-            root.setAlpha(off ? 0.5f : 1f);
-            root.setContentDescription(name + (line.isEmpty() ? "" : ", " + line));
+            root.setAlpha(now.dimmed() ? 0.5f : 1f);
         }
     }
 

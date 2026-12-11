@@ -217,6 +217,8 @@ public class MediaKindTest {
         assertEquals(MediaKind.Tap.PLAY_FROM_HERE, MediaKind.rowTap("book", false, true));
         assertEquals("Last chapter", MediaKind.edgeWord("chapter", false));
         assertEquals("First poem", MediaKind.edgeWord("poem", true));
+        // A speaker's series is a series (the lexicon), never a course.
+        assertEquals("Last series", MediaKind.edgeWord("series", false));
     }
 
     /** Home's speaker row (text:talk/speaker/<slug>) is a plain list of talks: no person page, no Continue. */

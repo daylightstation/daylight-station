@@ -942,6 +942,16 @@ public class DaylightMediaService extends MediaLibraryService {
                 sessionListeners.add(listener);
             }
 
+            // A new source (a controller's play): its start is measured from here (PreloadMeter.newSource).
+            @Override public void setMediaItems(java.util.List<androidx.media3.common.MediaItem> items, int startIndex, long startPositionMs) {
+                meter.newSource(SystemClock.elapsedRealtime());
+                super.setMediaItems(items, startIndex, startPositionMs);
+            }
+            @Override public void setMediaItems(java.util.List<androidx.media3.common.MediaItem> items, boolean resetPosition) {
+                meter.newSource(SystemClock.elapsedRealtime());
+                super.setMediaItems(items, resetPosition);
+            }
+
             @Override public void removeListener(Player.Listener listener) {
                 super.removeListener(listener);
                 sessionListeners.remove(listener);

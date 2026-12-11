@@ -13,7 +13,8 @@ import org.json.JSONObject;
  *
  * <p>{title, kind?, summary?, year?, durationSec?, runtime?, rating?, contentRating?, art?, series?
  * (an episode's place: {@link Series}), show? (an episode's), season? (an episode's number, only without a series),
- * seasonId?, showId?, seasonTitle? (an episode's season and show as content ids, for its page's course list),
+ * seasonId?, showId?, seasonTitle? (an episode's season and show as content ids, for its page's course list; a
+ * season's showId, for a swipe up),
  * children? (a season's episodes), seasons? (a show's), watched? and resumeSec? only when the
  * answer has any watch state}.
  */
@@ -85,6 +86,11 @@ final class VideoAbout {
         if ("season".equals(kind)) {
             String show = pick(info, meta, "parentTitle").trim();
             if (!show.isEmpty()) out.put("show", show);
+            // And its show as a page: a swipe up from the season's rows opens it.
+            String source = Json.str(info, "source");
+            if (source.isEmpty() && ContentId.valid(Json.str(info, "id"))) source = ContentId.source(Json.str(info, "id"));
+            String showId = idIn(source, pick(info, meta, "parentId"));
+            if (!showId.isEmpty()) out.put("showId", showId);
         }
         // A landscape backdrop (Plex's art), when home sends one: the page's hero. The info answer has none today.
         String backdrop = backend == null ? null : BrowseTree.art(backend, Json.first(Json.str(info, "art"), meta == null ? "" : Json.str(meta, "art")));

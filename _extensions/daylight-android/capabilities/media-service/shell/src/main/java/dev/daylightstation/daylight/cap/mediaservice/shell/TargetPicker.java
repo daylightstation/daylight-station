@@ -6,11 +6,14 @@ import android.os.Handler;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.daylightstation.daylight.shellkit.DaylightTheme;
+import dev.daylightstation.daylight.shellkit.DeviceTile;
+import dev.daylightstation.daylight.shellkit.DeviceTileModel;
 import dev.daylightstation.daylight.shellkit.DaylightTheme.Type;
 import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
@@ -23,10 +26,10 @@ import java.util.concurrent.ExecutorService;
 /**
  * The one device picker (Now playing's view switcher and its WHERE chip, a library page's Play on…), a
  * bottom sheet (design sweep D18): this phone first, then Screens and Speakers (each playing, then idle),
- * each screen with what it is doing, checked as the sheet opens ("Off", "Nothing playing",
+ * each screen with what it is doing, checked as the sheet opens ("Off", blank when idle,
  * the title); off screens fold under one "Unavailable · N" row and cannot be picked, except the
- * one in use, which stays in Available. Rows reserve their state line, so nothing jumps
- * when the answers arrive.
+ * one in use, which stays in Available. Every row is a DeviceTile at its 56 dp minimum, so an idle
+ * answer moves nothing.
  */
 final class TargetPicker {
     static final String LOCAL = "local";
@@ -81,30 +84,27 @@ final class TargetPicker {
      */
     interface Picked { void on(String id, String name, String snapshot); }
 
-    /** The registry's device type as an icon: a picker row says what kind of thing it plays on. */
+    /** The registry's device type as an icon (DeviceTile's one map of kinds). */
     static int iconFor(String type, String name) {
-        if (type == null) type = "";
-        if (type.equals("speaker")) {
-            return name != null && name.toLowerCase(Locale.ROOT).contains("headset")
-                    ? R.drawable.daylight_np_headphones : R.drawable.daylight_np_speaker;
-        }
-        if (type.contains("tablet")) return R.drawable.daylight_np_tablet;
-        return R.drawable.daylight_np_tv;
+        return dev.daylightstation.daylight.shellkit.DeviceTile.icon(type, name);
     }
 
-    /** What a screen's row says it is doing. */
-    static String stateLine(ScreenSnapshot snap) {
-        ScreenSnapshot.Entry now = snap.currentEntry();
+    /**
+     * A screen's or speaker's tile from its answer (DeviceTileModel): idle says nothing, off says "Off", playing
+     * or paused has the item's thumbnail, title and, with a real position and duration, its bar.
+     * {@code receivedAt}: when the phone received the answer (the snapshot has no sample time).
+     */
+    static DeviceTileModel tileModel(String name, ScreenSnapshot snap, long receivedAt) {
         switch (snap.reach) {
-            case OFF: case NOT_ON: return "Off";
-            case IDLE: return "Nothing playing";
+            case OFF: case NOT_ON: return DeviceTileModel.status(name, "Off");
+            case IDLE: return DeviceTileModel.idle(name);
             case PLAYING_OR_PAUSED: {
-                boolean playing = "playing".equals(snap.state);
-                String title = now == null ? "" : now.title.trim();
-                if (title.isEmpty()) return playing ? "Playing" : "Paused";
-                return playing ? title : title + " · paused";
+                ScreenSnapshot.Entry now = snap.currentEntry();
+                if (now == null) return DeviceTileModel.idle(name);
+                return DeviceTileModel.playing(name, new DeviceTileModel.NowPlaying(now.thumbnail, now.title,
+                        snap.positionGiven ? snap.positionMs : -1, now.durationMs, "playing".equals(snap.state), receivedAt, snap.rate));
             }
-            default: return "Can't check";
+            default: return DeviceTileModel.status(name, "Can't check");
         }
     }
 
@@ -132,9 +132,11 @@ final class TargetPicker {
     private static final class Sections {
         LinearLayout local, offList;
         TextView offRow;
-        final java.util.EnumMap<PickerGroups.Section, LinearLayout> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
+        final java.util.EnumMap<PickerGroups.Section, ViewGroup> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, View> heads = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, java.util.List<PickerGroups.Group>> groups = new java.util.EnumMap<>(PickerGroups.Section.class);
+        /** Each grid's device ids in their drawn order (sheet.frame's order). */
+        final java.util.EnumMap<PickerGroups.Section, java.util.List<String>> ids = new java.util.EnumMap<>(PickerGroups.Section.class);
         int off;
         boolean open;
     }
@@ -142,7 +144,11 @@ final class TargetPicker {
     /** What a picker is for: its heading, and the word TalkBack reads before a row's name ("Play on", "Move to", "Show"). */
     static final class Purpose {
         final String heading, verb;
+        /** A view over the devices (Move to…'s Whole queue / Just this toggle), or null. */
+        View extra;
         Purpose(String heading, String verb) { this.heading = heading; this.verb = verb; }
+
+        Purpose withExtra(View v) { extra = v; return this; }
     }
 
     /**
@@ -161,15 +167,15 @@ final class TargetPicker {
     /** As above, headed {@code heading} (the Devices tab's Move to… for a phone playing to home). */
     static Shown show(Activity a, DaylightTheme base, String heading, List<Target> targets, String current, String note,
                       PayloadMedia media, Handler main, Picked picked) {
-        return show(a, base, new Purpose(heading, "Play on"), targets, current, note, "Ready", media, main, picked);
+        return show(a, base, new Purpose(heading, "Play on"), targets, current, note, null, media, main, picked);
     }
 
     /**
      * As above for a purpose (Now playing's view switcher, "Show what's playing on", and its WHERE chip, "Move
-     * to…"), with this phone's own line ({@code localLine}: what plays here, PickerGroups.phoneLine).
+     * to…"), with what plays on this phone ({@code localNow}, null for nothing), drawn as a device tile like the rest.
      */
     static Shown show(Activity a, DaylightTheme base, Purpose purpose, List<Target> targets, String current, String note,
-                      String localLine, PayloadMedia media, Handler main, Picked picked) {
+                      DeviceTileModel.NowPlaying localNow, PayloadMedia media, Handler main, Picked picked) {
         String heading = purpose.heading;
         float density = a.getResources().getDisplayMetrics().density;
         java.util.function.IntUnaryOperator dp = v -> Math.round(v * density);
@@ -180,6 +186,7 @@ final class TargetPicker {
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         title.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), dp.applyAsInt(8));
         col.addView(title);
+        if (purpose.extra != null) col.addView(purpose.extra);
         Sections sec = new Sections();
         TextView localHead = base.text(a, PickerGroups.THIS_PHONE, Type.LABEL, base.inkMuted, true);
         localHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(4), dp.applyAsInt(20), dp.applyAsInt(4));
@@ -194,11 +201,27 @@ final class TargetPicker {
             // Shown once the section has a row: a household with no speakers has no Speakers heading.
             head.setVisibility(View.GONE);
             col.addView(head);
-            LinearLayout list = section(a);
+            // Screens and Speakers as two columns of tiles (phone 374); This phone stays one full-width row.
+            // No layout animation: the order is decided before the sheet draws (PickerOrder), and nothing moves after.
+            TileGrid list = new TileGrid(a);
+            list.setPaddingRelative(dp.applyAsInt(8), 0, dp.applyAsInt(8), 0);
+            final String sectionName = s.name().toLowerCase(java.util.Locale.ROOT);
+            final int[] logged = new int[3];
+            list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (java.util.Arrays.equals(logged, list.measured) || list.measured[2] == 0) return;
+                System.arraycopy(list.measured, 0, logged, 0, 3);
+                try {
+                    UiTelemetry.event("PlayOn", "sheet.frame", new JSONObject().put("section", sectionName).put("tileFrames", frames(list))
+                            .put("order", android.text.TextUtils.join(",", sec.ids.get(s)))
+                            .put("tiles", list.measured[2]).put("tileDp", Math.round(list.measured[0] / density) + "x" + Math.round(list.measured[1] / density))
+                            .put("topDp", Math.round(t / density)).put("heightDp", Math.round((b - t) / density)));
+                } catch (org.json.JSONException ignored) { }
+            });
             col.addView(list);
             sec.lists.put(s, list);
             sec.heads.put(s, head);
             sec.groups.put(s, new java.util.ArrayList<>());
+            sec.ids.put(s, new java.util.ArrayList<>());
         }
         sec.offRow = base.text(a, "", Type.LABEL, base.inkMuted, false);
         sec.offRow.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
@@ -241,9 +264,15 @@ final class TargetPicker {
         long openedAt = android.os.SystemClock.elapsedRealtime();
         Runnable2<List<Target>, String> add = (more, words) -> {
             if (words != null) setNote(noteLine, words);
+            // The order from the last snapshots (ScreenMemory, the fleet's cache), before a row is drawn (PickerOrder).
+            java.util.Map<String, ScreenSnapshot> cached = new java.util.HashMap<>();
             for (Target target : more) {
+                ScreenMemory.Record r = LOCAL.equals(target.id) ? null : ScreenMemory.recall(a, target.id);
+                if (r != null) cached.put(target.id, r.snapshot());
+            }
+            for (Target target : PickerOrder.sort(more, t -> t.id, t -> PickerOrder.of(cached.get(t.id)), current)) {
                 if (!shown.add(target.id)) continue;
-                addRow(a, base, dp, sec, purpose, localLine, target, current, media, main, checks, sheet, picked, picking, openedAt);
+                addRow(a, base, dp, sec, purpose, localNow, target, current, cached.get(target.id), media, main, checks, sheet, picked, picking, openedAt);
             }
         };
         add.run(targets, note == null ? "" : note);
@@ -252,10 +281,20 @@ final class TargetPicker {
         return new Shown(add);
     }
 
+    /** The tiles' frames for sheet.frame: each tile's height and whether it has its line and its bar. */
+    private static String frames(ViewGroup list) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View v = list.getChildAt(i);
+            if (b.length() > 0) b.append(' ');
+            b.append(v instanceof DeviceTile ? ((DeviceTile) v).frame() : Math.round(v.getHeight() / v.getResources().getDisplayMetrics().density) + "dp");
+        }
+        return b.toString();
+    }
+
     private static LinearLayout section(Activity a) {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setLayoutTransition(new android.animation.LayoutTransition());
         return l;
     }
 
@@ -264,67 +303,48 @@ final class TargetPicker {
         line.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** Moves an answered device's row to its group in its section (playing first), or under Off. */
-    private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g) {
-        LinearLayout list = sec.lists.get(where);
-        java.util.List<PickerGroups.Group> groups = sec.groups.get(where);
-        int was = list.indexOfChild(row);
-        // An idle answer for a row already in its section: it stays where it is (no move, no jump).
-        if (was >= 0 && g == PickerGroups.Group.IDLE) { groups.set(was, g); return; }
-        if (was >= 0) {
-            list.removeViewAt(was);
-            groups.remove(was);
-            // The layout transition keeps a removed view's parent until its fade ends; end it to move the row now.
-            list.endViewTransition(row);
-        }
+    /**
+     * Places a row once, as the sheet is built in PickerOrder's order: in its section's grid, or under Off when its
+     * last snapshot says off. Never called again for a row (a fresh answer changes its contents only).
+     */
+    private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g, String id) {
+        ViewGroup list = sec.lists.get(where);
         if (g == PickerGroups.Group.OFF) {
             sec.offList.addView(row);
             sec.off++;
             sec.offRow.setText(PickerGroups.offLabel(sec.off));
             sec.offRow.setContentDescription(PickerGroups.offLabel(sec.off) + (sec.open ? ", shown" : ", hidden. Show them"));
             sec.offRow.setVisibility(View.VISIBLE);
-            if (list.getChildCount() == 0) sec.heads.get(where).setVisibility(View.GONE);
             return;
         }
-        int at = PickerGroups.insertAt(groups, g);
-        list.addView(row, at);
-        groups.add(at, g);
+        list.addView(row);
+        sec.groups.get(where).add(g);
+        sec.ids.get(where).add(id);
         sec.heads.get(where).setVisibility(View.VISIBLE);
     }
 
     private static void addRow(Activity a, DaylightTheme base, java.util.function.IntUnaryOperator dp, Sections sec,
-                               Purpose purpose, String localLine, Target target, String current, PayloadMedia media, Handler main, ExecutorService checks,
+                               Purpose purpose, DeviceTileModel.NowPlaying localNow, Target target, String current, ScreenSnapshot cached,
+                               PayloadMedia media, Handler main, ExecutorService checks,
                                dev.daylightstation.daylight.shellkit.BottomSheet dialog, Picked picked, boolean[] picking, long openedAt) {
         final String id = target.id, label = target.name;
         final boolean on = id.equals(current), local = LOCAL.equals(id);
         final PickRow state = new PickRow(local, on);
         final String[] answer = new String[1];
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp.applyAsInt(56));
-        row.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), 0);
-        row.setBackground(base.pressable(null));
-        ImageView kind = new ImageView(a);
-        kind.setImageResource(local ? R.drawable.daylight_np_phone : iconFor(target.type, label));
-        kind.setImageTintList(ColorStateList.valueOf(on ? base.primary : base.inkMuted));
-        row.addView(kind, new LinearLayout.LayoutParams(dp.applyAsInt(24), dp.applyAsInt(24)));
-        LinearLayout words = new LinearLayout(a);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp.applyAsInt(16), 0, 0, 0);
-        TextView name = base.text(a, label, Type.BODY, base.ink, on);
-        words.addView(name);
-        TextView line = base.text(a, local ? localLine : "Checking…", Type.LABEL, base.inkMuted, false);
-        line.setMaxLines(1);
-        line.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(line);
-        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        // The device tile (DeviceTile, phone 375): the same pattern in every device list. Blank until it answers.
+        DeviceTile row = new DeviceTile(a, base, DeviceTile.Size.ROW, local ? DeviceTile.icon("phone", label) : iconFor(target.type, label));
+        row.bind(local ? (localNow == null ? DeviceTileModel.idle(label) : DeviceTileModel.playing(label, localNow)) : DeviceTileModel.idle(label));
+        row.setCurrent(on);
+        // This phone's full-width row keeps the page's 20 dp; a tile in the grid is 12 dp in.
+        if (local) row.setPaddingRelative(dp.applyAsInt(20), row.getPaddingTop(), dp.applyAsInt(20), row.getPaddingBottom());
         if (on) {
             ImageView check = new ImageView(a);
             check.setImageResource(R.drawable.daylight_np_check);
             check.setImageTintList(ColorStateList.valueOf(base.primary));
-            row.addView(check, new LinearLayout.LayoutParams(dp.applyAsInt(24), dp.applyAsInt(24)));
+            row.setEnd(check);
         }
-        row.setContentDescription(on ? label + ", " + ("Show".equals(purpose.verb) ? "shown now" : "playing here") : purpose.verb + " " + label);
+        String spokenAs = on ? label + ", " + ("Show".equals(purpose.verb) ? "shown now" : "playing here") : purpose.verb + " " + label;
+        row.setContentDescription(spokenAs);
         UiTelemetry.tag(row, "play-on." + (local ? "local" : id));
         Runnable pick = () -> {
             if (picking[0]) return;
@@ -336,7 +356,7 @@ final class TargetPicker {
             switch (state.tap()) {
                 case PICK: pick.run(); break;
                 case WAIT:
-                    line.setText("Checking… plays here when it answers");
+                    row.bind(DeviceTileModel.status(label, "Checking… plays here when it answers"));
                     UiTelemetry.event("PlayOn", "play-on.wait", new JSONObject());
                     break;
                 default: break;
@@ -344,7 +364,9 @@ final class TargetPicker {
         });
         if (local) { sec.local.addView(row); return; }
         final PickerGroups.Section where = PickerGroups.section(id, target.type);
-        file(sec, where, row, PickerGroups.Group.IDLE);   // Checking…: in its section until it answers
+        // Its last snapshot's tile and place from the first frame (blank and in its section when there is none).
+        if (cached != null) row.bind(tileModel(label, cached, android.os.SystemClock.elapsedRealtime()));
+        file(sec, where, row, cached == null ? PickerGroups.Group.IDLE : PickerGroups.of(cached.reach, on), id);
         try {
             checks.execute(() -> {
                 JSONObject reply = null;
@@ -358,16 +380,18 @@ final class TargetPicker {
                 String encoded = got.failed() || reply == null ? null : ScreenMemory.encode(reply, System.currentTimeMillis());
                 main.post(() -> {
                     answer[0] = encoded;
-                    line.setText(stateLine(got));
+                    row.bind(tileModel(label, got, android.os.SystemClock.elapsedRealtime()));
+                    String line = row.model().secondLine();
+                    row.setContentDescription(line.isEmpty() ? spokenAs : spokenAs + ", " + line);
                     PickRow.Answer next = state.answer(got);
                     if (next == PickRow.Answer.DISABLE) {
                         row.setAlpha(0.45f);
-                        row.setContentDescription(name.getText() + ", off");
+                        row.setContentDescription(label + ", off");
                     } else if (next == PickRow.Answer.PICK && dialog.showing()) {
                         pick.run();
                         return;
                     }
-                    file(sec, where, row, PickerGroups.of(got.reach, on));
+                    // In place: the tile's bar, title and thumbnail change, never its position (re-sorted next open).
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException closed) { /* the picker is gone */ }

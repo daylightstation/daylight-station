@@ -11,14 +11,14 @@ public class ContextBlockTest {
 
     private static ShowContext ctx(String json) throws Exception { return ShowContext.of(new JSONObject(json)); }
 
-    /** The course over the title, then "Episode 10 of 31 · Talking With Kids"; the course and the season open their pages. */
+    /** The course over the title, then "Lesson 10 of 31 · Talking With Kids"; the course and the season open their pages. */
     @Test public void anEpisodeSaysItsCourseAndItsPlaceAndBothLevelsOpen() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
         assertEquals("Sample Courses", b.course);
-        assertEquals("Episode 10 of 31", b.place);
+        assertEquals("Lesson 10 of 31", b.place);
         assertEquals("Talking With Kids", b.detail);
-        assertEquals("Episode 10 of 31 · Talking With Kids", b.episodeLine());
+        assertEquals("Lesson 10 of 31 · Talking With Kids", b.episodeLine());
         assertTrue(b.courseOpens);
         assertTrue(b.seasonOpens);
     }
@@ -91,8 +91,21 @@ public class ContextBlockTest {
                 "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(src.contains("artistLine.setOnClickListener(v -> tapLine(ContextBlock.Line.COURSE, artistLine, \"artists\"))"));
         assertTrue(src.contains("albumLine.setOnClickListener(v -> tapLine(ContextBlock.Line.EPISODE, albumLine, \"albums\"))"));
-        assertTrue("the mark is the block's", src.contains("b.marked(ContextBlock.Line.COURSE)") && src.contains("b.marked(ContextBlock.Line.EPISODE)"));
+        assertTrue("the context line's tap and mark are the block's", src.contains("b.contextTap()") && src.contains("block.contextTap()"));
         assertTrue(src.contains("case SHOW: openContext(false)") && src.contains("case SEASON: openContext(true)"));
         assertFalse("no hand-made mark", src.contains("b.append(\" \\u203a\")"));
+    }
+
+    /** phone 370: one context line, parent then place; it taps up to the parent it names. The course is not on it. */
+    @Test public void theContextLineIsTheParentThenThePlace() throws Exception {
+        ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
+                ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
+        assertEquals(b.detail + ContextBlock.SEPARATOR + b.place, b.contextLine());
+        assertFalse(b.contextLine().contains("Sample Courses"));
+        assertEquals(ContextBlock.Opens.SEASON, b.contextTap());
+        ContextBlock noSeason = ContextBlock.of(null, ctx("{\"showId\":\"plex:800\",\"showTitle\":\"A Show\"}"), "");
+        assertEquals("A Show", noSeason.contextLine());
+        assertEquals(ContextBlock.Opens.SHOW, noSeason.contextTap());
+        assertEquals(ContextBlock.Opens.NONE, ContextBlock.of(null, ctx("{}"), "Someone").contextTap());
     }
 }

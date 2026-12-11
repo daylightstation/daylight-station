@@ -131,6 +131,8 @@ final class ScreenSnapshot {
 
     /** The snapshot named its state (a missing one reads as "idle" in {@link #state}). */
     boolean stateGiven;
+    /** The snapshot said where playback is ({@code position} a number). */
+    boolean positionGiven;
     /** The newest note the screen shows ("Paused by Phone"), or empty. */
     final String note;
     /** The newest note's kind ("replaced", "paused"…) and the session's origin kind ("routine", "device"…); "" when absent. */
@@ -262,6 +264,8 @@ final class ScreenSnapshot {
         JSONObject meta = snap.optJSONObject("meta");
         parsed.updatedAt = meta == null ? "" : meta.optString("updatedAt", "");
         parsed.stateGiven = !snap.optString("state", "").isEmpty();
+        // An older hub sends a null position: no bar then, never one at 0 (DeviceTileModel).
+        parsed.positionGiven = snap.opt("position") instanceof Number;
         parsed.rate = rate > 0 && !Double.isNaN(rate) && !Double.isInfinite(rate) ? (float) rate : -1f;
         return parsed;
     }
@@ -289,30 +293,43 @@ final class ScreenSnapshot {
     String statusLine(String screenName) { return statusLine(screenName, false); }
 
     /** {@code startedHere}: this phone started the share on the screen (its note then says so). */
-    String statusLine(String screenName, boolean startedHere) {
+    String statusLine(String screenName, boolean startedHere) { return statusLine(screenName, startedHere, ""); }
+
+    /** {@code place}: where the screen is, as a sentence says it ("in office"); "" for the guess from its name. */
+    String statusLine(String screenName, boolean startedHere, String place) {
         switch (reach) {
             case OFF: return screenName + " is off";
             case NOT_ON: return screenName + " is not on";
             case UNREACHABLE: return note.isEmpty() ? "Can't reach home" : note;
             case ERROR: return "Home could not answer for " + screenName;
-            case IDLE: return "Nothing playing on " + screenName;
+            // Idle says nothing (phone 375: blank when idle, as its device tile is).
+            case IDLE: return "";
             // A note says why playback stopped ("Paused by Phone"); while the screen plays it is history.
             default: {
                 // A skip to the next item of a YouTube playlist whose job is not playing yet: the item and its place.
                 String skip = playlistStarting();
                 if (!skip.isEmpty()) return skip;
-                return "playing".equals(state) ? "" : pausedWords(noteLine(startedHere), noteKind, screenName);
+                return "playing".equals(state) ? "" : pausedWords(noteLine(startedHere), noteKind,
+                        place == null || place.isEmpty() ? place(screenName, "", "") : place);
             }
         }
     }
 
     /**
-     * "Paused by Phone" is the backend's label for who paused it; on the phone it reads as a place:
-     * "Paused from this phone" when this phone did it, "Paused on Office Screen" when anyone else did.
+     * "Paused by Phone" is the backend's label for who paused it (phone 369, 2026-12-11). The view is the
+     * screen's, so it never says "this phone": a pause from this phone says nothing (the play button already
+     * shows the pause, and the header names the screen); a pause by anyone else names the screen as
+     * PlaceLabel says it, "Paused in office" ({@code place} "in office"; "Paused" with no place).
      */
-    static String pausedWords(String line, String noteKind, String screenName) {
+    static String pausedWords(String line, String noteKind, String place) {
         if (!"paused".equals(noteKind) || line == null || line.isEmpty()) return line;
-        return line.toLowerCase(java.util.Locale.ROOT).contains("phone") ? "Paused from this phone" : "Paused on " + screenName;
+        if (line.toLowerCase(java.util.Locale.ROOT).contains("phone")) return "";
+        return place == null || place.isEmpty() ? "Paused" : "Paused " + place;
+    }
+
+    /** "in office": the screen's place for the middle of a sentence (PlaceLabel; the guess from its name without a short name). */
+    static String place(String name, String shortName, String preposition) {
+        return dev.daylightstation.daylight.shellkit.PlaceLabel.inSentence(name, shortName, preposition);
     }
 
     /**

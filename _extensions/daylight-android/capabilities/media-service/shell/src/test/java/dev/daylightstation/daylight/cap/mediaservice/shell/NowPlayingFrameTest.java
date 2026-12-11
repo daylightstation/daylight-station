@@ -32,13 +32,15 @@ public class NowPlayingFrameTest {
     @Test public void eachKindsRowsInOrder() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values())
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
+        // Every kind (phone 370, 371): the words 12 dp under the media, the leftover under them, over the bar.
+        assertEquals(Arrays.asList("header", "media", "title", "detail", "flex", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "bar", "times", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "flex", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
+        // Music (phone 371): "Album · Track 3 of 12", the work, the title, the artist; no format line in the stack.
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "artist", "flex", "status", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "book", "author", "chapter", "bar", "times", "rail", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "title", "book", "author", "chapter", "flex", "status", "bar", "times", "rail", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.SPOKEN, false, false, false));
     }
 
@@ -57,13 +59,12 @@ public class NowPlayingFrameTest {
         assertEquals(NowPlayingFrame.SECONDARY_SP, NowPlayingFrame.detailSp(NowPlayingFrame.Face.MUSIC));
     }
 
+    /** Year · rating; never the length (the times say it: the SLOP report's "1 h 39 min" twice). */
     @Test public void aFilmsLine() {
-        long m = 60_000;
-        assertEquals("1990 \u00b7 1 h 43 min", NowPlayingFrame.movieLine(1990, 103 * m + 12_000));
-        assertEquals("1990", NowPlayingFrame.movieLine(1990, 0));
-        assertEquals("1 h 43 min", NowPlayingFrame.movieLine(0, 103 * m));
-        assertEquals("2 h", NowPlayingFrame.movieLine(0, 120 * m));
-        assertEquals("", NowPlayingFrame.movieLine(0, 0));
+        assertEquals("2020 \u00b7 PG", NowPlayingFrame.movieLine(2020, "PG"));
+        assertEquals("2020", NowPlayingFrame.movieLine(2020, ""));
+        assertEquals("PG-13", NowPlayingFrame.movieLine(0, "PG-13"));
+        assertEquals("", NowPlayingFrame.movieLine(0, null));
     }
 
     /**
@@ -73,35 +74,60 @@ public class NowPlayingFrameTest {
      * its foot, then the stack on the bottom of the screen. The last line of the context block is 8 dp from the bar
      * (or the pad) with no row between them, no gap anywhere in the stack is over 24 dp, nothing under the bottom row.
      */
-    @Test public void noBandBetweenTheBlockAndTheBar() {
+    @Test public void noBandBetweenTheMediaAndTheWords() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
             for (boolean mismatch : new boolean[] { false, true }) {
                 List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, false, mismatch);
                 List<String> ids = NowPlayingFrame.ids(rows);
                 assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
                 assertEquals(ids.indexOf("header") + 1, ids.indexOf("media"));
-                assertEquals("the leftover is between the media and the block", ids.indexOf("media") + 1, ids.indexOf("flex"));
+                List<String> block = NowPlayingFrame.context(f);
+                assertEquals(f + ": the words straight under the media", ids.indexOf("media") + 1, ids.indexOf(block.get(0)));
+                assertEquals(12, rows.get(ids.indexOf(block.get(0))).gapAboveDp);
+                assertTrue(f + ": the leftover under the words", ids.indexOf(block.get(block.size() - 1)) < ids.indexOf("flex"));
                 assertEquals("the status line lies over the leftover's foot", ids.indexOf("flex") + 1, ids.indexOf("status"));
-                assertEquals(0, rows.get(ids.indexOf("status")).gapAboveDp);
-                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("status") + 1));
+                int control = ids.indexOf(pad ? "pad" : "bar");
+                assertEquals(ids.indexOf("status") + 1, control);
+                assertEquals(f + ": 8 dp to the control", 8, rows.get(control).gapAboveDp);
                 assertNotEquals("nothing under the bottom row", "flex", ids.get(ids.size() - 1));
                 for (NowPlayingFrame.Row r : rows)
                     assertTrue(f + ": " + r + " is more than 24 dp below the row above it", r.gapAboveDp <= 24);
-                List<String> block = NowPlayingFrame.context(f);
-                int last = ids.indexOf(block.get(block.size() - 1));
-                int control = ids.indexOf(pad ? "pad" : "bar");
-                assertEquals(f + ": nothing between the block and the " + (pad ? "pad" : "bar"), last + 1, control);
-                assertEquals(f + ": the block is 8 dp from the control", 8, rows.get(control).gapAboveDp);
             }
+    }
+
+    /**
+     * phone 370: an episode reads top down, parent to child. The context ("How to Talk to Kids · Episode 2 of 31 ›",
+     * 14 sp muted, taps up to the parent) sits 12 dp under the media; the section (12 sp caps, the accent) only when
+     * the title has one; then the title (22 sp bold, two lines at most). The leftover is under the block, so no dead
+     * band opens between the media and the words; the status line lies over its foot, 8 dp over the control.
+     */
+    @Test public void anEpisodesContextSitsUnderTheMedia() {
+        assertEquals(Arrays.asList("context", "section", "title"), NowPlayingFrame.context(NowPlayingFrame.Face.EPISODE));
+        for (boolean pad : new boolean[] { false, true }) for (boolean volume : new boolean[] { false, true }) {
+            List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(NowPlayingFrame.Face.EPISODE, pad, volume, false);
+            List<String> ids = NowPlayingFrame.ids(rows);
+            assertEquals(ids.indexOf("media") + 1, ids.indexOf("context"));
+            assertEquals("12 dp under the media", NowPlayingFrame.GAP_UNDER_MEDIA_DP, rows.get(ids.indexOf("context")).gapAboveDp);
+            assertEquals(12, NowPlayingFrame.GAP_UNDER_MEDIA_DP);
+            assertTrue(ids.indexOf("context") < ids.indexOf("section") && ids.indexOf("section") < ids.indexOf("title"));
+            assertTrue("the leftover under the block", ids.indexOf("title") < ids.indexOf("flex"));
+            assertEquals(ids.indexOf("flex") + 1, ids.indexOf("status"));
+            int control = ids.indexOf(pad ? "pad" : "bar");
+            assertEquals(ids.indexOf("status") + 1, control);
+            assertEquals(8, rows.get(control).gapAboveDp);
+        }
+        assertEquals(14, NowPlayingFrame.CONTEXT_SP);
+        assertEquals(12, NowPlayingFrame.SECTION_SP);
+        assertEquals(2, NowPlayingFrame.EPISODE_TITLE_LINES);
     }
 
     /** The block reserves its height from the first frame: a title's most lines, a tappable line's 48 dp. */
     @Test public void theBlockReservesItsMostLines() {
-        // At 3x: the title 3 lines of 29 px... a 15 sp line 20 px, a 48 dp target 144 px.
-        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, true, true);
-        assertEquals(144 + 3 * 87 + 144, episode);
-        assertEquals(60 + 3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, false, false));
-        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, false));
+        // At 3x: the title 2 lines of 87 px, a 15 sp line 60 px, a 48 dp target 144 px, the section 48 px.
+        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 2, 87, 60, 144, true, 48);
+        assertEquals(144 + 48 + 2 * 87, episode);
+        assertEquals("no section, a context that opens nothing", 60 + 2 * 87, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 2, 87, 60, 144, false, 0));
+        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, 0));
         System.out.println("Now playing, an episode's block at 3x: " + episode + " px reserved");
     }
 
@@ -116,7 +142,7 @@ public class NowPlayingFrameTest {
     @Test public void padRowsCarryTheVolume() {
         List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
         System.out.println("Now playing, D-pad: " + rows);
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "volume", "pad"), rows);
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "volume", "flex", "status", "pad"), rows);
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
     }
@@ -143,10 +169,91 @@ public class NowPlayingFrameTest {
         assertEquals("45 %", 0.45, ((NowPlayingFrame.FULLSCREEN_BACKING >>> 24) & 0xff) / 255.0, 0.005);
     }
 
-    /** Next with nothing after it is hidden (its place kept); Previous always restarts. */
-    @Test public void nextHidesWhenNothingFollows() {
+    /** The transport is symmetric (phone 371): Next keeps its place and is dimmed when nothing follows, never a hole. */
+    @Test public void nextIsDimmedNeverAHole() {
         assertTrue(NowPlayingFrame.nextShown(true));
-        assertFalse(NowPlayingFrame.nextShown(false));
+        assertTrue(NowPlayingFrame.nextShown(false));
+        assertTrue(NowPlayingFrame.nextEnabled(true));
+        assertFalse(NowPlayingFrame.nextEnabled(false));
+    }
+
+    /**
+     * Music's icon row (phone 371): Queue · Shuffle · Repeat, then Lyrics only when there are lyrics (never greyed),
+     * at most four. No device button on this phone's own player: the header is its WHERE. A screen's view keeps Move
+     * as the fourth when there are no lyrics, else in ⋮.
+     */
+    @Test public void musicsIconRow() {
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat"), NowPlayingFrame.iconRow(false, false));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "lyrics"), NowPlayingFrame.iconRow(true, false));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "where"), NowPlayingFrame.iconRow(false, true));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "lyrics"), NowPlayingFrame.iconRow(true, true));
+        for (boolean l : new boolean[] { false, true }) for (boolean r : new boolean[] { false, true })
+            assertTrue(NowPlayingFrame.iconRow(l, r).size() <= 4);
+        assertFalse("this phone: no device button", NowPlayingFrame.iconRow(true, false).contains("where"));
+        // Phone 374: Move is always in the audio icon row (AudioLayoutTest), so lyrics are a ⋮ row, on any view.
+        assertTrue(NowPlayingFrame.moreRows(true, false, true, true).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, false).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, true).contains("move"));
+        assertTrue("music on this phone has a visible Move", NowPlayingFrame.audioSlots(NowPlayingFrame.AudioKind.MUSIC, false).contains("move"));
+    }
+
+    /** Music's context (phone 371): "Album · Track 3 of 12"; the album alone when the ordinal is unknown. */
+    @Test public void musicsContextLine() {
+        assertEquals("Kind of Blue \u00B7 Track 3 of 12", NowPlayingFrame.musicContext("Kind of Blue", 3, 12));
+        assertEquals("Kind of Blue", NowPlayingFrame.musicContext("Kind of Blue", 0, 12));
+        assertEquals("Track 3", NowPlayingFrame.musicContext("", 3, 0));
+    }
+
+    /** The D-pad's keys: Back on the left, the wheel in the centre, Home on the right (no empty spacer). */
+    @Test public void thePadHasBackWheelHome() throws Exception {
+        String src = activity();
+        int b = src.indexOf("keys.addView(backPadKey()"), w = src.indexOf("keys.addView(wheel"), h = src.indexOf("keys.addView(homePadKey()");
+        assertTrue(b > 0 && w > b && h > w);
+        assertFalse("no spacer where Home goes", src.contains("keys.addView(new View(this)"));
+        int at = src.indexOf("private View homePadKey()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue("the one Home command (goHome, StopHomeTest)", body.contains("goHome(v, \"pad\")"));
+        assertTrue(body.contains("\"device.pad.home\""));
+    }
+
+    /**
+     * Music (phone 372): centred, a fixed stack under the cover with no leftover in it; the slack (only past the
+     * width cap) goes above the cover and under the deck (the player centred); the block is reserved from the first
+     * frame and bottom-anchored, so a late or absent line never moves the bar.
+     */
+    @Test public void musicIsAFixedCentredStack() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void placeLeftover()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue(body.contains("player.setGravity(audio ? Gravity.CENTER_VERTICAL : Gravity.TOP)"));
+        assertTrue(body.contains("NowPlayingFrame.MUSIC_OVER_BAR_DP"));
+        assertTrue(src.contains("NowPlayingFrame.musicStackPx("));
+        assertTrue(src.contains("Gravity.CENTER_HORIZONTAL"));
+        assertTrue(src.contains("View.TEXT_ALIGNMENT_CENTER"));
+        int f = src.indexOf("private void fitCover(");
+        String fit = src.substring(f, src.indexOf("\n    }\n", f));
+        assertTrue("the deck's real height", fit.contains("deck.getMeasuredHeight()"));
+        assertTrue(fit.contains("Presentation.stackHeight("));
+        assertFalse("no estimate", fit.contains("1.17"));
+        assertTrue("reserved with its face before the names land", src.contains("reserveBlock(faceNow())"));
+        int s = src.indexOf("logFrame(\"settled\")");
+        assertTrue("no settled frame mid-dismissal", src.substring(s - 120, s).contains("dismissDragging"));
+    }
+
+    /** No marquee anywhere on Now playing: a title is two lines at most with an ellipsis (phone 371). */
+    @Test public void noMarquee() throws Exception {
+        String src = activity();
+        assertFalse(src.contains("TruncateAt.MARQUEE"));
+        assertFalse(src.contains("title.setSelected(true)"));
+        assertEquals(2, NowPlayingFrame.TITLE_LINES);
+    }
+
+    /** Full bleed is the media's own (MediaShape), not the layout mode's alone: a cover is never laid out as video. */
+    @Test public void fullBleedIsGatedOnTheMediaShape() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private boolean fullBleed()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue("the resolver's (Presentation)", body.contains("presentation().bleed()"));
     }
 
     // ── colour: the app's accent on the disc, a subtle page tint, contrast measured ──
@@ -195,35 +302,20 @@ public class NowPlayingFrameTest {
         assertTrue(NowPlayingFrame.TINT_LIGHT <= NowPlayingFrame.TINT_MAX);
     }
 
-    @Test public void theToggleNamesTheOtherFace() {
-        assertEquals("D-pad", NowPlayingFrame.padToggle(false));
-        assertEquals("Player", NowPlayingFrame.padToggle(true));
+    /** A D-pad toggle with a fixed D-pad icon: filled while the pad shows, outlined when not; never ▶. */
+    @Test public void theToggleIsAlwaysTheDpad() {
+        assertEquals(R.drawable.daylight_np_dpad_outline, NowPlayingFrame.padToggle(false));
+        assertEquals(R.drawable.daylight_np_dpad, NowPlayingFrame.padToggle(true));
+        for (boolean on : new boolean[] { false, true }) assertNotEquals("never the play mark", R.drawable.daylight_np_play, NowPlayingFrame.padToggle(on));
+        assertEquals("Remote, on", NowPlayingFrame.padToggleSaid(true));
+        assertEquals("Remote, off", NowPlayingFrame.padToggleSaid(false));
     }
 
-    /** One quiet row, sentence case: Queue · Speed · Quality (only when it can change) · WHERE; More is the header's. */
-    @Test public void theBottomRow() {
-        List<NowPlayingFrame.Control> local = NowPlayingFrame.bottomRow(false, "2×", "Auto", "This phone");
-        System.out.println("Bottom row, this phone's video: " + local);
-        assertEquals(Arrays.asList("queue", "speed", "quality", "where"), ids(local));
-        assertEquals("This phone \u25be", local.get(3).label);
-        List<NowPlayingFrame.Control> screen = NowPlayingFrame.bottomRow(false, "2×", "", "Office");
-        System.out.println("Bottom row, a screen: " + screen);
-        assertEquals(Arrays.asList("queue", "speed", "where"), ids(screen));
-        assertEquals("2×", screen.get(1).label);
-        assertEquals("Office \u25be", screen.get(2).label);
-        for (NowPlayingFrame.Control c : local) {
-            assertFalse("no ALL-CAPS labels: " + c.label, c.label.matches("[A-Z]{2,}.*"));
-            assertNotEquals("More is the header's", "more", c.id);
-        }
-        assertEquals("Chapters", NowPlayingFrame.bottomRow(true, "1×", "", "Office").get(0).label);
-        // No session: no WHERE chip and nothing of HOW (speed, quality).
-        assertEquals(Arrays.asList("queue"), ids(NowPlayingFrame.bottomRow(false, null, "Auto", null)));
-    }
-
-    private static List<String> ids(List<NowPlayingFrame.Control> row) {
-        List<String> out = new java.util.ArrayList<>();
-        for (NowPlayingFrame.Control c : row) out.add(c.id);
-        return out;
+    /** Video's icon row (no chip row): Queue · speed · Quality when it can change · Move, bare slots. */
+    @Test public void videosIconRow() {
+        assertEquals(Arrays.asList("queue", "speed", "quality", "move"), NowPlayingFrame.videoSlots(true, true));
+        assertEquals(Arrays.asList("queue", "speed", "move"), NowPlayingFrame.videoSlots(true, false));
+        assertEquals(Arrays.asList("queue", "move"), NowPlayingFrame.videoSlots(false, false));
     }
 
     /** The header: the view switcher, a screen's D-pad toggle, More. No close, no search icon, no state word. */
@@ -237,6 +329,7 @@ public class NowPlayingFrameTest {
         assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
         assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
         assertEquals("Playing on office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "", ""));
+        assertEquals("Office", NowPlayingFrame.chipName("office-tv", "Office Screen", "Office"));
         assertEquals("Playing in office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "Office", "in"));
         assertEquals("Playing on this phone. Move to another device", NowPlayingFrame.whereSpoken(PlayButton.PHONE, "This phone", "", "in"));
         assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
@@ -245,18 +338,37 @@ public class NowPlayingFrameTest {
         assertFalse(NowPlayingFrame.pullMatches("plex:902", ""));
     }
 
-    /** More: shuffle and repeat first (not for a course), then search, then a screen's Turn off. */
-    @Test public void moreHoldsHowSearchAndPower() {
-        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false, false));
-        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false, false));
-        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false, false));
-        assertEquals(Arrays.asList("search", "power"), NowPlayingFrame.moreRows(true, true, false, true, true));
-        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false, false));
+    /** More: item things only. Shuffle and repeat first (not for a course), then search; never Stop, never power. */
+    @Test public void moreHoldsItemThingsOnly() {
+        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false));
+        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false));
+        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false));
+        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false));
+        for (boolean a : new boolean[] { false, true }) for (boolean b : new boolean[] { false, true }) {
+            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("stop"));
+            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("power"));
+        }
+    }
+
+    /** The device sheet: Stop and go home first, always; power, volume and Move grouped with it. */
+    @Test public void theDeviceSheetLeadsWithStopAndGoHome() {
+        for (boolean p : new boolean[] { false, true }) for (boolean v : new boolean[] { false, true })
+            assertEquals("stop-home", NowPlayingFrame.deviceRows(p, v).get(0));
+        assertEquals(Arrays.asList("stop-home", "power", "volume-down", "volume-up", "move", "view"), NowPlayingFrame.deviceRows(true, true));
+        assertEquals("Stop and go home on Portal", NowPlayingFrame.stopHomeRow("Portal"));
+    }
+
+    /** The paused stop pill: visible only while paused; otherwise it takes no space of its own (its slot is reserved). */
+    @Test public void stopShowsOnlyWhenPaused() {
+        assertEquals(0, NowPlayingFrame.stopHomeVisibility(true, true));
+        assertEquals(4, NowPlayingFrame.stopHomeVisibility(true, false));
+        assertEquals("this phone: none", 8, NowPlayingFrame.stopHomeVisibility(false, true));
+        assertEquals(8, NowPlayingFrame.stopHomeVisibility(false, false));
     }
 
     /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
     @Test public void theMeasures() {
-        assertEquals(Arrays.asList(12, 13, 15, 22), NowPlayingFrame.typeScale());
+        assertEquals("an episode's context line is 14 sp (phone 370), music's artist 16 sp (371)", Arrays.asList(12, 13, 14, 15, 16, 22), NowPlayingFrame.typeScale());
         assertEquals(20, NowPlayingFrame.MARGIN_DP);
         for (int dp : new int[] { NowPlayingFrame.MARGIN_DP, NowPlayingFrame.GAP_IN_GROUP_DP, NowPlayingFrame.GAP_BETWEEN_GROUPS_DP,
                 NowPlayingFrame.GAP_STATUS_DP, NowPlayingFrame.TARGET_DP, NowPlayingFrame.TRANSPORT_DP, NowPlayingFrame.PLAY_DP,
@@ -292,7 +404,7 @@ public class NowPlayingFrameTest {
         assertTrue("the disc is the frame's colour", src.contains("NowPlayingFrame.disc(t.colors)"));
         assertTrue("the page tint is the frame's", src.contains("NowPlayingFrame.pageColor("));
         assertTrue("the media's box is the frame's", src.contains("NowPlayingFrame.mediaBox("));
-        assertTrue("Next is hidden, not greyed", src.contains("NowPlayingFrame.nextShown("));
+        assertTrue("Next is greyed, never hidden", src.contains("NowPlayingFrame.nextEnabled("));
         String bar = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/WaveformBar.java")), StandardCharsets.UTF_8);
         assertFalse("the time scale's band takes no room at rest", bar.contains("hasScale() ? Math.round(SCALE_DP"));
@@ -302,11 +414,101 @@ public class NowPlayingFrameTest {
     @Test public void thePlayerFaceUsesTheScale() throws Exception {
         String src = activity();
         for (String styled : new String[] {
-                "npStyle(title, NowPlayingFrame.TITLE_SP", "npStyle(artistLine, NowPlayingFrame.SECONDARY_SP",
+                "npStyle(title, NowPlayingFrame.TITLE_SP", "npStyle(artistLine, episode ? NowPlayingFrame.CONTEXT_SP : NowPlayingFrame.SECONDARY_SP",
+                "npStyle(albumLine, NowPlayingFrame.SECTION_SP",
                 "npStyle(albumLine, NowPlayingFrame.detailSp(", "npStyle(status, NowPlayingFrame.META_SP",
                 "npStyle(elapsed, NowPlayingFrame.TIMES_SP", "npStyle(remaining, NowPlayingFrame.TIMES_SP",
-                "npStyle(v, NowPlayingFrame.LABEL_SP", "npStyle(padToggle, NowPlayingFrame.LABEL_SP" })
+                "npStyle(stopHome, NowPlayingFrame.LABEL_SP" })
             assertTrue("not styled from the scale: " + styled, src.contains(styled));
         assertTrue(src.contains("elapsed.setFontFeatureSettings(\"tnum\")"));
+    }
+
+    /**
+     * Phone 369: "Paused from this phone" sat over the play button. The text stage in one column has its own
+     * transport and no leftover, so the line laid over the stage's foot landed on it (status 694+18, the
+     * transport row's band). The status line's rect never intersects the transport row, in every frame: over
+     * the leftover's foot with the deck under the stage, else the one 13 sp line under the text's times.
+     */
+    @Test public void theStatusLineNeverCoversTheTransport() {
+        int d = 3, line = 18 * d;   // phone 369: 3 px a dp, a 13 sp line 18 dp
+        for (boolean text : new boolean[] { false, true }) for (int stageBottom : new int[] { 400 * d, 600 * d, 722 * d })
+            for (int blockPx : new int[] { 0, 60 * d, 120 * d }) for (boolean shown : new boolean[] { false, true }) {
+                NowPlayingFrame.Band status = NowPlayingFrame.statusBand(text, stageBottom, line, d);
+                NowPlayingFrame.Band transport = NowPlayingFrame.transportBand(text, stageBottom, shown ? line : 0, blockPx, d);
+                assertFalse((text ? "text" : "deck") + " at " + stageBottom + ": " + status + " covers " + transport,
+                        status.intersects(transport));
+                assertTrue("the line is above the transport", status.bottom <= transport.top);
+            }
+        // The 369 frame itself: the text stage to 722 dp, its times ending 48 dp above its 64 dp row.
+        NowPlayingFrame.Band status = NowPlayingFrame.statusBand(true, 722 * d, line, d);
+        NowPlayingFrame.Band transport = NowPlayingFrame.transportBand(true, 722 * d, line, 0, d);
+        assertFalse(status.intersects(transport));
+        assertEquals("the line sits straight under the times, no band above it", NowPlayingFrame.textTimesBottom(722 * d, line, d), status.top);
+        assertEquals("nothing reserved when there is nothing to say", NowPlayingFrame.textTimesBottom(722 * d, 0, d),
+                NowPlayingFrame.transportBand(true, 722 * d, 0, 0, d).top);
+        assertEquals(NowPlayingFrame.Place.UNDER_TEXT_TIMES, NowPlayingFrame.statusPlace(true));
+        assertEquals(NowPlayingFrame.Place.OVER_LEFTOVER, NowPlayingFrame.statusPlace(false));
+    }
+
+    /** The activity puts the line where the frame says: under the text's times in one column (CompactTransport.setStatus). */
+    @Test public void theActivityPlacesTheStatusLineByTheFrame() throws Exception {
+        String src = activity();
+        assertTrue(src.contains("NowPlayingFrame.statusPlace("));
+        assertTrue(src.contains("textStage.transport().setStatus("));
+        String compact = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/CompactTransport.java")), StandardCharsets.UTF_8);
+        assertTrue("the line is one 13 sp line", compact.contains("NowPlayingFrame.META_SP"));
+        assertTrue("the line takes no room when empty", compact.contains("View.GONE"));
+    }
+
+    /**
+     * phone 371: the episode's leftover is laid out by weights alone. placeLeftover read the media's and the block's
+     * places and sized a spacer in px; that moved the stage, which moved them back, every 16 ms. It reads no view's
+     * place or size, nothing re-runs it on layout, and it sets params only when its mode flips (a second call is a no-op).
+     */
+    @Test public void theLeftoverIsWeightsNotMeasures() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void placeLeftover()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        for (String measure : new String[] { "getLocationOnScreen", "getHeight()", "getTop()", "getBottom()", "getMeasured" })
+            assertFalse("placeLeftover reads " + measure, body.contains(measure));
+        assertTrue("idempotent: nothing set unless the mode flips", body.contains("if (leftoverMode == mode) return;"));
+        int guard = body.indexOf("leftoverMode == mode) return;");
+        assertTrue("the guard comes before any params are set", guard > 0 && guard < body.indexOf("setLayoutParams"));
+        assertFalse("nothing re-runs it on layout", src.contains("main.post(this::placeLeftover)"));
+        assertTrue(body.contains("new LinearLayout.LayoutParams(-1, -2, 0)") && body.contains("new LinearLayout.LayoutParams(-1, 0, 1)"));
+    }
+
+    /**
+     * phone 371: an episode's description fills the leftover under its block. The box's height is its weight's; the
+     * lines are what fits over the status line's reserved slot and 8 dp under the title. Under two lines it hides.
+     */
+    @Test public void theDescriptionTakesTheLinesThatFit() {
+        int line = 60, status = 54, gap = 24;
+        assertEquals(0, NowPlayingFrame.descriptionLines(0, status, gap, line));
+        assertEquals("one line fits: hidden", 0, NowPlayingFrame.descriptionLines(status + gap + line, status, gap, line));
+        assertEquals(2, NowPlayingFrame.descriptionLines(status + gap + 2 * line, status, gap, line));
+        assertEquals(2, NowPlayingFrame.descriptionLines(status + gap + 3 * line - 1, status, gap, line));
+        assertEquals(7, NowPlayingFrame.descriptionLines(status + gap + 7 * line + 30, status, gap, line));
+        assertEquals(0, NowPlayingFrame.descriptionLines(900, status, gap, 0));
+        assertEquals("only an episode under its media", true, NowPlayingFrame.describes(NowPlayingFrame.Face.EPISODE, true));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.EPISODE, false));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.MUSIC, true));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.SPOKEN, true));
+    }
+
+    /** Fitting the description never sizes its box: no description code sets the leftover's params. */
+    @Test public void theDescriptionNeverSizesItsBox() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void fitDescription(");
+        assertTrue(at > 0);
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertFalse(body.contains("leftoverBelow.setLayoutParams"));
+        assertFalse(body.contains("getLayoutParams()"));
+        assertTrue("it hides inside the box: GONE, no size", body.contains("View.GONE"));
+        int ask = src.indexOf("private void askDescription(");
+        String asking = src.substring(ask, src.indexOf("\n    }\n", ask));
+        assertFalse(asking.contains("setLayoutParams"));
+        assertTrue("asked once per item", asking.contains("descriptionFor"));
     }
 }

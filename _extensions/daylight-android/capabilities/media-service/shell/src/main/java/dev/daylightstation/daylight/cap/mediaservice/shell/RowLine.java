@@ -165,8 +165,9 @@ final class RowLine {
             if (n > 0) sep(b).append(n).append(NB).append(n == 1 ? "album" : "albums");
             return b.toString();
         }
-        String noun = "speaker".equals(MediaKind.normal(kind)) ? (n == 1 ? "course" : "courses") : (n == 1 ? "book" : "books");
-        if (n > 0) sep(b).append(n).append(NB).append(noun);
+        // A speaker's children are talk series; an author's books (the lexicon's words).
+        dev.daylightstation.daylight.shellkit.Lexicon.Words w = dev.daylightstation.daylight.shellkit.Lexicon.of("speaker".equals(MediaKind.normal(kind)) ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.TALKS : dev.daylightstation.daylight.shellkit.Lexicon.Kind.AUDIOBOOK);
+        if (n > 0) sep(b).append(n).append(NB).append(n == 1 ? w.collection : w.collections);
         long total = about.optLong("totalSec", 0);
         if (total >= 3600) sep(b).append(Math.round(total / 3600.0)).append(NB).append("h");
         else if (total > 0) sep(b).append(Math.max(1, total / 60)).append(NB).append("min");

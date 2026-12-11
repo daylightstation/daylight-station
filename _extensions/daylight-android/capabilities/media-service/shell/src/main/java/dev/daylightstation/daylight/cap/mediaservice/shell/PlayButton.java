@@ -104,6 +104,39 @@ final class PlayButton {
         return new Target(PHONE, PHONE_NAME, notice);
     }
 
+    /**
+     * The pick a page opened from a Continue card starts with (phone 369): the device the item was left on
+     * ({@code id} a screen's target id), else this phone ("" or {@link #PHONE}). It is the page's own pick,
+     * so it goes ahead of the controlled screen and the remembered one; the chip can change it.
+     */
+    static Candidate armedPick(String id, String name, String shortName, String preposition) {
+        if (id == null || id.isEmpty() || PHONE.equals(id)) return new Candidate(PHONE, PHONE_NAME, Reach.ON);
+        return new Candidate(id, name, shortName, preposition, Reach.UNKNOWN);
+    }
+
+    /**
+     * What the armed button plays on this phone (phone 377): the resume point in the page's list
+     * ({@code p:<part>|<list>}), so the list is queued from it on and not the part alone. A container, a part already
+     * in a list, or a page that is no list ({@code parentMediaId} not c:) plays as it is.
+     */
+    static String armedPlayId(String armId, String parentMediaId) {
+        String id = armId == null ? "" : armId;
+        String parent = parentMediaId == null ? "" : parentMediaId;
+        if (!id.startsWith("p:") || id.indexOf('|') >= 0 || !parent.startsWith("c:") || parent.length() <= 2) return id;
+        String list = parent.substring(2);
+        return list.equals(id.substring(2)) ? id : id + "|" + list;
+    }
+
+    /** The armed button's words: "Resume 70" with room, "Resume" without; the time "1 min left", "1 min" short. */
+    static ItemPage.Words armedWords(String head, String time) {
+        String h = head == null || head.trim().isEmpty() ? "Resume" : head.trim();
+        String t = time == null ? "" : time;
+        String shortTime = t.endsWith(" left") ? t.substring(0, t.length() - " left".length()) : t;
+        ItemPage.Words w = new ItemPage.Words(h.startsWith("Resume") ? "Resume" : h, t, shortTime, "", ItemPage.said(h, t, 1f));
+        w.headLong = h;
+        return w;
+    }
+
     /** "Office Screen is off". */
     static String off(String name) { return name + " is off"; }
 
@@ -176,8 +209,6 @@ final class PlayButton {
         return hold ? Does.HOW : Does.PLAY;
     }
 
-    /** The HOW sheet's note under a course's disabled shuffle. */
-    static final String COURSE_NOTE = "Courses play in order";
 
     /** What TalkBack reads for ⋮: "Playback options: 2 times speed, Audio only" or "Playback options: default". */
     static String howSpoken(float rate, String quality, boolean shuffle) {

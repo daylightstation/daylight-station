@@ -192,13 +192,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return c == null ? 1f : c.getPlaybackParameters().speed;
     }
 
+    /**
+     * What the current item's collection is called (the lexicon), for the sentences that name it ("2× is saved for
+     * this show", "Kept for this poem collection"): a text item by its text kind and id; an episode by its season
+     * (a named one is a course, a numbered one is the show's); a book by its parts; music by its album.
+     */
+    private dev.daylightstation.daylight.shellkit.Lexicon.Words lexiconNow() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        if (item == null) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN);
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind k = dev.daylightstation.daylight.shellkit.Lexicon.classify("", NodeItems.textKind(item), item.mediaId);
+        if (k != dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN) return dev.daylightstation.daylight.shellkit.Lexicon.of(k);
+        ShowContext show = NodeItems.context(item);
+        if (show.hasShow() || show.hasSeason()) {
+            dev.daylightstation.daylight.shellkit.Lexicon.Kind season = dev.daylightstation.daylight.shellkit.Lexicon.season(show.seasonTitle);
+            return dev.daylightstation.daylight.shellkit.Lexicon.of(season == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE ? season : dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW);
+        }
+        if (isVideo()) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN);
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(longForm() ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.AUDIOBOOK : dev.daylightstation.daylight.shellkit.Lexicon.Kind.ALBUM);
+    }
+
     /** The speed chip's state now (SpeedChip). {@code item}: an item with speed is loaded. */
     private SpeedChip speedChip(boolean item) {
-        if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone");
+        if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone", lexiconNow());
         MediaController c = controller;
         MediaItem now = c == null ? null : c.getCurrentMediaItem();
         askRemembered(now == null ? "" : now.mediaId, "", false);
-        return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName);
+        return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName, lexiconNow());
     }
 
     /**
@@ -225,15 +245,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** The open speed picker's two lines: what the target plays at, what home remembers for the course. */
-    private void paintSpeedLines() {
-        SpeedSheet s = speedSheet;
-        if (s == null) return;
-        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered));
-    }
-
     /** The speed control: "2×" in the bottom row's one style, amber only when the target plays at another rate. */
     private void paintSpeedChip(SpeedChip chip) {
         if (!chip.label.contentEquals(speedButton.getText())) speedButton.setText(chip.label);
+        speedWarn = chip.warn;
         paintChip(speedButton, chip.warn);
         speedButton.setContentDescription(chip.description);
     }
@@ -352,7 +367,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private String chapterName = "";
     /** Where the by-line row sits: {@link #BY_ABOVE} (an episode's course), under the title (music) or under the book line. */
     private int byLinePlace = BY_UNDER_TITLE;
-    private static final int BY_ABOVE = 0, BY_UNDER_TITLE = 1, BY_UNDER_ALBUM = 2;
+    private static final int BY_ABOVE = 0, BY_UNDER_TITLE = 1, BY_UNDER_ALBUM = 2, BY_MUSIC = 3;
+    /** Music's work over a movement's title ("PIANO CONCERTO NO. 1 IN E MINOR, OP. 11", phone 371); GONE elsewhere. */
+    private TextView workLine;
+    /** Music's album by itself, for its context line's tap ("" for none). */
+    private String namesAlbum = "";
     /** "Chapter 4 of 12 · 9 min left in chapter" for a chaptered book; reserved (blank) for other long items. */
     private TextView chapterLine;
     /** The current item's chapters (none for music, or a book without any). */
@@ -423,7 +442,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private boolean controlsDim;
     private LinearLayout transport, bottom;
     /** The header's view switcher (A: which device's session this phone shows) and the bottom row's WHERE (D: where it plays). */
-    private WhereChip viewChip, whereChip;
+    private WhereChip viewChip;
     /** Music's icon row: WHERE as its device's icon (the row has no room for a chip's words). */
     private ImageButton whereButton;
     private WaveformBar wave;
@@ -474,10 +493,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private LinearLayout deviceBox;
     private ImageButton volumeDownButton, volumeUpButton;
     /** The header's D-pad toggle ("D-pad", or "Player" while the pad is up), in search's place for a screen. */
-    private TextView padToggle;
+    private ImageButton padToggle;
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
     /** In the shuffle slot for long items: the speed ("1.2×"); music has no speed. */
     private TextView speedButton;
+    /** The speed's last warning, to repaint it when it moves between the chip row and the icon row. */
+    private boolean speedWarn;
     /** The amber line under the times when the target plays at another rate than the wanted one (SpeedChip). */
     private TextView speedLine;
     private FrameLayout leftEdgeBox, rightEdgeBox;
@@ -1156,10 +1177,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private void renderQualityBadge() {
         if (qualityBadge == null) return;
-        renderQualityChip();
+        renderQualitySlot();
         promptStepDown();
-        // The chip row's Quality chip says it there; the badge beside the times is for the icon row only.
-        String text = chipMode ? "" : qualityBadgeText();
+        String text = qualityBadgeText();
         if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
         qualityBadge.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         qualityBadge.setContentDescription(text.isEmpty() ? null : "Quality " + text + ". Change quality");
@@ -1818,8 +1838,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         finish();
     }
 
-    /** A screen's video poster frame once its bitmap is measured (height over width); 0 until then (ArtFrame). */
-    private float remoteArtRatio;
+    /** A video's art once its bitmap is measured (width over height, raw); 0 until then: the resolver's art shape. */
+    private float remoteArtWh;
     private boolean remoteArtBackdrop;
 
     /** The item's art: a video's landscape backdrop when it has one (ArtFrame.pick), else its cover. */
@@ -1830,11 +1850,36 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return url == null || url.isEmpty() ? null : Uri.parse(url);
     }
 
-    private float remoteArtPlaceholder() {
+    /**
+     * The presentation (Presentation, the owner's MECE table): every layout path asks this and nothing else for
+     * what the stage is. Idle: the start panel is up. The art's shape: a moving picture here its own; this phone's
+     * video before it plays the landscape box its picture will fill; else the art's measured shape.
+     */
+    private Presentation presentation() {
+        boolean idle = !startShownFor.isEmpty() && stage == Stage.ART;
+        return Presentation.of(artShape(), kindShape(), remote() ? Presentation.Place.SCREEN : Presentation.Place.PHONE, idle);
+    }
+
+    private MediaShape.Shape artShape() {
+        if (!isVideo()) return glyphShown ? MediaShape.Shape.NONE : MediaShape.Shape.SQUARE;
+        MediaController c = controller;
+        if (!remote() && videoStage.state() != VideoStage.State.HIDDEN) {
+            // A live picture keeps its own shape: portrait is vertical, anything else the landscape box (cropped to it).
+            androidx.media3.common.VideoSize size = c == null ? androidx.media3.common.VideoSize.UNKNOWN : c.getVideoSize();
+            float wh = size.width > 0 && size.height > 0 ? size.width * size.pixelWidthHeightRatio / size.height : 0f;
+            return wh > 0 && wh < 1f ? MediaShape.Shape.VERTICAL : MediaShape.Shape.LANDSCAPE;
+        }
+        if (!remote() && !audioOnlyHere()) return MediaShape.Shape.LANDSCAPE;
+        return remoteArtWh > 0 ? MediaShape.bucket(remoteArtWh, false) : MediaShape.Shape.NONE;
+    }
+
+    /** The item's own shape before its art is known: a film with no backdrop is its poster; other video landscape. */
+    private MediaShape.Shape kindShape() {
+        if (!isVideo()) return MediaShape.Shape.SQUARE;
         MediaController c = controller;
         MediaItem item = c == null ? null : c.getCurrentMediaItem();
         boolean film = item != null && item.mediaId != null && shareOf(item) == null;
-        return ArtFrame.placeholder(true, remoteArtBackdrop, film);
+        return ArtFrame.placeholder(true, remoteArtBackdrop, film) > 1f ? MediaShape.Shape.TALL : MediaShape.Shape.LANDSCAPE;
     }
 
     private void renderVideoStage() {
@@ -1852,8 +1897,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         videoSurface.setVisibility(VideoErrors.surfaceShows(state) ? View.VISIBLE : View.GONE);
         // A video at Audio only here: its art at its own shape (measured, 16:9 until then), not music's square.
         boolean artOnly = !video && audioOnlyHere();
-        artFrame.setRatio(remoteVideo || artOnly ? (remoteArtRatio > 0 ? remoteArtRatio : remoteArtPlaceholder())
-                : video ? VideoStage.frameRatio(size.width, size.height, size.pixelWidthHeightRatio) : 1f);
+        // The box's shape is the presentation's; a live picture keeps its own.
+        artFrame.setRatio(video && !remoteVideo ? VideoStage.frameRatio(size.width, size.height, size.pixelWidthHeightRatio)
+                : presentation().boxRatio(remoteArtWh));
         // A live picture keeps its shape; a drawn one (cover, still, poster) is cropped to the full-bleed box.
         artFrame.setLive(state != VideoStage.State.HIDDEN && !remoteVideo);
         placeMedia();
@@ -1986,6 +2032,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 strip.setVisibility(chrome.strip ? View.VISIBLE : View.GONE);
                 topBar.setVisibility(chrome.header ? View.VISIBLE : View.GONE);
             }
+            // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
+            leftoverUnder = null;
+        leftoverMode = -1;
+            render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
         textStage.setTwoPane(twoPane);
@@ -2212,7 +2262,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /** Fullscreen: the lines under the title and the status give way; the seek bar, title, transport and icons stay. */
     private void compactDeck() {
-        for (TextView v : new TextView[] { artistLine, albumLine, chapterLine, qualityLine, status }) v.setVisibility(View.GONE);
+        for (TextView v : new TextView[] { artistLine, albumLine, workLine, chapterLine, qualityLine, status }) v.setVisibility(View.GONE);
         // The deck's own height is what it pulls back out of the stage: keep it exact after any change.
         deck.removeOnLayoutChangeListener(deckFit);
         deck.removeOnLayoutChangeListener(errInset);
@@ -2523,7 +2573,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private boolean longForm() {
         MediaController c = controller;
-        if (c == null || c.getMediaItemCount() == 0) return false;
+        // A start the tap described: its face until it lands, whatever the player still holds (phone 378).
+        Starting s = starting;
+        if (s != null && s.faceKnown) return s.longFace();
+        // Before the player connects, the first frame's entry says it (phone 375: a poem's first frame was music's).
+        if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.longForm(remote());
         long d = c.getDuration();
         if (remote() && d == C.TIME_UNSET) return true;
         // A video is never long-form audio: it is the third kind (see kind()). Home's text kind
@@ -2535,7 +2589,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Whether the item playing is a video (the payload's flag, never its length). */
     private boolean isVideo() {
         MediaController c = controller;
-        return c != null && c.getMediaItemCount() > 0 && NodeItems.isVideo(c.getCurrentMediaItem());
+        Starting s = starting;
+        if (s != null && s.faceKnown) return s.video;
+        if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.video();
+        return NodeItems.isVideo(c.getCurrentMediaItem());
     }
 
     /** "video", "spoken" or "music": what the controls and the keep row follow. */
@@ -2561,6 +2618,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private boolean nextByCommand() {
         return !remote() && longForm() && controller != null && !can(Player.COMMAND_SEEK_TO_NEXT)
                 && controller.isSessionCommandAvailable(new SessionCommand(CarControls.NEXT_ACTION, Bundle.EMPTY));
+    }
+
+    /** As nextByCommand, for Previous (phone 377: a poem with nine before it had Previous dimmed). */
+    private boolean previousByCommand() {
+        return !remote() && longForm() && controller != null && !can(Player.COMMAND_SEEK_TO_PREVIOUS)
+                && controller.isSessionCommandAvailable(new SessionCommand(CarControls.PREV_ACTION, Bundle.EMPTY));
+    }
+
+    /** Previous works: it restarts the item, or goes to the one before it. */
+    private boolean canSkipPrevious() {
+        return can(Player.COMMAND_SEEK_TO_PREVIOUS) || previousByCommand();
     }
 
     private boolean canSkipNext() {
@@ -3097,9 +3165,226 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private final RenderLoop renderLoop = new RenderLoop(new RenderLoop.Poster() {
         @Override public void post(Runnable r) { main.post(r); }
         @Override public void postDelayed(Runnable r, long ms) { main.postDelayed(r, ms); }
-    }, this::renderNow);
+    }, () -> { renderNow(); placeStatus(); placeLeftover(); });
 
     private void render() { renderLoop.render(); }
+
+    /**
+     * The status line where the frame puts it (NowPlayingFrame.statusPlace, phone 369): over the leftover's foot
+     * with the deck under the stage; with the text stage up in one column, its own transport is at the stage's
+     * foot, so the line is the compact transport's, under the times, and the overlay is gone. After every render
+     * (which sets the overlay's words) and every change of stage or panes.
+     */
+    /** An episode's leftover, under its block; 0 elsewhere (NowPlayingFrame.rows, phone 370). */
+    private FrameLayout leftoverBelow;
+
+    /**
+     * An episode on the player face in one column: the leftover moves from over the block to under it, so the
+     * context line is 12 dp under the media (phone 370), and the status line lies over the leftover's foot there,
+     * 8 dp over the bar. Every other face and stage keeps the leftover above the block.
+     *
+     * <p>Weights only, one layout pass: the stage wraps the media at its own shape, the deck takes the rest, and in
+     * it the spacer under the block takes what the deck's rows leave. Nothing is measured (phone 371: reading the
+     * views' places and sizing the spacer in px fed back through the stage's weight and shook every frame). It sets
+     * params only when {@code under} flips, so a call from every render is a no-op.
+     */
+    private void placeLeftover() {
+        if (leftoverBelow == null || block == null || status == null || stageBox == null || deck == null) return;
+        // Video, one column: the leftover under the words, by weights (phone 371). Audio, one column (phone 372): a
+        // fixed stack, no leftover anywhere in it; the cover's square is what the deck leaves (AspectFrame's
+        // reserve, this measure pass), and past the width cap the player centres, so the slack is split above the
+        // cover and under the deck, never between lines.
+        // The mode is the presentation's (Presentation): 1 landscape, 2 cover or vertical, 4 poster, 3 the shelf.
+        boolean one = stage == Stage.ART && oneColumn() && deck.getParent() == player;
+        Presentation pres = presentation();
+        boolean shelf = one && pres.stageFills();
+        boolean audio = one && pres.stacked();
+        boolean poster = audio && pres.layout == Presentation.Layout.POSTER;
+        int mode = !one ? 0 : shelf ? 3 : poster ? 4 : audio ? 2 : 1;
+        if (!pres.describe().equals(presentedAs)) {
+            // A new case: its first settled frame is logged again (np.frame with its layout, shape, place and state).
+            presentedAs = pres.describe();
+            frameLogged = false;
+        }
+        if (leftoverMode == mode) return;
+        leftoverMode = mode;
+        boolean under = mode == 1;
+        leftoverUnder = under;
+        coverFits = audio;
+        player.setGravity(audio ? Gravity.CENTER_VERTICAL : Gravity.TOP);
+        if (deck.getParent() == player) {
+            // The shelf: the history fills what the remote leaves (and scrolls), the deck wraps the remote.
+            stageBox.setLayoutParams(one && !shelf ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
+            deck.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
+        }
+        // A poster's leftover holds its description's reserved lines over the status slot (fitDescription).
+        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1)
+                : new LinearLayout.LayoutParams(-1, poster ? -2 : audio ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0, 0));
+        LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
+        // Audio: the deck's own top padding (16 dp) is the cover-to-context gap; no margin on top of it (phone 374's
+        // settled frame had 32 dp there).
+        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : audio ? Math.max(0, dp(NowPlayingFrame.MUSIC_UNDER_COVER_DP) - deck.getPaddingTop()) : 0;
+        block.setLayoutParams(blockLp);
+        // A poster's description sits over the status slot in its leftover (fitDescription reserves its lines).
+        FrameLayout.LayoutParams descLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
+        descLp.topMargin = dp(8);
+        descLp.bottomMargin = poster ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0;
+        description.setLayoutParams(descLp);
+        block.setGravity(under ? Gravity.TOP : Gravity.BOTTOM | (audio ? Gravity.CENTER_HORIZONTAL : Gravity.START));
+        ViewGroup home = under || audio ? leftoverBelow : stageBox;
+        if (status.getParent() != home) ((ViewGroup) status.getParent()).removeView(status);
+        // Audio: the status line in the 20 dp between the artist and the bar, centred (a poster's at the leftover's
+        // foot, under its description); else over the leftover's foot.
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, poster ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+                : audio ? Gravity.CENTER : Gravity.BOTTOM | Gravity.START);
+        lp.bottomMargin = audio ? 0 : dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
+        if (status.getParent() == null) home.addView(status, lp); else status.setLayoutParams(lp);
+        status.setGravity(audio ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        // Audio: the 20 dp status slot is the whole artist-to-bar gap; the seek row adds none (it added 8).
+        LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) seekRow.getLayoutParams();
+        int seekTop = audio ? 0 : layoutMode.overlaysControls() ? dp(Space.XS) : dp(NowPlayingFrame.GAP_STATUS_DP);
+        if (sl.topMargin != seekTop) { sl.topMargin = seekTop; seekRow.setLayoutParams(sl); }
+        placeMedia();
+        fitDescription();
+    }
+
+    /** Audio in one column: the player sizes the cover from the deck's real height (fitCover). */
+    private boolean coverFits;
+
+    /**
+     * Audio in one column (phone 373), in the player's own measure pass: the deck is measured as it will be laid
+     * out (no weights in it, so its height is its content's), and the cover's side is min(the width cap, the
+     * player's height less the deck and the 12 dp under the header). The stage is set to exactly that box, so no
+     * other child of the stage adds height and no slack is left while the width cap is not reached; past it the
+     * player centres the two. Real measured heights, no estimate, nothing read after layout.
+     */
+    private void fitCover(LinearLayout p, int w, int h) {
+        if (artFrame == null || stageBox == null || deck == null) return;
+        LinearLayout.LayoutParams stageLp = (LinearLayout.LayoutParams) stageBox.getLayoutParams();
+        if (!coverFits || deck.getParent() != p || View.MeasureSpec.getMode(h) == View.MeasureSpec.UNSPECIFIED) {
+            artFrame.setSideQuiet(0);
+            if (stageLp != null && stageLp.height > 0) stageLp.height = -2;
+            return;
+        }
+        int height = View.MeasureSpec.getSize(h) - p.getPaddingTop() - p.getPaddingBottom();
+        int width = View.MeasureSpec.getSize(w) - p.getPaddingLeft() - p.getPaddingRight();
+        LinearLayout.LayoutParams dl = (LinearLayout.LayoutParams) deck.getLayoutParams();
+        deck.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, width - dl.leftMargin - dl.rightMargin), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Math.max(0, height), View.MeasureSpec.AT_MOST));
+        int deckH = deck.getMeasuredHeight() + dl.topMargin + dl.bottomMargin;
+        int top = dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP);
+        // The box's height: what the deck leaves, at the presentation's shape (Presentation.stackHeight).
+        int sideNow = Presentation.stackHeight(width + col.getPaddingLeft() + col.getPaddingRight(), dp(MediaShape.INSET_DP), height, deckH, top,
+                presentation().boxRatio(remoteArtWh));
+        artFrame.setSideQuiet(Math.max(1, sideNow));
+        if (stageLp != null) stageLp.height = Math.max(0, sideNow) + top;
+    }
+
+    /** placeLeftover's last mode: 0 elsewhere, 1 landscape, 2 cover or vertical, 3 the shelf, 4 poster; -1 none yet. */
+    private int leftoverMode = -1;
+    /** The presentation last laid out (Presentation.describe). */
+    private String presentedAs = "";
+
+    /** The episode's description in the leftover (phone 371): home's about summary, asked once per item. */
+    private TextView description;
+    private String descriptionText = "", descriptionFor = "";
+
+    /**
+     * The description's lines: what fits the leftover's height (its weight's) over the status line's reserved slot
+     * (its line and the 8 dp to the bar, kept even when it says nothing) and 8 dp under the title; under two lines
+     * it is GONE inside the box. It sets the description's lines only, never the box's size.
+     */
+    private void fitDescription() {
+        if (description == null || leftoverBelow == null || status == null) return;
+        // A poster (Presentation.POSTER): the description's lines are reserved from the first frame, centred under
+        // the block, over the status slot; the poster takes what is left, so nothing moves when the words arrive.
+        boolean poster = leftoverMode == 4;
+        description.setGravity(poster ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        if (poster) {
+            if (!TextUtils.equals(description.getText(), descriptionText)) description.setText(descriptionText);
+            if (description.getMaxLines() != NowPlayingFrame.POSTER_DESCRIPTION_LINES) description.setLines(NowPlayingFrame.POSTER_DESCRIPTION_LINES);
+            if (description.getVisibility() != View.VISIBLE) description.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (description.getMinLines() > 0) description.setMinLines(0);
+        boolean shows = NowPlayingFrame.describes(detailFace, Boolean.TRUE.equals(leftoverUnder)) && !descriptionText.isEmpty();
+        int lines = shows ? NowPlayingFrame.descriptionLines(leftoverBelow.getHeight(),
+                status.getLineHeight() + dp(NowPlayingFrame.GAP_BLOCK_BAR_DP), dp(8), description.getLineHeight()) : 0;
+        if (lines == 0) {
+            if (description.getVisibility() != View.GONE) description.setVisibility(View.GONE);
+            return;
+        }
+        if (!TextUtils.equals(description.getText(), descriptionText)) description.setText(descriptionText);
+        if (description.getMaxLines() != lines) description.setMaxLines(lines);
+        if (description.getVisibility() != View.VISIBLE) description.setVisibility(View.VISIBLE);
+    }
+
+    /** A film's year (its metadata) and rating (home's about: its content rating, "PG"); the film line's halves. */
+    private int filmYear;
+    private String filmRating = "";
+
+    /** The film line, "2020 · PG"; its place kept (INVISIBLE) while it has nothing to say. */
+    private void paintFilmLine() {
+        if (detailFace != NowPlayingFrame.Face.MOVIE) return;
+        String line = NowPlayingFrame.movieLine(filmYear, filmRating);
+        if (!TextUtils.equals(albumLine.getText(), line)) albumLine.setText(line);
+        int v = line.isEmpty() ? View.INVISIBLE : View.VISIBLE;
+        if (albumLine.getVisibility() != v) albumLine.setVisibility(v);
+    }
+
+    /**
+     * Asks home once for the playing video's about (the payload's video about): its summary for the description and,
+     * for a film, its content rating for the film line. Nothing shows when it has none.
+     */
+    private void askDescription(String cid) {
+        if (cid == null || cid.isEmpty() || cid.equals(descriptionFor)) return;
+        descriptionFor = cid;
+        descriptionText = "";
+        filmRating = "";
+        fitDescription();
+        detailIo.execute(() -> {
+            String got = "", rated = "";
+            int year = 0;
+            try {
+                JSONObject about = new JSONObject(media.aboutVideo(cid, 4000)).optJSONObject("about");
+                got = about == null ? "" : about.optString("summary", "").trim().replaceAll("\\s+", " ");
+                rated = about == null ? "" : about.optString("contentRating", "").trim();
+                year = about == null ? 0 : about.optInt("year", 0);
+            } catch (Exception none) { /* no description: nothing shows */ }
+            final String words = got, rating = rated;
+            final int y = year;
+            main.post(() -> {
+                if (isFinishing() || !cid.equals(descriptionFor)) return;
+                descriptionText = words;
+                filmRating = rating;
+                if (filmYear <= 0 && y > 0) filmYear = y;
+                paintFilmLine();
+                fitDescription();
+            });
+        });
+    }
+
+    /** The playing episode's own page (not its season's): its id within its season, as a season page opens it. */
+    private void openEpisodePage() {
+        if (descriptionFor.isEmpty()) return;
+        String season = namesContext == null ? "" : namesContext.seasonId;
+        String id = "p:" + descriptionFor + (season.isEmpty() ? "" : "|" + season);
+        CharSequence name = title == null ? "" : title.getText();
+        note("player.view-context", "level", "episode", "target", remote() ? "screen" : "local");
+        if (remote()) BrowseActivity.openOn(this, id, "episode", name.toString(), "", target, targetName);
+        else BrowseActivity.open(this, "level", id, "episode", name.toString(), "", "");
+    }
+
+    /** What placeLeftover last set (null: not yet, or the panes reset the params). */
+    private Boolean leftoverUnder;
+
+    private void placeStatus() {
+        if (status == null || textStage == null) return;
+        boolean underTimes = NowPlayingFrame.statusPlace(stage == Stage.TEXT && !twoPane) == NowPlayingFrame.Place.UNDER_TEXT_TIMES;
+        boolean speaking = status.getVisibility() == View.VISIBLE && status.getText().length() > 0;
+        textStage.transport().setStatus(underTimes && speaking ? status.getText() : "", status.getCurrentTextColor());
+        if (underTimes && status.getVisibility() != View.GONE) status.setVisibility(View.GONE);
+    }
 
     private void renderNow() {
         pullIfAsked();
@@ -3165,7 +3450,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             rightEdgeBox.setVisibility(sf.jumps ? View.VISIBLE : View.INVISIBLE);
             shuffleButton.setVisibility(sf.controls.shuffle ? View.VISIBLE : View.GONE);
             speedButton.setVisibility(sf.controls.speed ? View.VISIBLE : View.GONE);
-            if (sf.controls.speed) paintSpeedChip(SpeedChip.of(startSpeed(begun), -1f, -1f, false, targetName));
+            if (sf.controls.speed) paintSpeedChip(SpeedChip.of(startSpeed(begun), -1f, -1f, false, targetName, lexiconNow()));
             showSpeedLine(null);
             repeatButton.setVisibility(sf.controls.repeat ? View.VISIBLE : View.GONE);
             placeShuffle(ShuffleControl.Slot.SHUFFLE);
@@ -3183,8 +3468,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 textStage.transport().update(playingOld, playingOld, false, false, false, false, false,
                         LongForm.speedLabel(speed), Math.abs(speed - 1f) > 0.001f);
             } else if (stage != Stage.ART) setStage(Stage.ART);
-            if (sf.quality) show(qualityLine, null);
-            else { qualityLine.setText(""); qualityLine.setVisibility(View.GONE); }
+            qualityLine.setText("");
+            qualityLine.setVisibility(View.GONE);
             lyricsBadge.setVisibility(View.GONE);
             // The chapter line is reserved only for a long item, as the playing frame does (music has none).
             if (chapterLine != null) { chapterLine.setText(""); chapterLine.setVisibility(begun.longForm && !remote() ? View.INVISIBLE : View.GONE); }
@@ -3197,8 +3482,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             // transport); the start shows them again, with the ring. A screen's player face never hid them.
             title.setVisibility(View.VISIBLE);
             showPlayerRows(true);
-            useChipRow(sf.controls.speed && begun.textKind.isEmpty());
-            renderChips(false);
             renderArtwork(begun.art.isEmpty() ? null : Uri.parse(begun.art), true);
             renderTargets();
             tickPosition();
@@ -3239,7 +3522,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         } else {
             namesMeta = null;
             namesContext = ShowContext.NONE;
-            setNameLine(offScreen ? targetName + " is off" : "Nothing playing", false);
+            // Idle says nothing (phone 375): the screen's name is in the header, its start panel below.
+            setNameLine(offScreen ? targetName + " is off" : "", false);
             show(artistLine, null);
             show(albumLine, null);
             setLinks(null);
@@ -3295,20 +3579,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean playing = active(c);
         drawPlayPause(playing, PlayCue.between(remote() ? remoteStatus : "", false, bufferingToPlay(c)));
         enable(playPause, hasItem && can(Player.COMMAND_PLAY_PAUSE));
-        enable(prev, hasItem && can(Player.COMMAND_SEEK_TO_PREVIOUS));
+        enable(prev, hasItem && canSkipPrevious());
         // A chaptered book: Next goes to the next chapter (the last chapter falls back to the queue's rule).
         MediaController cc = controller;
         boolean chapterNext = !chapters.isEmpty() && !remote() && cc != null && chapters.nextStart(cc.getCurrentPosition()) >= 0;
         boolean hasNext = canSkipNext() || chapterNext;
-        enable(next, hasNext);
-        // Nothing after it in the queue: Next is hidden, never greyed, and keeps its place so play does not move.
+        // Nothing after it in the queue: Next is dimmed, never a hole (phone 371): the transport stays symmetric.
         // Previous stays: it restarts the item.
+        enable(next, NowPlayingFrame.nextEnabled(hasNext));
         next.setVisibility(NowPlayingFrame.nextShown(hasNext) ? View.VISIBLE : View.INVISIBLE);
         if (isVideo()) next.setContentDescription(TransportRow.forVideo(canSkipNext(), remote()).nextDescription);
 
         // Spoken word and video seek (±30 s, speed); music shuffles. The kind decides, not the length.
         MediaKind.Controls set = MediaKind.controls(kind());
-        boolean jumps = set.jumps;
+        // Audio (phone 374): the kind picks the ±skips (NowPlayingFrame.audioJumps); video keeps its kind's.
+        boolean jumps = hasItem && !isVideo() ? NowPlayingFrame.audioJumps(audioKindNow()) : set.jumps;
         leftEdgeBox.setVisibility(jumps ? View.VISIBLE : View.INVISIBLE);
         rightEdgeBox.setVisibility(jumps ? View.VISIBLE : View.INVISIBLE);
         enable(leftEdgeBox, jumps && can(Player.COMMAND_SEEK_BACK));
@@ -3337,7 +3622,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
         showSpeedLine(hasItem && jumps ? chip : null);
-        paintSpeedLines();
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
                 mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat, off");
@@ -3352,8 +3636,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // their state is drawn after loadDetail below, once the text stage holds this item.
         String textKind = hasItem ? NodeItems.textKind(c.getCurrentMediaItem()) : "";
         boolean textItem = !textKind.isEmpty();
-        useChipRow(jumps && !textItem);
-        renderChips(hasItem);
+        renderQualitySlot();
         boolean lyricsBadgeShown = hasItem && !textItem && Chrome.showsLyrics(kind()) && !lyrics.isEmpty() && !jumps;
         // A book, a talk, a course or a video: no repeat and no lyrics; speed, ±30 s and sleep stay.
         repeatButton.setVisibility(set.repeat ? View.VISIBLE : View.GONE);
@@ -3379,6 +3662,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (textNone) textButton.setAlpha(0.38f);
         else if (stage != Stage.TEXT && textHere && textStage.hasText()) textButton.setImageTintList(ColorStateList.valueOf(theme.ink));
         textButton.setVisibility(textItem ? View.VISIBLE : View.GONE);
+        rowTextItem = textItem;
+        paintIconRow(hasItem, textItem);
         if (textItem != badgeIsText) {
             badgeIsText = textItem;
             lyricsBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(textItem ? R.drawable.daylight_np_text : R.drawable.daylight_np_lyrics, 0, 0, 0);
@@ -3387,11 +3672,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
         lyricsBadge.setText(textItem ? TextWords.TEXT : lyrics.synced ? "Lyrics" : "Lyrics (text)");
         boolean textBadgeShown = textHere && textStage.hasText();
-        lyricsBadge.setVisibility((lyricsBadgeShown || textBadgeShown) && stage == Stage.ART ? View.VISIBLE : View.GONE);
+        // No pill over the art (phone 374): Text is its icon-row slot, lyrics a ⋮ row.
+        lyricsBadge.setVisibility(View.GONE);
         if (textItem) {
             textStage.setHeader(meta.title != null ? meta.title : meta.displayTitle, meta.artist != null ? meta.artist : meta.albumTitle);
             float sp = c.getPlaybackParameters().speed;
-            textStage.transport().update(playing, hasItem && can(Player.COMMAND_PLAY_PAUSE), hasItem && can(Player.COMMAND_SEEK_TO_PREVIOUS),
+            textStage.transport().update(playing, hasItem && can(Player.COMMAND_PLAY_PAUSE), hasItem && canSkipPrevious(),
                     canSkipNext() || chapterNext, jumps && can(Player.COMMAND_SEEK_BACK), jumps && can(Player.COMMAND_SEEK_FORWARD),
                     speedOk, LongForm.speedLabel(sp), Math.abs(sp - 1f) > 0.001f);
         }
@@ -3427,9 +3713,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         show(albumLine, null);
         showStart("");
         statusIsSleep = false;
-        String line = f.line(remote() ? targetName : "");
+        String line = f.statusLine(remote() ? targetName : "", !remote());
         status.setText(line);
-        status.setVisibility(View.VISIBLE);
+        status.setVisibility(line.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         status.setContentDescription(line);
         drawPlayPause(e.playing, false);
         enable(playPause, false);
@@ -3478,29 +3764,79 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         SeriesLine series = namesSeries;
         ContextBlock block = ContextBlock.of(series, namesContext, by);
         NowPlayingFrame.Face face = NowPlayingFrame.face(isVideo(), block.episode(), book);
+        // An episode's section: the words before " - " its season's other episodes share (TitleParts, phone 370).
+        TitleParts parts = block.episode() ? TitleParts.split(name == null ? "" : name.toString(), siblingTitles()) : null;
+        namesSection = parts == null ? "" : parts.section;
         styleDetail(face);
         if (block.episode()) {
-            // An episode, here or on a screen (the frame of 2026-12-11): the course (muted) over the title, then
-            // "Episode 2 of 31 · <season>". The course opens the show, the season the season.
+            // An episode, here or on a screen (phone 370): parent to child. "How to Talk to Kids · Episode 2 of 31 ›"
+            // (muted, taps up to the parent), the section when there is one, then the title. No grandparent here.
             placeByLine(BY_ABOVE);
-            setNameLine(name == null ? "" : name, true);
-            show(artistLine, linkWords(block.course, "", block.marked(ContextBlock.Line.COURSE)));
-            show(albumLine, placeLine(block));
+            workLine.setVisibility(View.GONE);
+            setNameLine(parts.title, true);
+            boolean opens = block.contextTap() != ContextBlock.Opens.NONE;
+            show(artistLine, block.contextLine().isEmpty() ? "" : block.contextLine() + (opens ? ContextBlock.MARK : ""));
+            albumLine.setText(parts.section);
+            albumLine.setVisibility(parts.split() ? View.VISIBLE : View.GONE);
             setLinks(block);
+            MediaItem playing = controller == null ? null : controller.getCurrentMediaItem();
+            askDescription(playing == null ? "" : BrowseActivity.contentIdOf(playing.mediaId));
             return;
         }
+        if (albumLine.getVisibility() == View.GONE) albumLine.setVisibility(View.INVISIBLE);
+        if (face == NowPlayingFrame.Face.SPOKEN) {
+            // Spoken word (phone 374): the same stack as music. The book or collection, the section (a poem's
+            // remedy), the part or item, the author.
+            TitleLines l = TitleLines.of(true, chapterName, name == null ? "" : name.toString(), album, by, 0);
+            boolean poems = NowPlayingFrame.audioKind(face, dev.daylightstation.daylight.shellkit.Lexicon.classify("",
+                    namesTextKind(), namesMediaId())) == NowPlayingFrame.AudioKind.POEMS;
+            namesSection = poems ? l.by : "";
+            namesAlbum = l.album;
+            placeByLine(BY_MUSIC);
+            setNameLine(l.title, false);
+            show(albumLine, l.album);
+            workLine.setText(namesSection);
+            workLine.setVisibility(namesSection.isEmpty() ? View.GONE : View.VISIBLE);
+            show(artistLine, poems ? "" : l.by);
+            setLinks(null);
+            reserveBlock(face);
+            return;
+        }
+        if (face == NowPlayingFrame.Face.MUSIC) {
+            // A track (phone 371), parent to child: "Album · Track 3 of 12" (muted, taps to the album), a classical
+            // work over its movement (TitleParts), the title, then the artist (taps to the artist). No format line.
+            TitleParts tp = TitleParts.split(name == null ? "" : name.toString(), siblingTitles());
+            namesSection = tp.section;
+            namesAlbum = album.trim();
+            int n = meta.trackNumber == null ? 0 : meta.trackNumber, of = meta.totalTrackCount == null ? 0 : meta.totalTrackCount;
+            placeByLine(BY_MUSIC);
+            setNameLine(tp.title.isEmpty() ? namesAlbum : tp.title, false);
+            show(albumLine, NowPlayingFrame.musicContext(namesAlbum, n, of));
+            workLine.setText(tp.section);
+            workLine.setVisibility(tp.split() ? View.VISIBLE : View.GONE);
+            show(artistLine, TitleLines.same(by.trim(), namesAlbum) ? "" : by.trim());
+            setLinks(null);
+            reserveBlock(face);
+            return;
+        }
+        namesAlbum = "";
+        workLine.setVisibility(View.GONE);
         if (face == NowPlayingFrame.Face.MOVIE) {
-            // A film: its title, then "1990 · 1 h 43 min" (meta, muted). No cast line: the by-line row is gone.
+            // A film: its title, then "2020 · PG" (meta, muted; never its length, the times say it), the description
+            // under it (askDescription: home's about, which also gives the rating). The line keeps its place while
+            // the rating is asked for, so nothing moves when it lands.
             MediaController c = controller;
-            long length = c == null || c.getDuration() == C.TIME_UNSET ? 0 : c.getDuration();
             placeByLine(BY_UNDER_TITLE);
             setNameLine(name == null ? "" : name, true);
             artistLine.setText("");
             artistLine.setVisibility(View.GONE);
-            show(albumLine, NowPlayingFrame.movieLine(y == null ? 0 : y, length));
+            filmYear = y == null ? 0 : y;
+            paintFilmLine();
             setLinks(null);
             lineTarget(albumLine, false);
             albumLine.setClickable(false);
+            MediaItem playing = c == null ? null : c.getCurrentMediaItem();
+            askDescription(playing == null ? "" : BrowseActivity.contentIdOf(playing.mediaId));
             return;
         }
         TitleLines l = TitleLines.of(book, book ? chapterName : "", name == null ? "" : name.toString(),
@@ -3516,26 +3852,31 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // and every line under it (2026-11-27, Inferno).
     }
 
-    /** "Episode 10 of 31 · How to Talk to Kids ›": the place muted, the season in ink with a small mark when it opens. */
-    private CharSequence placeLine(ContextBlock b) {
-        if (b.place.isEmpty()) return linkWords(b.detail, "", b.marked(ContextBlock.Line.EPISODE));
-        return linkWords(b.detail, b.place, b.marked(ContextBlock.Line.EPISODE));
+    private String namesTextKind() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        return item == null ? "" : NodeItems.textKind(item);
     }
 
-    /**
-     * A line of the context block: {@code lead} muted ("Episode 2 of 31 · "), then {@code words}; words that open a
-     * page are in ink with a muted " ›" after them (the affordance: no underline, no chip).
-     */
-    private CharSequence linkWords(String words, String lead, boolean opens) {
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        if (!lead.isEmpty()) b.append(lead).append(words.isEmpty() ? "" : ContextBlock.SEPARATOR);
-        int from = b.length();
-        b.append(words);
-        if (opens && !words.isEmpty()) {
-            b.setSpan(new android.text.style.ForegroundColorSpan(theme.ink), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            b.append(ContextBlock.MARK);
+    private String namesMediaId() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        return item == null ? "" : item.mediaId;
+    }
+
+    /** An episode's section shown now ("" for none): the block reserves its line only when there is one. */
+    private String namesSection = "";
+
+    /** The titles of what is queued (this season, as the screen or this phone has it): TitleParts' siblings. */
+    private List<String> siblingTitles() {
+        List<String> out = new ArrayList<>();
+        MediaController c = controller;
+        if (c == null) return out;
+        for (int i = 0, n = Math.min(c.getMediaItemCount(), 300); i < n; i++) {
+            CharSequence t = c.getMediaItemAt(i).mediaMetadata.title;
+            if (t != null) out.add(t.toString());
         }
-        return b;
+        return out;
     }
 
     /** The episode whose course and season lines open pages (ContextBlock), or null: a sleeve's lines look up by name. */
@@ -3555,16 +3896,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
         }
         links = b;
-        boolean course = b != null ? b.marked(ContextBlock.Line.COURSE) : !remote() && !TextUtils.isEmpty(artistLine.getText());
-        boolean season = b != null ? b.marked(ContextBlock.Line.EPISODE) : !remote() && !TextUtils.isEmpty(albumLine.getText());
+        // An episode's context line taps up to the parent it names; its section line is words only (phone 370).
+        ContextBlock.Opens up = b == null ? ContextBlock.Opens.NONE : b.contextTap();
+        boolean course = b != null ? up != ContextBlock.Opens.NONE : !remote() && !TextUtils.isEmpty(artistLine.getText());
+        boolean season = b == null && !remote() && !TextUtils.isEmpty(albumLine.getText());
         lineTarget(artistLine, course);
         lineTarget(albumLine, season);
-        artistLine.setContentDescription(b != null && b.courseOpens ? b.course + ". Open the course" : null);
-        albumLine.setContentDescription(b != null && b.seasonOpens ? b.episodeLine() + ". Open the season" : null);
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind level = up == ContextBlock.Opens.SEASON
+                ? dev.daylightstation.daylight.shellkit.Lexicon.season(b.detail) : dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW;
+        artistLine.setContentDescription(up != ContextBlock.Opens.NONE ? b.contextLine() + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(level).openThe() : null);
+        albumLine.setContentDescription(null);
     }
 
     private void lineTarget(TextView line, boolean tappable) {
-        int h = tappable ? dp(NowPlayingFrame.TARGET_DP) : 0;
+        // Music's lines are a fixed, tight stack (phone 372): tappable at their text's height.
+        int h = tappable && isVideo() ? dp(NowPlayingFrame.TARGET_DP) : 0;
         if (line.getMinHeight() != h) line.setMinHeight(h);
         line.setClickable(tappable);
     }
@@ -3572,31 +3918,124 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The face whose detail size the album line has (a film's year and length are meta, 13 sp). */
     private NowPlayingFrame.Face detailFace;
 
+    /**
+     * The face now: the names' face once they are drawn, else the queue item's own (its text kind and length,
+     * phone 374: the first draw called a poem music and then moved when the names arrived).
+     */
+    private NowPlayingFrame.Face faceNow() {
+        return detailFace != null ? detailFace : NowPlayingFrame.face(isVideo(), false, longForm());
+    }
+
     private void styleDetail(NowPlayingFrame.Face face) {
+        if (face != detailFace && theme != null) {
+            detailFace = face;
+            styleFaceLines(face);
+        }
         reserveBlock(face);
-        if (face == detailFace || theme == null) return;
-        detailFace = face;
-        npStyle(albumLine, NowPlayingFrame.detailSp(face), theme.inkMuted, false);
+    }
+
+    /**
+     * The lines around the title for a face. An episode (phone 370): the context line 14 sp muted on one line, the
+     * section 12 sp caps in the accent (the owner's call over the muted-only rule). Elsewhere the by-line 15 sp
+     * muted and the detail line at its face's size.
+     */
+    private void styleFaceLines(NowPlayingFrame.Face face) {
+        if (theme == null) return;
+        boolean episode = face == NowPlayingFrame.Face.EPISODE;
+        if (face == NowPlayingFrame.Face.MUSIC || face == NowPlayingFrame.Face.SPOKEN) {
+            // Music (phone 371): the context 14 sp muted on one line, the work 12 sp caps accent, the artist 16 sp.
+            npStyle(albumLine, NowPlayingFrame.CONTEXT_SP, theme.inkMuted, false);
+            albumLine.setAllCaps(false);
+            albumLine.setLetterSpacing(0f);
+            albumLine.setSingleLine(true);
+            albumLine.setEllipsize(TextUtils.TruncateAt.END);
+            npStyle(artistLine, NowPlayingFrame.ARTIST_SP, theme.inkMuted, false);
+            artistLine.setSingleLine(true);
+            artistLine.setEllipsize(TextUtils.TruncateAt.END);
+            styleWork();
+            return;
+        }
+        styleWork();
+        npStyle(artistLine, episode ? NowPlayingFrame.CONTEXT_SP : NowPlayingFrame.SECONDARY_SP, theme.inkMuted, false);
+        artistLine.setSingleLine(episode);
+        artistLine.setEllipsize(episode ? TextUtils.TruncateAt.END : null);
+        if (episode) {
+            npStyle(albumLine, NowPlayingFrame.SECTION_SP, theme.primary, true);
+            albumLine.setAllCaps(true);
+            albumLine.setLetterSpacing(0.06f);
+            albumLine.setSingleLine(true);
+            albumLine.setEllipsize(TextUtils.TruncateAt.END);
+        } else {
+            npStyle(albumLine, NowPlayingFrame.detailSp(face), theme.inkMuted, false);
+            albumLine.setAllCaps(false);
+            albumLine.setLetterSpacing(0f);
+        }
+    }
+
+    /** Music's lines centred with their fixed gaps (phone 372); every other face's start-aligned, no gaps. */
+    /**
+     * The audio stack (phone 374): every item without a moving picture, whatever its kind, is centred with the same
+     * gaps by place (context, 4, section, 2, title, 4, person), whichever line holds which words. Video's is
+     * start-aligned with no gaps.
+     */
+    private void alignBlock(boolean audio) {
+        int g = audio ? Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL : Gravity.START | Gravity.CENTER_VERTICAL;
+        int[] gaps = { 0, NowPlayingFrame.MUSIC_GAP_WORK_DP, NowPlayingFrame.MUSIC_GAP_TITLE_DP, NowPlayingFrame.MUSIC_GAP_ARTIST_DP };
+        for (int i = 0; i < block.getChildCount(); i++) {
+            TextView t = (TextView) block.getChildAt(i);
+            if (t.getGravity() != g) t.setGravity(g);
+            int a = audio ? View.TEXT_ALIGNMENT_CENTER : View.TEXT_ALIGNMENT_GRAVITY;
+            if (t.getTextAlignment() != a) t.setTextAlignment(a);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
+            int top = audio && i < gaps.length ? dp(gaps[i]) : 0;
+            if (lp != null && lp.topMargin != top) { lp.topMargin = top; t.setLayoutParams(lp); }
+        }
+    }
+
+    /** The audio kind now (NowPlayingFrame.AudioKind): from the face and the lexicon; it picks slots and words only. */
+    private NowPlayingFrame.AudioKind audioKindNow() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind k = item == null ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN
+                : dev.daylightstation.daylight.shellkit.Lexicon.classify("", NodeItems.textKind(item), item.mediaId);
+        return NowPlayingFrame.audioKind(faceNow(), k);
+    }
+
+    private void styleWork() {
+        npStyle(workLine, NowPlayingFrame.SECTION_SP, theme.primary, true);
+        workLine.setAllCaps(true);
+        workLine.setLetterSpacing(0.06f);
+        workLine.setSingleLine(true);
+        workLine.setEllipsize(TextUtils.TruncateAt.END);
     }
 
     /** The block's reserved height for a face (NowPlayingFrame.blockPx): the title's most lines, a link's 48 dp. */
     private void reserveBlock(NowPlayingFrame.Face face) {
         if (block == null) return;
+        boolean audio = !isVideo();
+        alignBlock(audio);
+        if (audio) {
+            // Every audio kind (phone 374): every line's real height by place, from the first frame; a late or
+            // absent line never moves anything.
+            // By role, never by which view holds it or whether it is styled yet (phone 374's first draw reserved
+            // 101 dp with the lines still in the old order, then 111): real TextView metrics at each role's style.
+            int h = NowPlayingFrame.musicStackPx(roleLineHeight(NowPlayingFrame.CONTEXT_SP, false), roleLineHeight(NowPlayingFrame.SECTION_SP, true),
+                    roleLineHeight(NowPlayingFrame.TITLE_SP, true), roleLineHeight(NowPlayingFrame.ARTIST_SP, false),
+                    getResources().getDisplayMetrics().density);
+            if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
+            return;
+        }
         ContextBlock b = face == NowPlayingFrame.Face.EPISODE ? ContextBlock.of(namesSeries, namesContext, namesBy) : null;
-        int lines = TitleLines.titleMaxLines(face == NowPlayingFrame.Face.EPISODE || face == NowPlayingFrame.Face.MOVIE);
+        int lines = NowPlayingFrame.TITLE_LINES;
         int h = NowPlayingFrame.blockPx(face, lines, title.getLineHeight(), artistLine.getLineHeight(), dp(NowPlayingFrame.TARGET_DP),
-                b != null && b.marked(ContextBlock.Line.COURSE), b != null && b.marked(ContextBlock.Line.EPISODE));
+                b != null ? b.contextTap() != ContextBlock.Opens.NONE : face == NowPlayingFrame.Face.MUSIC && !remote(),
+                namesSection.isEmpty() ? 0 : (face == NowPlayingFrame.Face.MUSIC ? workLine : albumLine).getLineHeight());
         if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
     }
 
-    /** The title, set only when it changed (a reset restarts the marquee). {@code episode}: it wraps as a video's does. */
+    /** The title, set only when it changed: two lines at most with an ellipsis for every kind (phone 371). */
     private void setNameLine(CharSequence text, boolean episode) {
-        int lines = TitleLines.titleMaxLines(episode || isVideo());
-        if (title.getMaxLines() != lines) {
-            title.setSingleLine(lines == 1);
-            if (lines > 1) { title.setMaxLines(lines); title.setEllipsize(TextUtils.TruncateAt.END); }
-            else { title.setEllipsize(TextUtils.TruncateAt.MARQUEE); title.setSelected(true); }
-        }
+        if (title.getMaxLines() != NowPlayingFrame.TITLE_LINES) title.setMaxLines(NowPlayingFrame.TITLE_LINES);
         if (!TextUtils.equals(title.getText(), text)) title.setText(text);
     }
 
@@ -3607,10 +4046,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         byLinePlace = place;
         ViewGroup box = (ViewGroup) artistLine.getParent();
         if (box == null) return;
-        box.removeView(artistLine);
-        int at = place == BY_ABOVE ? box.indexOfChild(title) : place == BY_UNDER_TITLE ? box.indexOfChild(title) + 1
-                : box.indexOfChild(albumLine) + 1;
-        box.addView(artistLine, at);
+        // An episode reads parent to child (phone 370): the context, the section, then the title.
+        View[] order = place == BY_ABOVE ? new View[] { artistLine, albumLine, title, workLine }
+                : place == BY_MUSIC ? new View[] { albumLine, workLine, title, artistLine }
+                : place == BY_UNDER_TITLE ? new View[] { title, artistLine, albumLine, workLine } : new View[] { title, albumLine, artistLine, workLine };
+        for (View v : order) box.removeView(v);
+        for (View v : order) box.addView(v);
     }
 
     /**
@@ -3627,10 +4068,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return b;
     }
 
-    /** The quality line is music's: a book, talk, course or video has none (and keeps no space for it). */
+    /** The format (MP3 · 320 kbps · 44.1 kHz) is a technical fact: in ⋮'s details, never in the stack (phone 371). */
     private void showQuality() {
-        if (!Chrome.showsQuality(kind())) { qualityLine.setText(""); qualityLine.setVisibility(View.GONE); return; }
-        show(qualityLine, quality);
+        qualityLine.setText("");
+        qualityLine.setVisibility(View.GONE);
     }
 
     /** "All Eyez On Me (1996)", the album alone, or the year alone. */
@@ -4022,7 +4463,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         detailWant = id;
         // A text item has its text in lyrics' place: its lyrics are never asked for.
         final String textKind = id.isEmpty() ? "" : NodeItems.textKind(item);
-        wave.setSamples(null);
+        // Between items (phone 374): the bar keeps its frame and the last peaks, dimmed, at the start; one swap
+        // when this item's peaks land (WaveformBar.hold). Never a flat line and back on every skip.
+        wave.hold();
         quality = "";
         showQuality();
         lyrics = TrackDetail.Lyrics.NONE;
@@ -4054,16 +4497,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
             Log.i(TAG, "now playing detail: text held across a recreate");
         } else if (TextStage.Rules.asks(id, before, textKind)) askText(id, fromTextStage);
-        if (id.isEmpty()) return;
+        if (id.isEmpty()) { wave.setSamples(null); return; }
         final String forId = id;
         final long started = SystemClock.elapsedRealtime();
         MediaController mc0 = controller;
         long knownMs = NodeItems.durationMs(item, mc0 == null ? C.TIME_UNSET : mc0.getDuration());
         boolean askChapters = asksChapters && !remote() && !(knownMs > 0 && knownMs < FirstTap.LONG_MS);
         chaptersPending = askChapters && asksDetail;
-        if (!asksDetail) return;
+        if (!asksDetail) { wave.setSamples(null); return; }
         // A talk has no waveform asked (its stage is the picture or the text; DetailWarm skips it too).
-        if (Chrome.asksLevels(kind(), startingVideo, NodeItems.hasPicture(item), textKind)) detail(forId, () -> {
+        if (!Chrome.asksLevels(kind(), startingVideo, NodeItems.hasPicture(item), textKind)) wave.setSamples(null);
+        else detail(forId, () -> {
             final boolean[] cached = { false };
             JSONObject levels = ask(() -> cachedAnswer(media.trackLevels(forId, WAVE_SAMPLES, 8000), cached));
             main.post(() -> {
@@ -4450,7 +4894,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaItem now = controller == null ? null : controller.getCurrentMediaItem();
         resetTrim(now == null ? "" : now.mediaId);
         String url = uri == null ? "" : uri.toString();
-        remoteArtRatio = 0f;
+        remoteArtWh = 0f;
         // A cover a list or the Play tab just showed is in memory: it draws in this frame (a
         // smaller copy first when that is all there is), and the full size replaces it.
         Bitmap seen = url.isEmpty() ? null : PlaylistArtwork.cachedAny(url, 900);
@@ -4482,10 +4926,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The box has the media's own shape (a cover square from the first draw, a video's art measured: ArtFrame)
         // and the picture fills it, cropped to it, so nothing letterboxes; no card or fill behind it (full bleed).
         boolean pictureArt = isVideo();
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (pictureArt && (remote() || audioOnlyHere())) {
-            remoteArtRatio = ArtFrame.ratio(true, bitmap.getWidth(), bitmap.getHeight());
-            artFrame.setRatio(remoteArtRatio);
+        // A video's still fills its box (it is the box's shape); a cover is fitted inside its square, never cropped,
+        // and one that is not square has a blurred fill beside it (MediaShape.fitWithFill, phone 371).
+        art.setScaleType(pictureArt ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        boolean fill = !pictureArt && MediaShape.fitWithFill(1f, bitmap.getHeight() > 0 ? bitmap.getWidth() / (float) bitmap.getHeight() : 0f);
+        artFill.setImageBitmap(fill ? android.graphics.Bitmap.createScaledBitmap(bitmap, 8, 8, true) : null);
+        artFill.setVisibility(fill ? View.VISIBLE : View.GONE);
+        if (pictureArt && (remote() || audioOnlyHere()) && bitmap.getHeight() > 0) {
+            remoteArtWh = bitmap.getWidth() / (float) bitmap.getHeight();
+            artFrame.setRatio(presentation().boxRatio(remoteArtWh));
+            placeLeftover();
         }
         // A course's still with a baked-in border: the poster drawn as its window, and the surface cropped to match.
         art.setImageBitmap(pictureArt && !remote() ? trimWith(bitmap, "thumb") : bitmap);
@@ -4495,13 +4945,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private void placeholder(int icon) {
         textStage.transport().setCover(null);
+        artFill.setImageBitmap(null);
+        artFill.setVisibility(View.GONE);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setImageResource(icon);
         art.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
         glyphShown = true;
         padGlyph();
-        artFrame.setRatio(1f);
+        // No art: the kind's box (Presentation), its glyph in it.
+        artFrame.setRatio(presentation().boxRatio(0f));
     }
+
+    /** The blurred fill behind a cover that is not square (MediaShape.fitWithFill). */
+    private ImageView artFill;
 
     /** A stand-in glyph is in the box (not a picture): it is sized to the box, see {@link #padGlyph}. */
     private boolean glyphShown;
@@ -4543,7 +4999,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private void lookupLine(TextView line, String kind) {
         if (remote() || line.getVisibility() != View.VISIBLE) return;
-        String words = String.valueOf(line.getText()).replaceAll("\\s*\\(\\d{4}\\)\\s*$", "").trim();
+        String words = line == albumLine && !namesAlbum.isEmpty() ? namesAlbum
+                : String.valueOf(line.getText()).replaceAll("\\s*\\(\\d{4}\\)\\s*$", "").trim();
         MediaItem item = controller == null ? null : controller.getCurrentMediaItem();
         String cid = item == null ? "" : BrowseActivity.contentIdOf(item.mediaId);
         note("player.lookup", "kind", kind);
@@ -5275,15 +5732,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         DeviceSurface.Kind kind = deviceKind();
         String doing = DeviceSurface.reachLine(kind, remoteReach, connected, hasItem, active(c), starting != null);
         viewChip.set(icon, chip, NowPlayingFrame.viewSpoken(id, name) + ", " + doing);
-        whereChip.set(icon, chip, whereSaid);
-        whereButton.setImageResource(icon);
-        whereButton.setContentDescription(whereSaid);
+        // Move (phone 374): the cast icon on every view, this phone's included; a tap opens Move to….
+        whereButton.setImageResource(R.drawable.daylight_np_cast);
+        whereButton.setContentDescription("Move to another device. " + whereSaid);
         // No session: nothing to move, so no WHERE.
         boolean where = hasItem;
-        int v = where ? View.VISIBLE : View.GONE;
-        if (whereChip.root.getVisibility() != v) whereChip.root.setVisibility(v);
         int w = where ? View.VISIBLE : View.INVISIBLE;
         if (whereButton.getVisibility() != w) whereButton.setVisibility(w);
+        paintIconRow(hasItem, rowTextItem);
         renderDevice(kind);
         applyRemoteArt(kind);
     }
@@ -5305,8 +5761,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         artFrame.setMaxHeight(on ? dp(NowPlayingFrame.REMOTE_ART_MAX_DP) : 0);
     }
 
-    /** One column, the portrait stage: the media is full bleed (the window's width, no corners) under the header. */
+    /**
+     * Full bleed (the window's width, square corners) is video's alone (MediaShape, phone 371): live video or its
+     * still, in one column. A cover, a poster or a placeholder is inset with rounded corners, whatever the layout.
+     */
     private boolean fullBleed() {
+        return oneColumn() && presentation().bleed();
+    }
+
+    /** One column, the portrait stage: the media straight under the header, the words under it. */
+    private boolean oneColumn() {
         return layoutMode == VideoLayout.Mode.PORTRAIT_STAGE && !twoPane && !inPip;
     }
 
@@ -5321,11 +5785,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         artFrame.setBleed(bleed);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
         int gravity = VideoLayout.frameGravity(bleed);
-        int start = bleed ? -col.getPaddingLeft() : 0, end = bleed ? -col.getPaddingRight() : 0;
-        if (lp.gravity != gravity || lp.leftMargin != start || lp.rightMargin != end) {
+        // Inset (a cover, phone 371): 16 dp from the window's edges, the page's margin or not.
+        int inset = oneColumn() ? dp(MediaShape.INSET_DP) : 0;
+        int start = bleed ? -col.getPaddingLeft() : oneColumn() ? inset - col.getPaddingLeft() : 0;
+        int end = bleed ? -col.getPaddingRight() : oneColumn() ? inset - col.getPaddingRight() : 0;
+        // Audio in one column (phone 372): 12 dp under the header, centred across.
+        int top = !bleed && oneColumn() ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0;
+        if (!bleed && oneColumn()) gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        if (lp.gravity != gravity || lp.leftMargin != start || lp.rightMargin != end || lp.topMargin != top) {
             lp.gravity = gravity;
             lp.leftMargin = start;
             lp.rightMargin = end;
+            lp.topMargin = top;
             artFrame.setLayoutParams(lp);
         }
         artFrame.invalidateOutline();
@@ -5334,11 +5805,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The toggle names the face it switches to; Vol − / Vol + come up with the pad (the volume keys work in Player). */
     private void paintPadToggle() {
         if (padToggle == null || theme == null) return;
-        String words = NowPlayingFrame.padToggle(padShown);
-        if (!words.contentEquals(padToggle.getText())) padToggle.setText(words);
-        npStyle(padToggle, NowPlayingFrame.LABEL_SP, theme.ink, true);
+        int glyph = NowPlayingFrame.padToggle(padShown);
+        if (!Integer.valueOf(glyph).equals(padToggle.getTag(R.id.daylight_np_pad_glyph))) {
+            padToggle.setImageResource(glyph);
+            padToggle.setTag(R.id.daylight_np_pad_glyph, glyph);
+        }
+        // One D-pad toggle (the owner's stop/home hierarchy): the D-pad filled in the accent while it shows, outlined
+        // in ink when not; never the play mark. TalkBack: "Remote, on" / "Remote, off".
+        padToggle.setImageTintList(ColorStateList.valueOf(padShown ? theme.primary : theme.ink));
         padToggle.setBackground(theme.pressable(DaylightTheme.round(0x00000000, dp(24))));
-        padToggle.setContentDescription(padShown ? "Show the player" : "Show the D-pad for " + targetName);
+        padToggle.setContentDescription(NowPlayingFrame.padToggleSaid(padShown));
+        if (homeKey != null) homeKey.setContentDescription("Home on " + TargetPicker.shortNameOf(knownTargets(), target));
         if (deviceBox != null && volumeDownButton != null) {
             boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
             boolean vol = chrome && NowPlayingFrame.volumeButtons(zoneControls().volume, padShown);
@@ -5396,13 +5873,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return targets;
     }
 
-    /** This phone's row line: what plays here (PickerGroups.phoneLine). */
-    private String phoneLine() {
+    /** This phone's tile: what plays here, as a screen's tile says it (DeviceTile); null when nothing does. */
+    private dev.daylightstation.daylight.shellkit.DeviceTileModel.NowPlaying phoneNow() {
         QueueController q = QueueController.live();
         QueueModel.Entry<MediaItem> now = q == null ? null : q.model().nowEntry();
-        if (now == null) return PickerGroups.phoneLine("", false);
-        CharSequence t = now.item.mediaMetadata.title;
-        return PickerGroups.phoneLine(t == null ? "" : t.toString(), q.isPlaying());
+        if (now == null) return null;
+        MediaMetadata m = now.item.mediaMetadata;
+        CharSequence t = m.title != null ? m.title : m.displayTitle;
+        String art = m.artworkUri == null ? "" : m.artworkUri.toString();
+        return new dev.daylightstation.daylight.shellkit.DeviceTileModel.NowPlaying(art.startsWith("https://") ? art : "",
+                t == null ? "" : t.toString(), q.position(), q.duration(), q.isPlaying(), SystemClock.elapsedRealtime(), q.speed());
     }
 
     /**
@@ -5413,7 +5893,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void openTargets() {
         note("device.view-open");
         TargetPicker.show(this, base, new TargetPicker.Purpose(NowPlayingFrame.VIEW_HEADING, "Show"), pickerTargets(), target,
-                screens.isEmpty() ? "" : screensProblem, phoneLine(), media, main,
+                screens.isEmpty() ? "" : screensProblem, phoneNow(), media, main,
                 (id, label, snapshot) -> {
                     // After a failed share the pick is where to try it again, not a switch of this screen.
                     if (starting != null && starting.shareFailed() && share != null) {
@@ -5435,8 +5915,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void moveTo() {
         if (!hasSession()) { openTargets(); return; }
         note("device.move-open");
-        TargetPicker.show(this, base, new TargetPicker.Purpose(NowPlayingFrame.MOVE_HEADING, "Move to"), pickerTargets(), target,
-                screens.isEmpty() ? "" : screensProblem, phoneLine(), media, main, (id, label, snapshot) -> {
+        // Whole queue / Just this <item> (phone 374): one shot, Whole queue on every open; only for a list of more
+        // than one item played here (QueueVerbs.scopeChoice).
+        moveJustItem = false;
+        TargetPicker.Purpose purpose = new TargetPicker.Purpose(NowPlayingFrame.MOVE_HEADING, "Move to");
+        QueueController live = QueueController.live();
+        MediaController mc = controller;
+        if (!remote() && live != null && mc != null && QueueVerbs.scopeChoice(live.model().sourceId(),
+                QueueVerbs.ahead(mc.getMediaItemCount(), mc.getCurrentMediaItemIndex())))
+            purpose.withExtra(scopeToggle());
+        TargetPicker.show(this, base, purpose, pickerTargets(), target,
+                screens.isEmpty() ? "" : screensProblem, phoneNow(), media, main, (id, label, snapshot) -> {
                     DeviceSurface.Act act = DeviceSurface.act(DeviceSurface.Picker.MOVE, target, hasSession(), id);
                     if (act == DeviceSurface.Act.NONE) return;
                     ScreenMemory.Record held = ScreenMemory.decode(snapshot);
@@ -5450,6 +5939,44 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     dev.daylightstation.daylight.shellkit.Snack.show((FrameLayout) host, theme, DeviceSurface.moveAsksLine(label),
                             DeviceSurface.MOVE_ANYWAY, go, SpeakerBusy.OFFER_MS);
                 });
+    }
+
+    /** Move to…'s scope, one shot: false is Whole queue (the default), true is Just this <item>. */
+    private boolean moveJustItem;
+
+    /** The two-option toggle over Move to…'s devices: "Whole queue" / "Just this <item>" (the Lexicon's word). */
+    private View scopeToggle() {
+        LinearLayout row = new LinearLayout(this);
+        row.setPaddingRelative(dp(20), dp(4), dp(20), dp(8));
+        TextView whole = new TextView(this), one = new TextView(this);
+        whole.setText("Whole queue");
+        one.setText("Just this " + lexiconNow().unit);
+        TextView[] both = { whole, one };
+        Runnable paint = () -> {
+            for (TextView t : both) {
+                boolean on = (t == one) == moveJustItem;
+                t.setSelected(on);
+                t.setTextColor(on ? theme.onPrimary : theme.ink);
+                t.setBackground(DaylightTheme.round(on ? theme.primary : theme.surfaceVariant, dp(18)));
+                t.setContentDescription(t.getText() + (on ? ", selected" : ""));
+            }
+        };
+        for (TextView t : both) {
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(40));
+            t.setMaxLines(1);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setPaddingRelative(dp(12), 0, dp(12), 0);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (t == one) lp.setMarginStart(dp(8));
+            row.addView(t, lp);
+            t.setOnClickListener(v -> { moveJustItem = v == one; paint.run(); });
+        }
+        UiTelemetry.tag(whole, "move.scope-queue");
+        UiTelemetry.tag(one, "move.scope-item");
+        paint.run();
+        return row;
     }
 
     /** A device's registry type ("speaker", "shield-tv"; "" for this phone or one not known). */
@@ -5466,7 +5993,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         switch (act) {
             case HAND_OFF: {
                 // This phone to a screen: the screen gets the source where it was here, at its speed; this phone pauses.
-                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, reply -> main.post(() -> handOffAnswered(id, label, reply)));
+                boolean justItem = moveJustItem;
+                moveJustItem = false;
+                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, justItem, reply -> main.post(() -> handOffAnswered(id, label, reply)));
                 switchTo(id, label, snapshot);
                 if (handed != null) startHandOff(id, handed, snapshot);
                 return;
@@ -5690,7 +6219,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // HOW, search and a screen's power first (NowPlayingFrame.moreRows): shuffle and repeat never for a course or
         // a show (they play in order), and music keeps them on its icon row.
         boolean episode = any && ContextBlock.of(namesSeries, namesContext, "").episode();
-        for (String row : NowPlayingFrame.moreRows(any, episode, !chipMode, remote(), zoneControls().power)) {
+        if (any && !quality.isEmpty() && Chrome.showsQuality(kind()))
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Format", quality, () -> { });
+        for (String row : NowPlayingFrame.moreRows(any, episode, !isVideo(), !lyrics.isEmpty())) {
             switch (row) {
                 case "shuffle": {
                     ShuffleControl sc = shuffleControl(true, MediaKind.controls(kind()).jumps);
@@ -5706,18 +6237,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                             : mode == Player.REPEAT_MODE_ALL ? "All" : "Off", this::cycleRepeat);
                     break;
                 }
+                case "lyrics":
+                    sheet.row(R.drawable.daylight_np_lyrics, stage == Stage.LYRICS ? "Hide the lyrics" : "Lyrics",
+                            () -> setStage(stage == Stage.LYRICS ? Stage.ART : Stage.LYRICS));
+                    break;
                 case "search":
                     sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
                             remote() ? "Search on " + targetName : "Search", remote() ? "Plays there" : "", this::openSearch);
                     break;
-                case "power": {
-                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
-                    String reach = remoteReach;
-                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
-                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
-                    });
-                    break;
-                }
                 default:
             }
         }
@@ -5741,13 +6268,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // the bottom row's Quality control already offers it (one path to one sheet).
         ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
         ContextQuality.Answer qa = q == null ? null : q.answer();
-        boolean qualityInRow = chipMode && qualityChip != null && qualityChip.getVisibility() == View.VISIBLE;
+        boolean qualityInRow = qualityButton != null && qualityButton.getVisibility() == View.VISIBLE;
         if (qa != null && qa.choosable() && !qualityInRow)
-            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided()), this::chooseQuality);
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
-        if (can(Player.COMMAND_STOP) && any) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, remote() ? "Stop on " + targetName : "Stop", this::stop);
         if (can(Player.COMMAND_CHANGE_MEDIA_ITEMS) && any) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
         if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
             note("download.remove.tap");
@@ -5804,7 +6330,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         askRemembered(contentId, remote() || item == null ? "" : NodeItems.listId(item), true);
         float opened = remote() ? remoteRate[0] : controller.getPlaybackParameters().speed;
         final float[] picked = { -1f };
-        SpeedSheet sheet = SpeedSheet.show(this, speedButton, opened > 0 ? opened : 1f, speedScope(), s -> {
+        // The one speed control (SpeedControl, as the playback options sheet's), with one scope line from the lexicon.
+        String scope = remote() ? (contentId.isEmpty() ? "" : lexiconNow().scoped("Remembered")) : SpeedSteps.scopeLine(speedScope(), lexiconNow());
+        SpeedControl.Sheet sheet = SpeedControl.sheet(this, speedButton, opened > 0 ? opened : 1f, scope, s -> {
             if (controller == null) return;
             controller.setPlaybackSpeed(s);
             picked[0] = s;
@@ -5812,7 +6340,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             main.postDelayed(this::render, 150);
         });
         speedSheet = sheet;
-        paintSpeedLines();
         sheet.onClose(() -> {
             if (speedSheet == sheet) speedSheet = null;
             settleSpeed(contentId, picked[0]);
@@ -5862,13 +6389,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * (another target, the next item) it closes rather than show a value that is no longer playing.
      */
     private void closeSpeedSheet() {
-        SpeedSheet s = speedSheet;
+        SpeedControl.Sheet s = speedSheet;
         speedSheet = null;
         if (s != null) s.dismiss();
     }
 
     /** The speed sheet open now, if any (closed when the player or item changes). */
-    private SpeedSheet speedSheet;
+    private SpeedControl.Sheet speedSheet;
 
     private static final int[] SLEEP_MINUTES = { 0, 15, 30, 45, 60, SleepTimer.END_OF_ITEM };
 
@@ -5934,8 +6461,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
-     * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
+     * The quality sheet: the one quality control (QualityControl: Auto, the rungs the video announced, Audio only).
+     * A change applies now (a swap in place) and is posted to home as this collection's choice
+     * (ContextQuality.ACTION_CHOOSE).
      */
     private void chooseQuality() {
         ContextQuality q = DaylightMediaService.qualityNow();
@@ -5943,15 +6471,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaController c = controller;
         if (a == null || c == null || remote()) return;
         boolean stepped = q.steppedDown();
-        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a);
-        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
-                .heading("Quality", why.isEmpty() ? "Kept for this course" : "Now: " + why);
-        for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
-            final String id = row.id;
-            sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
-                    row.label, row.checked ? "Chosen" : row.detail, () -> sendQuality(id));
-        }
-        sheet.show();
+        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a, lexiconNow());
+        // The one quality control (QualityControl, as the playback options sheet's): one line saying why it plays at
+        // what it plays, else what keeps the choice, from the lexicon.
+        QualityControl.sheet(this, why.isEmpty() ? lexiconNow().scoped("Kept") : "Now: " + why, a.options, q.decided(), q.playing(), this::sendQuality);
     }
 
     private void chooseSleep() {
@@ -5984,11 +6507,75 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * On this phone, the session's own Stop (what the car and the notification use): it also
      * clears the queue and the widget. A screen's Stop is the player command.
      */
-    private void stop() {
-        SessionCommand own = new SessionCommand(CarControls.STOP_ACTION, Bundle.EMPTY);
-        if (!remote() && controller.isSessionCommandAvailable(own)) controller.sendCustomCommand(own, Bundle.EMPTY);
-        else controller.stop();
+    /**
+     * Stop and go home (the owner's stop/home hierarchy): the screen's Home input, the very command the D-pad's Home
+     * sends (NowPlayingFrame.HOME_INPUT), which unwinds it to its root and closes its player. From the paused pill,
+     * the device sheet and the pad alike.
+     */
+    private void goHome(View v, String from) {
+        if (!remote()) return;
+        if (v != null) tick(v);
+        note("device.stop-home", "from", from);
+        press(NowPlayingFrame.HOME_INPUT, null);
     }
+
+    /**
+     * The device sheet, the header's device chip on a screen's view: Stop and go home first, always, then power,
+     * volume, Move, and showing another device (NowPlayingFrame.deviceRows). This phone's chip opens the picker.
+     */
+    private void openDeviceSheet() {
+        if (!remote()) { openTargets(); return; }
+        DeviceSurface.Controls controls = zoneControls();
+        String shortName = TargetPicker.shortNameOf(knownTargets(), target);
+        note("device.sheet.open", "device", target);
+        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
+                .heading(targetName, "");
+        for (String row : NowPlayingFrame.deviceRows(controls.power, controls.volume)) {
+            switch (row) {
+                case "stop-home":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, NowPlayingFrame.stopHomeRow(shortName), () -> goHome(null, "device-sheet"));
+                    break;
+                case "power": {
+                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
+                    String reach = remoteReach;
+                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
+                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
+                    });
+                    break;
+                }
+                case "volume-down":
+                    sheet.row(R.drawable.daylight_np_volume_down, "Volume down", () -> volumeTapped(null, false));
+                    break;
+                case "volume-up":
+                    sheet.row(R.drawable.daylight_np_volume_up, "Volume up", () -> volumeTapped(null, true));
+                    break;
+                case "move":
+                    if (controller != null && controller.getMediaItemCount() > 0) sheet.row(R.drawable.daylight_np_cast, "Move to another device", this::moveTo);
+                    break;
+                case "view":
+                    sheet.row(R.drawable.daylight_np_cast, "Show another device", this::openTargets);
+                    break;
+                default:
+            }
+        }
+        sheet.show();
+    }
+
+    /** The paused stop pill (a screen's player view): shown only while paused, in its reserved slot under the transport. */
+    private void renderStopHome() {
+        if (stopHome == null) return;
+        MediaController c = controller;
+        boolean screenPlayer = remote() && c != null && c.getMediaItemCount() > 0 && startShownFor.isEmpty();
+        boolean paused = c != null && !c.getPlayWhenReady();
+        int v = NowPlayingFrame.stopHomeVisibility(screenPlayer, paused);
+        int slot = v == View.GONE ? View.GONE : View.VISIBLE;
+        if (stopSlot.getVisibility() != slot) stopSlot.setVisibility(slot);
+        if (stopHome.getVisibility() != v) stopHome.setVisibility(v);
+        stopHome.setContentDescription(NowPlayingFrame.STOP_HOME + " on " + targetName);
+    }
+
+    private FrameLayout stopSlot;
+    private TextView stopHome;
 
     private void cycleRepeat() {
         int m = controller.getRepeatMode();
@@ -6124,131 +6711,77 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void showPlayerRows(boolean on) {
         int v = on ? View.VISIBLE : View.GONE;
         for (View row : new View[] { seekRow, transport }) if (row.getVisibility() != v) row.setVisibility(v);
-        int icons = on && !chipMode ? View.VISIBLE : View.GONE, chips = on && chipMode ? View.VISIBLE : View.GONE;
-        if (bottom.getVisibility() != icons) bottom.setVisibility(icons);
-        if (chipRow.getVisibility() != chips) chipRow.setVisibility(chips);
+        if (bottom.getVisibility() != v) bottom.setVisibility(v);
     }
 
-    /** The bottom row in use: the even controls (Queue, Speed, Quality, More: NowPlayingFrame.bottomRow), or music's icon row. */
-    private boolean chipMode;
-    private LinearLayout chipRow;
-    private TextView queueChip, qualityChip;
-
-    /** One control's place: an even share of the row, 48 dp tall, 8 dp before the next (More, the last, has none). */
-    private LinearLayout.LayoutParams chipLp(boolean last) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(NowPlayingFrame.TARGET_DP), 1);
-        lp.setMarginEnd(last ? 0 : dp(NowPlayingFrame.TARGET_GAP_DP));
-        return lp;
-    }
-
-    /** A bottom-row control: one line, its icon then its short label, centred. */
-    private TextView chip(int icon, String tag) {
+    /** The speed slot: the rate ("2×") as its glyph, one line, centred. */
+    private TextView chip(String tag) {
         TextView v = new TextView(this);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setAllCaps(false);
         v.setPadding(dp(Space.S), 0, dp(Space.S), 0);
-        v.setCompoundDrawablePadding(dp(Space.XS));
-        v.setTag(R.id.daylight_np_chip_icon, icon);
         UiTelemetry.tag(v, tag);
         return v;
     }
 
-    /**
-     * The one quiet style of the bottom row: the same fill for all, ink words at the label size with the icon before
-     * them; amber words and an amber edge only for a warning (a speed mismatch, an automatic step down).
-     */
+    /** The icon row's speed (phone 374): an icon slot like its neighbours, the rate ("2×") as the glyph; amber for a warning. */
     private void paintChip(TextView v, boolean warn) {
         if (theme == null || v == null) return;
-        int ink = warn ? theme.attention : theme.ink;
-        npStyle(v, NowPlayingFrame.LABEL_SP, ink, false);
-        Object icon = v.getTag(R.id.daylight_np_chip_icon);
-        android.graphics.drawable.Drawable d = null;
-        if (icon instanceof Integer && (Integer) icon != 0 && chipMode) {
-            d = getDrawable((Integer) icon);
-            if (d != null) {
-                d = d.mutate();
-                d.setTint(ink);
-                d.setBounds(0, 0, dp(CHIP_ICON_DP), dp(CHIP_ICON_DP));
-            }
-        }
-        v.setCompoundDrawablesRelative(d, null, null, null);
-        android.graphics.drawable.GradientDrawable fill = DaylightTheme.round(theme.surfaceVariant, dp(Space.M));
-        if (warn) fill.setStroke(dp(1), theme.attention);
-        v.setBackground(theme.pressable(fill));
+        npStyle(v, NowPlayingFrame.SPEED_GLYPH_SP, warn ? theme.attention : theme.ink, true);
+        v.setCompoundDrawablesRelative(null, null, null, null);
+        v.setPadding(0, 0, 0, 0);
+        v.setBackground(null);
     }
 
-    private static final int CHIP_ICON_DP = 20;
-
-    /** Switches the bottom row; the speed control moves into the chip row and back to the icon row's slot. */
-    private void useChipRow(boolean on) {
-        if (chipMode != on) {
-            chipMode = on;
-            ((ViewGroup) speedButton.getParent()).removeView(speedButton);
-            if (on) chipRow.addView(speedButton, 1, chipLp(false));
-            else shuffleSlot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER));
-            note("player.bottom-row", "chips", on);
-        }
-        boolean rows = seekRow.getVisibility() == View.VISIBLE;
-        int icons = rows && !on ? View.VISIBLE : View.GONE, chips = rows && on ? View.VISIBLE : View.GONE;
-        if (bottom.getVisibility() != icons) bottom.setVisibility(icons);
-        if (chipRow.getVisibility() != chips) chipRow.setVisibility(chips);
-    }
-
-    /** The chip row's Queue and ⋮ for what is loaded (the speed chip is SpeedChip's, quality renderQualityChip's). */
-    private void renderChips(boolean hasItem) {
-        if (!chipMode) return;
-        boolean chapterList = chapterList();
-        String q = chapterList ? "Chapters" : "Queue";
-        if (!q.contentEquals(queueChip.getText())) queueChip.setText(q);
-        paintChip(queueChip, false);
-        boolean open = stage == Stage.QUEUE;
-        queueChip.setContentDescription(open ? (chapterList ? "Hide the chapters" : "Hide the queue") : chapterList ? "Chapters" : "Queue");
-        queueChip.setSelected(open);
-        enable(queueChip, hasItem);
-        renderQualityChip();
-    }
-
-    /** Quality: this phone's video from its quality policy; none for a screen (it does not report it) or nothing to choose. */
-    private void renderQualityChip() {
-        if (!chipMode || qualityChip == null) return;
+    /**
+     * Quality, the icon row's slot (NowPlayingFrame.videoSlots): this phone's video, when its quality can change.
+     * A screen does not report it, and auto alone is no choice (ContextQuality.Answer.choosable): no slot, never an
+     * empty sheet. A step down tints it amber.
+     */
+    private void renderQualitySlot() {
+        if (qualityButton == null) return;
         MediaController c = controller;
-        if (c == null || !isVideo()) { qualityChip.setVisibility(View.GONE); return; }
-        QualityChip chip;
-        if (remote()) chip = QualityChip.of(false, false, "", "", false, targetName);
-        else {
+        QualityChip chip = null;
+        if (c != null && isVideo() && !remote()) {
             ContextQuality q = DaylightMediaService.qualityNow();
             ContextQuality.Answer a = q == null ? null : q.answer();
             androidx.media3.common.VideoSize size = c.getVideoSize();
             String delivered = QualityBadge.delivered(NodeItems.quality(c.getCurrentMediaItem()), size.width, size.height);
             chip = QualityChip.of(true, a != null && a.choosable(), q == null ? "" : q.decided(), delivered, q != null && q.steppedDown(), "This phone");
         }
-        // Not shown when it cannot be pressed: the row's other controls share its width (no disabled ghost).
-        qualityChip.setVisibility(chip.shown ? View.VISIBLE : View.GONE);
-        if (!chip.shown) return;
-        if (!chip.label.contentEquals(qualityChip.getText())) qualityChip.setText(chip.label);
-        paintChip(qualityChip, chip.warn);
-        qualityChip.setContentDescription(chip.description);
-        enable(qualityChip, true);
+        boolean shown = chip != null && chip.shown;
+        vis(qualitySlot, shown);
+        if (!shown || theme == null) return;
+        qualityButton.setImageTintList(ColorStateList.valueOf(chip.warn ? theme.attention : theme.ink));
+        qualityButton.setContentDescription(chip.description);
     }
 
     /**
-     * Under the context block while a screen's D-pad is up: Vol − at the start, Vol + at the end (power is ⋮'s, with a
-     * confirmation). In Player the hardware volume keys set the target's volume, so there is no row. Built once;
-     * paintPadToggle shows it.
+     * The remote's volume: one framed pill, "− 🔊 +", centred directly above the D-pad (part of the remote cluster;
+     * the owner's portal report: no lone icons at the screen's edges). The same control on the idle view and the
+     * playing view's pad. In Player the hardware volume keys set the target's volume. Built once; paintPadToggle
+     * shows it.
      */
     private LinearLayout buildDeviceBox() {
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        volumeDownButton = railButton(R.drawable.daylight_np_volume_down, "Volume down", "device.volume-down", v -> volumeTapped(v, false));
-        volumeUpButton = railButton(R.drawable.daylight_np_volume_up, "Volume up", "device.volume-up", v -> volumeTapped(v, true));
+        volumeDownButton = railButton(R.drawable.daylight_np_minus, "Volume down", "device.volume-down", v -> volumeTapped(v, false));
+        volumeUpButton = railButton(R.drawable.daylight_np_plus, "Volume up", "device.volume-up", v -> volumeTapped(v, true));
+        volumeMark = new ImageView(this);
+        volumeMark.setImageResource(R.drawable.daylight_np_volume_up);
+        volumeMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         box.addView(volumeDownButton, new LinearLayout.LayoutParams(dp(NowPlayingFrame.TARGET_DP), dp(NowPlayingFrame.TARGET_DP)));
-        box.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        box.addView(volumeMark, new LinearLayout.LayoutParams(dp(20), dp(20)));
         box.addView(volumeUpButton, new LinearLayout.LayoutParams(dp(NowPlayingFrame.TARGET_DP), dp(NowPlayingFrame.TARGET_DP)));
+        box.setPadding(dp(Space.XS), 0, dp(Space.XS), 0);
         box.setVisibility(View.GONE);
         return box;
     }
+
+    /** The speaker mark between − and + in the volume pill (not a control of its own). */
+    private ImageView volumeMark;
 
     /** A rail button: works with or without a controller (the rail, like the pad, may be the only way to reach it). */
     private ImageButton railButton(int icon, String description, String tag, View.OnClickListener action) {
@@ -6449,6 +6982,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(0, dp(Space.XS), 0, 0);
+        // The remote cluster, top down: the volume pill, centred, then the ring with Back and Home either side.
+        LinearLayout.LayoutParams volLp = new LinearLayout.LayoutParams(-2, -2);
+        volLp.bottomMargin = dp(Space.M);
+        box.addView(deviceBox, volLp);
         int ring = Math.min(dp(184), getResources().getDisplayMetrics().widthPixels - dp(176));
         int arrow = ring * 30 / 100;
 
@@ -6468,8 +7005,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         int ok = ring * 40 / 100;
         wheel.addView(okKey(), new android.widget.FrameLayout.LayoutParams(ok, ok, Gravity.CENTER));
 
-        // Back outside the ring on the left, where a remote keeps it; the same width kept empty on the right, so
-        // the ring is centred. The switch under the rail is the way back to the player.
+        // Back outside the ring on the left, where a remote keeps it; Home the same size on the right, so the ring
+        // is centred. The switch under the rail is the way back to the player.
         LinearLayout keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
         int side = dp(52);
@@ -6478,7 +7015,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams wheelLp = new LinearLayout.LayoutParams(ring, ring);
         wheelLp.setMargins(dp(Space.L), 0, dp(Space.L), 0);
         keys.addView(wheel, wheelLp);
-        keys.addView(new View(this), new LinearLayout.LayoutParams(side, side));
+        keys.addView(homePadKey(), new LinearLayout.LayoutParams(side, side));
         box.addView(keys, new LinearLayout.LayoutParams(-2, -2));
         return box;
     }
@@ -6533,6 +7070,22 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return b;
     }
 
+    /** Home: the screen's own home, the same key as Back (padSurfaces styles it), one press, no repeat. */
+    private View homePadKey() {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(R.drawable.daylight_np_home);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(18), dp(18), dp(18), dp(18));
+        b.setContentDescription("Home on " + TargetPicker.shortNameOf(knownTargets(), target));
+        UiTelemetry.tag(b, "device.pad.home");
+        padSurfaces.add(b);
+        homeKey = b;
+        b.setOnClickListener(v -> goHome(v, "pad"));
+        return b;
+    }
+
+    private ImageButton homeKey;
+
     private View okKey() {
         okKey = new TextView(this);
         okKey.setText("OK");
@@ -6545,6 +7098,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     private static void tick(View v) {
+        if (v == null) return;   // a sheet's row: the sheet gave its own feedback
         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
@@ -6586,7 +7140,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         top.setMinimumHeight(dp(NowPlayingFrame.TARGET_DP));
         viewChip = WhereChip.build(this, base, base.ink, null, "device.view");
         viewChip.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
-        viewChip.root.setOnClickListener(v -> openTargets());
+        viewChip.root.setOnClickListener(v -> openDeviceSheet());
         LinearLayout.LayoutParams viewLp = new LinearLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP));
         // Its icon on the page's 20 dp margin: the chip's own padding reaches back into the margin.
         viewLp.setMarginStart(-dp(PlayButton.CHIP_PAD_DP));
@@ -6605,15 +7159,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pictureButton = icon(R.drawable.daylight_np_picture_show, TextWords.SHOW_PICTURE, 0, this::showPicture);
         pictureButton.setVisibility(View.GONE);
         top.addView(pictureButton, top.indexOfChild(aaButton), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        // A screen's D-pad toggle: it names the face it switches to.
-        padToggle = new TextView(this);
-        padToggle.setGravity(Gravity.CENTER);
-        padToggle.setMinWidth(dp(NowPlayingFrame.TARGET_DP));
-        padToggle.setPadding(dp(Space.M), 0, dp(Space.M), 0);
+        // A screen's D-pad toggle: an icon of the face it switches to (the D-pad, or the player's play mark).
+        padToggle = new ImageButton(this);
+        padToggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        padToggle.setPadding(dp(12), dp(12), dp(12), dp(12));
+        padToggle.setImageResource(NowPlayingFrame.padToggle(false));
         padToggle.setVisibility(View.GONE);
         padToggle.setOnClickListener(v -> { tick(v); showPad(!padShown); });
         UiTelemetry.tag(padToggle, "device.pad-toggle");
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP));
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(dp(NowPlayingFrame.TARGET_DP), dp(NowPlayingFrame.TARGET_DP));
         toggleLp.setMarginStart(dp(NowPlayingFrame.TARGET_GAP_DP));
         top.addView(padToggle, toggleLp);
         // More (⋮): HOW's shuffle and repeat, search on the device shown, a screen's Turn off, and the rest.
@@ -6634,7 +7188,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         top.setElevation(dp(2));
 
         // The player: the stage, the deck (or the queue's strip), and the device's own controls under them.
-        player = new LinearLayout(this);
+        player = new LinearLayout(this) {
+            @Override protected void onMeasure(int w, int h) {
+                fitCover(this, w, h);
+                super.onMeasure(w, h);
+            }
+        };
         player.setOrientation(LinearLayout.VERTICAL);
         col.addView(player, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -6665,6 +7224,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         videoSurface.setVisibility(View.GONE);
         artFrame.addView(videoSurface, new FrameLayout.LayoutParams(-1, -1));
         artFrame.setSurface(videoSurface);
+        // A cover that is not its box's shape: itself, shrunk to 8 px and stretched, as a blurred fill behind it.
+        artFill = new ImageView(this);
+        artFill.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artFill.setAlpha(0.55f);
+        artFill.setVisibility(View.GONE);
+        artFrame.addView(artFill, new FrameLayout.LayoutParams(-1, -1));
         artFrame.addView(art, new FrameLayout.LayoutParams(-1, -1));
         videoSpinner = new android.widget.ProgressBar(this);
         videoSpinner.setIndeterminate(true);
@@ -6903,11 +7468,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // artist and album (year), a film's year and length, a book's book and author (an episode's course goes above).
         artistLine = line();
         title = line();
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.MARQUEE);
-        title.setMarqueeRepeatLimit(-1);
-        title.setSelected(true);
-        title.setHorizontalFadingEdgeEnabled(true);
+        // Two lines at most with an ellipsis, never a marquee (phone 371).
+        title.setSingleLine(false);
+        title.setMaxLines(NowPlayingFrame.TITLE_LINES);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         // The block keeps its most lines' height from the first frame (NowPlayingFrame.blockPx), its words on its
         // foot: what a short title leaves joins the leftover above the course line, and nothing moves when it lands.
         block = new LinearLayout(this);
@@ -6917,6 +7481,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         block.addView(artistLine);
         albumLine = line();
         block.addView(albumLine);
+        workLine = line();
+        workLine.setVisibility(View.GONE);
+        UiTelemetry.tag(workLine, "player.work");
+        block.addView(workLine);
         deck.addView(block, new LinearLayout.LayoutParams(-1, -2));
         // The artist and the album open their pages (by name: a search led by that kind).
         // An episode's course line opens the show's page and its episode line the season's (ContextBlock).
@@ -6924,9 +7492,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         albumLine.setOnClickListener(v -> tapLine(ContextBlock.Line.EPISODE, albumLine, "albums"));
         UiTelemetry.tag(artistLine, "player.artist");
         UiTelemetry.tag(albumLine, "player.album");
-        // Vol − / Vol + under the context block while a screen's D-pad is up (paintPadToggle).
+        // The volume pill: the remote cluster's, over the D-pad (buildPad).
         deviceBox = buildDeviceBox();
-        deck.addView(deviceBox, new LinearLayout.LayoutParams(-1, -2));
         chapterLine = line();
         chapterLine.setPadding(0, dp(Space.XS), 0, 0);
         chapterLine.setVisibility(View.GONE);
@@ -6935,6 +7502,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deck.addView(chapterLine);
         qualityLine = line();
         qualityLine.setPadding(0, dp(Space.S), 0, 0);
+        // Never shown (the quality is in the chip row or ⋮); GONE from the start: VISIBLE and empty, it took 26 dp
+        // of the cover's room on phone 375's first frame until the first render hid it.
+        qualityLine.setVisibility(View.GONE);
         deck.addView(qualityLine);
         status = line();
         // A failed start's line is its retry (this phone only).
@@ -6957,6 +7527,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         playPause = icon(R.drawable.daylight_np_play, "Play", 0, this::playPauseTapped);
         playPause.setPadding(dp(Space.XL), dp(Space.XL), dp(Space.XL), dp(Space.XL));
         next = icon(R.drawable.daylight_np_next, "Next", 0, this::nextTapped);
+        // The transport's taps by what they do, whatever the words say (phone 377: TransportRow.tapControl).
+        UiTelemetry.tag(prev, TransportRow.PREV);
+        UiTelemetry.tag(next, TransportRow.NEXT);
+        UiTelemetry.tag(playPause, TransportRow.tapControl(false));
         prev.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
         next.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
         // Only the play disc is a fixed size; the others share what is left, so the row fits
@@ -6973,6 +7547,23 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams transportLp = new LinearLayout.LayoutParams(-1, -2);
         transportLp.topMargin = dp(NowPlayingFrame.GAP_IN_GROUP_DP);
         playerFace.addView(transport, transportLp);
+        // A screen's paused Stop and go home: an outlined pill, ink, centred in its own reserved slot under the
+        // transport (never in a transport button's place); it comes and goes with the pause, nothing moves.
+        stopSlot = new FrameLayout(this);
+        stopSlot.setVisibility(View.GONE);
+        stopHome = new TextView(this);
+        stopHome.setText(NowPlayingFrame.STOP_HOME);
+        stopHome.setGravity(Gravity.CENTER);
+        stopHome.setMinHeight(dp(NowPlayingFrame.TARGET_DP));
+        stopHome.setPadding(dp(Space.L), 0, dp(Space.L), 0);
+        stopHome.setCompoundDrawablePadding(dp(Space.S));
+        stopHome.setVisibility(View.INVISIBLE);
+        stopHome.setOnClickListener(v -> goHome(v, "paused-pill"));
+        UiTelemetry.tag(stopHome, "stop-home");
+        stopSlot.addView(stopHome, new FrameLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP), Gravity.CENTER));
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(-1, dp(NowPlayingFrame.TARGET_DP));
+        stopLp.topMargin = dp(NowPlayingFrame.GAP_IN_GROUP_DP);
+        playerFace.addView(stopSlot, stopLp);
 
         // One row of icons: queue, lyrics, shuffle, more, repeat, output.
         bottom = new LinearLayout(this);
@@ -6987,40 +7578,36 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         whereButton = icon(R.drawable.daylight_np_phone, "Playing on this phone. Move to another device", 0, this::moveTo);
         whereButton.setOnClickListener(v -> moveTo());
         UiTelemetry.tag(whereButton, "player.where");
-        speedButton = chip(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speed, "speed");
+        speedButton = chip("speed");
         speedButton.setVisibility(View.GONE);
         speedButton.setOnClickListener(v -> { if (controller != null) chooseSpeed(); });
         repeatButton = icon(R.drawable.daylight_np_repeat, "Repeat", 0, this::cycleRepeat);
         UiTelemetry.tag(shuffleButton, "player.shuffle");
-        for (ImageButton b : new ImageButton[] { queueButton, lyricsButton, shuffleButton, whereButton, repeatButton }) {
+        // Video's quality (NowPlayingFrame.videoSlots): a bare slot like the rest; a tap opens the quality sheet.
+        qualityButton = icon(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", 0, this::chooseQuality);
+        UiTelemetry.tag(qualityButton, "player.quality");
+        // Music's row (phone 371, NowPlayingFrame.iconRow): Queue · Shuffle · Repeat, then Lyrics only when there are
+        // lyrics, or a screen's Move; at most four. Shuffle and repeat that are on carry a dot under them.
+        for (ImageButton b : new ImageButton[] { queueButton, shuffleButton, qualityButton, repeatButton, lyricsButton, whereButton }) {
             FrameLayout slot = new FrameLayout(this);
             slot.addView(b, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
-            if (b == shuffleButton) { slot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER)); shuffleSlot = slot; }
+            if (b == shuffleButton) { slot.addView(speedButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)); shuffleSlot = slot; }
             if (b == lyricsButton) { slot.addView(textButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)); lyricsSlot = slot; }
+            if (b == whereButton) whereSlot = slot;
+            if (b == qualityButton) { qualitySlot = slot; slot.setVisibility(View.GONE); }
+            if (b == shuffleButton || b == repeatButton) {
+                View dot = new View(this);
+                dot.setVisibility(View.GONE);
+                FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(dp(4), dp(4), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                dl.bottomMargin = dp(1);
+                slot.addView(dot, dl);
+                if (b == shuffleButton) shuffleDot = dot; else repeatDot = dot;
+            }
             bottom.addView(slot, new LinearLayout.LayoutParams(0, dp(52), 1));
         }
         LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-1, -2);
         bottomLp.topMargin = dp(NowPlayingFrame.GAP_BETWEEN_GROUPS_DP);
         playerFace.addView(bottom, bottomLp);
-        // A video, a course or a book (MediaKind jumps, not a text item): even controls in the same place on this
-        // phone and on a screen (NowPlayingFrame.bottomRow): Queue, Speed, Quality (when it can change), WHERE.
-        chipRow = new LinearLayout(this);
-        chipRow.setGravity(Gravity.CENTER_VERTICAL);
-        queueChip = chip(R.drawable.daylight_np_queue, "player.queue");
-        queueChip.setOnClickListener(v -> { if (controller != null) setStage(stage == Stage.QUEUE ? Stage.ART : Stage.QUEUE); });
-        qualityChip = chip(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "player.quality");
-        qualityChip.setOnClickListener(v -> chooseQuality());
-        // WHERE: the session's device, the same chip as the view switcher; a tap opens Move to… (D).
-        whereChip = WhereChip.build(this, base, base.ink, null, "player.where");
-        whereChip.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.LABEL_SP);
-        whereChip.root.setOnClickListener(v -> moveTo());
-        chipRow.addView(queueChip, chipLp(false));
-        chipRow.addView(qualityChip, chipLp(false));
-        chipRow.addView(whereChip.root, chipLp(true));
-        chipRow.setVisibility(View.GONE);
-        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-1, -2);
-        chipsLp.topMargin = dp(NowPlayingFrame.GAP_BETWEEN_GROUPS_DP);
-        playerFace.addView(chipRow, chipsLp);
         // A screen that is off (ScreenOff): its two actions take the transport's place.
         offActions = new LinearLayout(this);
         offActions.setGravity(Gravity.CENTER_VERTICAL);
@@ -7047,6 +7634,25 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
         pad.setVisibility(View.GONE);
         controlZone.addView(pad, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        // An episode's leftover (phone 370): under its block, so the context line sits 12 dp under the media.
+        leftoverBelow = new FrameLayout(this) {
+            // Its height is its weight's, never its content's: the description's lines follow it (fitDescription).
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                if (h != oh) post(NowPlayingActivity.this::fitDescription);
+            }
+        };
+        leftoverBelow.setClipChildren(false);
+        deck.addView(leftoverBelow, new LinearLayout.LayoutParams(-1, 0));
+        // An episode's description at the leftover's top, 8 dp under the title (phone 371); a tap opens the episode's page.
+        description = line();
+        description.setEllipsize(TextUtils.TruncateAt.END);
+        description.setVisibility(View.GONE);
+        description.setOnClickListener(v -> openEpisodePage());
+        UiTelemetry.tag(description, "player.description");
+        FrameLayout.LayoutParams descLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
+        descLp.topMargin = dp(8);
+        leftoverBelow.addView(description, descLp);
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -7073,18 +7679,37 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private java.util.LinkedHashMap<String, int[]> frameNow() {
         java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<>();
         parts.put("header", topBar);
-        parts.put("media", artFrame);
+        // An audio item's cover (phone 371): "cover top+size" and "cover square" in the line, not "media".
+        parts.put(presentation().bleed() ? "media" : "cover", artFrame);
+        // The text stage and its own transport (phone 369's frame named only the media and the status there).
+        if (textStage != null) {
+            parts.put("text", textStage.view());
+            parts.put("text transport", textStage.transport());
+        }
         parts.put("block", block);
+        if (detailFace == NowPlayingFrame.Face.EPISODE) {
+            parts.put("context", artistLine);
+            if (albumLine.getVisibility() == View.VISIBLE) parts.put("section", albumLine);
+            parts.put("title", title);
+            if (description != null && description.getVisibility() == View.VISIBLE) parts.put("description", description);
+        } else if (detailFace == NowPlayingFrame.Face.MUSIC) {
+            parts.put("context", albumLine);
+            if (workLine.getVisibility() == View.VISIBLE) parts.put("work", workLine);
+            parts.put("title", title);
+            parts.put("artist", artistLine);
+        }
         parts.put("status", status);
         parts.put("bar", wave);
         parts.put("transport", transport);
-        parts.put("bottom row", chipMode ? chipRow : bottom);
+        parts.put("bottom row", bottom);
         float d = getResources().getDisplayMetrics().density;
         int[] at = new int[2];
         java.util.LinkedHashMap<String, int[]> out = new java.util.LinkedHashMap<>();
         for (java.util.Map.Entry<String, View> e : parts.entrySet()) {
             View v = e.getValue();
             if (v == null || !v.isAttachedToWindow() || !v.isShown()) continue;
+            // A stage view on its way out (crossfade) is not part of the frame: the media under a text stage fading in.
+            if (Boolean.FALSE.equals(fadeWant.get(v))) continue;
             v.getLocationOnScreen(at);
             out.put(e.getKey(), new int[] { Math.round(at[1] / d), Math.round(v.getHeight() / d) });
         }
@@ -7097,6 +7722,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (java.util.Map.Entry<String, int[]> e : frameNow().entrySet()) {
             line.append(" | ").append(e.getKey()).append(' ').append(e.getValue()[0]).append('+').append(e.getValue()[1]);
             try { ev.put(e.getKey(), e.getValue()[0] + "+" + e.getValue()[1]); } catch (org.json.JSONException ignored) { }
+        }
+        Presentation shown = presentation();
+        line.append(" | ").append(shown.describe());
+        try { ev.put("layout", shown.layout.name()).put("shape", shown.shape.name()).put("place", shown.place.name().toLowerCase(java.util.Locale.ROOT))
+                .put("state", shown.idle ? "idle" : "playing"); } catch (org.json.JSONException ignored) { }
+        if (artFrame != null && artFrame.isShown() && !shown.bleed()) {
+            boolean square = Math.abs(artFrame.getWidth() - artFrame.getHeight()) <= 1;
+            line.append(" | cover square ").append(square);
+            try { ev.put("cover square", square); } catch (org.json.JSONException ignored) { }
+        }
+        if (description != null && description.getVisibility() == View.VISIBLE) {
+            line.append(" | description lines ").append(description.getMaxLines());
+            try { ev.put("description lines", description.getMaxLines()); } catch (org.json.JSONException ignored) { }
         }
         Log.i(TAG, line.toString());
         try { UiTelemetry.event("NowPlaying", "np.frame", ev.put("when", when).put("kind", kind())); } catch (org.json.JSONException ignored) { }
@@ -7118,7 +7756,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 frameSeen.putAll(now);
                 logFrame("first-draw");
                 // And once it has settled (the item landed, its detail answered): the two should match.
-                root.postDelayed(() -> { if (!isFinishing()) logFrame("settled"); }, 2000);
+                root.postDelayed(() -> { if (!isFinishing() && !dismissDragging) logFrame("settled"); }, 2000);
                 return;
             }
             boolean byTouch = SystemClock.elapsedRealtime() - lastTouchAt < 1000;
@@ -7178,7 +7816,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     private void previousTapped() {
-        if (!chapterSkip(false)) controller.seekToPrevious();
+        if (!chapterSkip(false)) {
+            if (previousByCommand()) controller.sendCustomCommand(new SessionCommand(CarControls.PREV_ACTION, Bundle.EMPTY), Bundle.EMPTY);
+            else controller.seekToPrevious();
+        }
         clock.reset();
     }
 
@@ -7233,6 +7874,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         FrameLayout.LayoutParams nLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         nLp.topMargin = dp(2);
         box.addView(number, nLp);
+        UiTelemetry.tag(b, left ? TransportRow.BACK : TransportRow.FORWARD);
         if (left) { leftEdge = b; leftEdgeNumber = number; } else { rightEdge = b; rightEdgeNumber = number; }
         return box;
     }
@@ -7290,7 +7932,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                         if (!lyrics.isEmpty()) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); setStage(Stage.LYRICS); }
                         return true;
                     }
-                    boolean allowed = forward ? canSkipNext() : can(Player.COMMAND_SEEK_TO_PREVIOUS);
+                    boolean allowed = forward ? canSkipNext() : canSkipPrevious();
                     if (e.getActionMasked() == MotionEvent.ACTION_UP && (flick || far) && allowed && controller != null) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         note("player.swipe-skip", "direction", forward ? "next" : "previous");
@@ -7375,8 +8017,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The view switcher: a flat chip on the page (no pill), the WHERE chip the bottom row's one fill.
         viewChip.ink(t.ink);
         viewChip.root.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
-        whereChip.ink(t.ink);
-        whereChip.root.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(Space.M))));
         moreButton.setImageTintList(ColorStateList.valueOf(t.ink));
         if (lockAction != null) {
             lockAction.setTextColor(t.ink);
@@ -7391,9 +8031,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Played in ink, the rest the line's grey: never the cover's accent, so the line reads on any cover.
         wave.setColors(t.ink, t.trackBuffered);
         wave.setScaleColor(t.inkMuted);
-        npStyle(artistLine, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         npStyle(title, NowPlayingFrame.TITLE_SP, t.ink, true);
-        npStyle(albumLine, NowPlayingFrame.detailSp(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace), t.inkMuted, false);
+        styleFaceLines(faceNow());
+        // Reserved from the first frame with the face it will have (phone 373: a 128 dp guess shrank to 111).
+        reserveBlock(faceNow());
+        if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
         npStyle(qualityLine, NowPlayingFrame.META_SP, t.inkMuted, false);
@@ -7428,7 +8070,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (TextView n : new TextView[] { leftEdgeNumber, rightEdgeNumber }) {
             npStyle(n, NowPlayingFrame.LABEL_SP, t.ink, true);
         }
-        for (ImageButton b : new ImageButton[] { queueButton, lyricsButton, textButton, shuffleButton, moreButton, repeatButton, whereButton }) {
+        for (ImageButton b : new ImageButton[] { queueButton, lyricsButton, textButton, shuffleButton, qualityButton, moreButton, repeatButton, whereButton }) {
             b.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
         }
         // The row's icons that render() does not tint through toggle(): their vector is black.
@@ -7436,7 +8078,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         t.style(queueHeading, Type.TITLE, t.ink, true);
         chaptersBack.setImageTintList(ColorStateList.valueOf(t.ink));
         chaptersBack.setBackground(t.pressable(null));
-        paintChip(queueChip, false);
         npStyle(speedLine, NowPlayingFrame.META_SP, t.attention, false);
         // A text button: ink, never the accent (Buttons.text).
         t.style(clearButton, Type.LABEL, t.ink, true);
@@ -7467,12 +8108,38 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             b.setImageTintList(ColorStateList.valueOf(t.ink));
             b.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
         }
+        if (volumeMark != null) volumeMark.setImageTintList(ColorStateList.valueOf(t.inkMuted));
+        if (stopHome != null) {
+            // Normal ink, no fill, an outline: never red, never the accent.
+            npStyle(stopHome, NowPlayingFrame.LABEL_SP, t.ink, false);
+            android.graphics.drawable.Drawable sq = getDrawable(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop);
+            if (sq != null) { sq = sq.mutate(); sq.setTint(t.ink); sq.setBounds(0, 0, dp(18), dp(18)); }
+            stopHome.setCompoundDrawablesRelative(sq, null, null, null);
+            android.graphics.drawable.GradientDrawable outline = DaylightTheme.round(0x00000000, dp(NowPlayingFrame.TARGET_DP / 2));
+            outline.setStroke(dp(1), t.inkMuted);
+            stopHome.setBackground(t.pressable(outline));
+        }
+        // The pill's frame: an outline in the page's quiet line colour, fully round.
+        if (deviceBox != null) {
+            android.graphics.drawable.GradientDrawable pill = DaylightTheme.round(0x00000000, dp(NowPlayingFrame.TARGET_DP / 2 + Space.XS));
+            pill.setStroke(dp(1), t.inkMuted);
+            deviceBox.setBackground(pill);
+        }
         if (stage == Stage.QUEUE) fillQueue();
         // Every state retints its icons from the new theme, the first frame and Starting too.
         if (title != null) render();
     }
 
     /** Now playing's type scale (NowPlayingFrame): a size from it, the color, the weight. */
+    /** A scratch line for roleLineHeight: the real line height of a style, whatever the block's lines hold now. */
+    private TextView metricsLine;
+
+    private int roleLineHeight(int sp, boolean bold) {
+        if (metricsLine == null) metricsLine = new TextView(this);
+        npStyle(metricsLine, sp, 0, bold);
+        return metricsLine.getLineHeight();
+    }
+
     private void npStyle(TextView v, int sp, int color, boolean bold) {
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp);
         v.setTextColor(color);
@@ -7520,6 +8187,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * no glyph and a dashed ring turning in the glyph's place.
      */
     private void drawPlayPause(boolean playing, boolean between) {
+        UiTelemetry.tag(playPause, TransportRow.tapControl(playing));
         if (between) {
             playPause.setImageDrawable(null);
             playPause.setContentDescription(playing ? "Loading. Pause" : "Loading");
@@ -7602,7 +8270,65 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private boolean shuffleRefused() { return remote() && locks(remoteLocked, "shuffle"); }
 
     /** The icon row's shuffle and lyrics slots: shuffle moves to lyrics' slot beside speed on a screen's video. */
-    private FrameLayout shuffleSlot, lyricsSlot;
+    private FrameLayout shuffleSlot, lyricsSlot, whereSlot, qualitySlot;
+    /** Video's quality slot (renderQualitySlot). */
+    private ImageButton qualityButton;
+    private View shuffleDot, repeatDot;
+    private boolean rowTextItem;
+
+    /**
+     * Music's icon row (NowPlayingFrame.iconRow): Lyrics' slot only with lyrics (or a text item's Text), the device
+     * only on a screen's view without them; the shown ones share the row evenly. Shuffle and repeat that are on
+     * carry a dot.
+     */
+    private void paintIconRow(boolean hasItem, boolean textItem) {
+        if (lyricsSlot == null || whereSlot == null) return;
+        renderStopHome();
+        if (!isVideo()) {
+            // Every audio kind (phone 374): the kind's slots, Move always (NowPlayingFrame.audioSlots).
+            java.util.List<String> row = NowPlayingFrame.audioSlots(audioKindNow(), textItem);
+            placeShuffle(ShuffleControl.Slot.SHUFFLE);
+            boolean sh = row.contains("shuffle"), sp = row.contains("speed"), tx = row.contains("text");
+            shuffleButton.setVisibility(sh ? View.VISIBLE : View.GONE);
+            speedButton.setVisibility(sp ? View.VISIBLE : View.GONE);
+            vis(shuffleSlot, sh || sp);
+            vis((View) repeatButton.getParent(), row.contains("repeat"));
+            lyricsButton.setVisibility(View.GONE);
+            textButton.setVisibility(tx ? View.VISIBLE : View.GONE);
+            vis(lyricsSlot, tx);
+            vis(whereSlot, row.contains("move"));
+            whereButton.setVisibility(View.VISIBLE);
+            paintDot(shuffleDot, shuffleButton);
+            paintDot(repeatDot, repeatButton);
+            return;
+        }
+        // Video (the chip row is gone): Queue · speed · Quality · Move, bare slots (NowPlayingFrame.videoSlots).
+        boolean jumps = MediaKind.controls(kind()).jumps;
+        java.util.List<String> row = NowPlayingFrame.videoSlots(jumps, qualitySlot != null && qualitySlot.getVisibility() == View.VISIBLE);
+        placeShuffle(ShuffleControl.Slot.SHUFFLE);
+        shuffleButton.setVisibility(View.GONE);
+        speedButton.setVisibility(row.contains("speed") ? View.VISIBLE : View.GONE);
+        vis(shuffleSlot, row.contains("speed"));
+        vis((View) repeatButton.getParent(), false);
+        vis(lyricsSlot, false);
+        vis(whereSlot, hasItem && row.contains("move"));
+        whereButton.setVisibility(View.VISIBLE);
+        paintDot(shuffleDot, shuffleButton);
+        paintDot(repeatDot, repeatButton);
+    }
+
+    private static void vis(View v, boolean on) {
+        int want = on ? View.VISIBLE : View.GONE;
+        if (v != null && v.getVisibility() != want) v.setVisibility(want);
+    }
+
+    private void paintDot(View dot, ImageButton b) {
+        if (dot == null || theme == null) return;
+        boolean on = b.isSelected() && b.getVisibility() == View.VISIBLE && b.getParent() == dot.getParent();
+        dot.setBackground(DaylightTheme.round(theme.primary, dp(2)));
+        int v = on ? View.VISIBLE : View.GONE;
+        if (dot.getVisibility() != v) dot.setVisibility(v);
+    }
 
     /** Puts the shuffle button in its slot (ShuffleControl.Slot); NONE leaves it where it is (it is hidden). */
     private void placeShuffle(ShuffleControl.Slot slot) {
@@ -7619,7 +8345,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void tapLine(ContextBlock.Line line, TextView view, String lookupKind) {
         ContextBlock b = links;
         if (b == null) { lookupLine(view, lookupKind); return; }
-        switch (b.tap(line)) {
+        // An episode's lines: the context (the by-line's place) goes up to its parent; the section opens nothing.
+        switch (line == ContextBlock.Line.COURSE ? b.contextTap() : ContextBlock.Opens.NONE) {
             case SHOW: openContext(false); return;
             case SEASON: openContext(true); return;
             default: note("player.line-tap", "line", line.name().toLowerCase(Locale.ROOT), "opens", "none");
@@ -7717,6 +8444,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         void setBleed(boolean on) { if (on != bleed) { bleed = on; requestLayout(); } }
 
+        /** Audio in one column (phone 373): the side its player decided this measure pass (fitCover), 0 for none. */
+        private int side;
+
+        void setSideQuiet(int px) { side = px; }
+
         void setLive(boolean on) { if (on != live) { live = on; requestLayout(); } }
 
         /** The live picture's surface: laid out larger than the box so the picture covers it (FrameTrim.cover). */
@@ -7763,6 +8495,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 height = box[1];
             } else {
                 if (maxHeight > 0) maxH = Math.min(maxH, maxHeight);
+                if (side > 0) maxH = Math.min(maxH, side);
                 width = Math.min(maxW, Math.round(maxH / ratio));
                 height = Math.round(width * ratio);
             }

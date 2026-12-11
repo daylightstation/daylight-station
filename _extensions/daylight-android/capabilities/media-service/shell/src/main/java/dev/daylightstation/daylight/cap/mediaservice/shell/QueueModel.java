@@ -121,6 +121,14 @@ final class QueueModel<T> {
 
     void attach(Sink<T> s) { sink = s == null ? new NoSink<>() : s; }
 
+    /**
+     * Items that are readings of their own (a poem, a talk, a chapter of scripture: home's text kind): a source of
+     * them lists its rows, never one book row (phone 378: Remedy's 74 poems read "Part 70 of 74", then Stop).
+     */
+    private Predicate<T> listedOf = t -> false;
+
+    void listParts(Predicate<T> listed) { listedOf = listed == null ? t -> false : listed; }
+
     // ── reading ─────────────────────────────────────────────────────────────
 
     int size() { return list.size(); }
@@ -141,6 +149,7 @@ final class QueueModel<T> {
     boolean sourceBook() {
         if (!sourceLong) return false;
         for (Entry<T> e : list) {
+            if (e.generation == generation && (e.region == Region.SOURCE || e.region == Region.NOW) && listedOf.test(e.item)) return false;
             if (e.generation == generation && (e.region == Region.SOURCE || e.was == Region.SOURCE) && videoOf.test(e.item)) return false;
         }
         return true;
@@ -164,6 +173,9 @@ final class QueueModel<T> {
     private boolean ordered() { return sourceLong || videoNow(); }
 
     int historyCount() { return Math.max(0, now); }
+
+    /** The item playing and everything after it (Move to…'s scope counts these, not history); 0 with nothing playing. */
+    int ahead() { return now < 0 ? 0 : Math.max(0, list.size() - now); }
 
     int count(Region r) {
         int n = 0;

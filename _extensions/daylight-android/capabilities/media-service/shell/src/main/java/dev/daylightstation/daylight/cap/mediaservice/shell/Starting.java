@@ -86,7 +86,15 @@ final class Starting {
     boolean video;
     /** The tapped item's text kind ("" for any other item): the text stage's header and Loading from the first frame. */
     String textKind = "";
+    /**
+     * The tap said what the item is (EXTRA_LONG, EXTRA_VIDEO or EXTRA_TEXT_KIND): Now playing's first frame takes its face
+     * from these until the item lands (phone 378: a poem started from its page drew music's frame, then shifted).
+     */
+    boolean faceKnown;
     private boolean failed;
+
+    /** The tapped item's face: long-form (a book, a talk, a poem by its text kind), never a video. */
+    boolean longFace() { return !video && (longForm || CarControls.longForm(false, textKind, "", 0)); }
 
     /**
      * How many starts were made in this process: a hand-back's pause ack plays nothing over one made since.
@@ -288,7 +296,9 @@ final class Starting {
                 intent.getStringExtra(EXTRA_SUBTITLE), intent.getStringExtra(EXTRA_ART),
                 intent.getBooleanExtra(EXTRA_PLAY, false), intent.getBooleanExtra(EXTRA_LONG, false),
                 intent.hasExtra(EXTRA_PREVIOUS) ? intent.getStringExtra(EXTRA_PREVIOUS) : null);
-        return s == null ? null : s.withTextKind(intent.getStringExtra(EXTRA_TEXT_KIND));
+        if (s == null) return null;
+        s.faceKnown = intent.hasExtra(EXTRA_LONG) || intent.hasExtra(EXTRA_VIDEO) || intent.hasExtra(EXTRA_TEXT_KIND);
+        return s.withTextKind(intent.getStringExtra(EXTRA_TEXT_KIND));
     }
 
     /** Sets the tapped item's text kind: one of home's four, else "". */

@@ -28,6 +28,22 @@ public class CarControlsTest {
         assertEquals(10_000, CarControls.SEEK_STEP_MS);
     }
 
+    /**
+     * Phone 377: long-form withholds the track skips (a car's wheel), so Now playing's Previous goes as its own
+     * command, as Next does. It is offered to controllers but never put on a car's buttons.
+     */
+    @Test public void previousIsACommandOfItsOwnButNotACarButton() throws Exception {
+        assertTrue(CarControls.ACTIONS.contains(CarControls.PREV_ACTION));
+        assertEquals("the car's order is kept", CarControls.STOP_ACTION, CarControls.ACTIONS.get(3));
+        // The car's buttons (layout): Bundle is a stub in unit tests, so its source is read.
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/CarControls.java")), java.nio.charset.StandardCharsets.UTF_8);
+        int from = src.indexOf("static List<CommandButton> layout(");
+        String layout = src.substring(from, src.indexOf("\n    }\n", from));
+        assertFalse(layout.contains("PREV_ACTION"));
+        assertTrue(layout.contains("NEXT_ACTION"));
+    }
+
     @Test public void longFormIsAListItemOrTwentyMinutes() {
         assertTrue(CarControls.longForm("talks", 72_000));          // a 72s prologue from Talks
         assertTrue(CarControls.longForm("scripture", 231_000));     // a 4-minute chapter

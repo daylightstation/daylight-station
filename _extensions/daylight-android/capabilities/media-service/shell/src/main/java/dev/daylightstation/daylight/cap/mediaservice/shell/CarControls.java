@@ -36,11 +36,16 @@ final class CarControls {
     static final String FORWARD_ACTION = "dev.daylightstation.daylight.media.FORWARD_10";
     static final String NEXT_ACTION = "dev.daylightstation.daylight.media.NEXT_TRACK";
     static final String STOP_ACTION = "dev.daylightstation.daylight.media.STOP";
+    /**
+     * Now playing's Previous on a long item (phone 377): the session player withholds the track skips for a car's wheel,
+     * so Previous goes as this, as Next goes as NEXT_ACTION. Never a car button (layout).
+     */
+    static final String PREV_ACTION = "dev.daylightstation.daylight.media.PREVIOUS_TRACK";
 
     /** An item at least this long is long-form even when it is not from a list. */
     static final long LONG_FORM_MS = 20 * 60 * 1000;
 
-    static final List<String> ACTIONS = Arrays.asList(BACK_ACTION, FORWARD_ACTION, NEXT_ACTION, STOP_ACTION);
+    static final List<String> ACTIONS = Arrays.asList(BACK_ACTION, FORWARD_ACTION, NEXT_ACTION, STOP_ACTION, PREV_ACTION);
 
     private static final int[] TRACK_SKIPS = {
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
@@ -108,6 +113,13 @@ final class CarControls {
                 if (told != null) told.accept("next");
                 target.seekToNextMediaItem();
             }
+            return true;
+        }
+        if (PREV_ACTION.equals(action)) {
+            // The player's own rule: past the first seconds the item restarts, else the item before it (history).
+            java.util.function.Consumer<String> told = onSkip;
+            if (told != null) told.accept("previous");
+            target.seekToPrevious();
             return true;
         }
         if (STOP_ACTION.equals(action)) { stop.run(); return true; }

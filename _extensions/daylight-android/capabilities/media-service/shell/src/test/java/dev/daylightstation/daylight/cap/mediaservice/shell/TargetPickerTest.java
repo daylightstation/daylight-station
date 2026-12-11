@@ -2,6 +2,7 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 import static org.junit.Assert.*;
 
+import dev.daylightstation.daylight.shellkit.DeviceTileModel;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -13,15 +14,35 @@ public class TargetPickerTest {
         return ScreenSnapshot.parse(reply);
     }
 
+    private static String line(ScreenSnapshot s) { return TargetPicker.tileModel("Office", s, 0).secondLine(); }
+
+    /** Phone 375: idle is blank (no second line); off says so; playing has its title. */
     @Test public void eachStateHasItsLine() throws Exception {
-        assertEquals("Off", TargetPicker.stateLine(snap(503, null)));
-        assertEquals("Off", TargetPicker.stateLine(snap(404, null)));
-        assertEquals("Nothing playing", TargetPicker.stateLine(snap(204, null)));
+        assertEquals("Off", line(snap(503, null)));
+        assertEquals("Off", line(snap(404, null)));
+        assertEquals("idle says nothing", "", line(snap(204, null)));
+        assertFalse(TargetPicker.tileModel("Office", snap(204, null), 0).hasSecondLine());
         String playing = "{\"state\":\"playing\",\"currentItem\":{\"title\":\"Moyda\",\"queueItemId\":\"q1\",\"contentId\":\"plex:1\"},"
                 + "\"queue\":{\"items\":[{\"queueItemId\":\"q1\",\"contentId\":\"plex:1\",\"title\":\"Moyda\"}],\"currentIndex\":0}}";
-        assertEquals("Moyda", TargetPicker.stateLine(snap(200, playing)));
-        assertEquals("Moyda · paused", TargetPicker.stateLine(snap(200, playing.replace("\"playing\"", "\"paused\""))));
-        assertEquals("Can't check", TargetPicker.stateLine(ScreenSnapshot.unreachable()));
+        assertEquals("Moyda", line(snap(200, playing)));
+        assertEquals("Moyda · paused", line(snap(200, playing.replace("\"playing\"", "\"paused\""))));
+        assertEquals("Can't check", line(ScreenSnapshot.unreachable()));
+    }
+
+    /** The fleet session shape screens and hub speakers share: position (s), currentItem.duration (s), thumbnail. */
+    @Test public void aPlayingAnswerHasItsBarOnlyWithARealDuration() throws Exception {
+        String body = "{\"state\":\"playing\",\"position\":30,\"currentItem\":{\"title\":\"Moyda\",\"duration\":120,"
+                + "\"thumbnail\":\"https://home/api/v1/display/plex/9\",\"queueItemId\":\"q1\",\"contentId\":\"plex:9\"}}";
+        DeviceTileModel m = TargetPicker.tileModel("Kitchen", snap(200, body), 1000);
+        assertTrue(m.hasBar());
+        assertTrue(m.showsThumbnail());
+        assertEquals(0.25f, m.fraction(1000), 1e-4);
+        assertEquals(0.5f, m.fraction(31_000), 1e-4);
+        DeviceTileModel noDuration = TargetPicker.tileModel("Kitchen", snap(200, body.replace(",\"duration\":120", "")), 0);
+        assertFalse("no duration: no bar", noDuration.hasBar());
+        DeviceTileModel nullPosition = TargetPicker.tileModel("Kitchen", snap(200, body.replace("\"position\":30", "\"position\":null")), 0);
+        assertFalse("an older hub's null position: no bar", nullPosition.hasBar());
+        assertEquals("Moyda", nullPosition.secondLine());
     }
 
     @Test public void anOffScreenCannotBePickedUnlessItIsInUse() throws Exception {

@@ -65,9 +65,8 @@ final class FleetWords {
     static int icon(String kind) {
         switch (kind) {
             case "app": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_code;
-            case "display": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tablet;
-            case "server": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_desktop;
-            case "hub": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speaker;
+            // A device kind: DeviceTile's one map.
+            case "display": case "server": case "hub": return dev.daylightstation.daylight.shellkit.DeviceTile.icon(kind, "");
             case "bridge": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_walk;
             default: return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_nfc;
         }

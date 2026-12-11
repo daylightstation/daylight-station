@@ -47,7 +47,7 @@ public class ScreenSnapshotTest {
     }
 
     @Test public void idleNotOnAndUnreachableEachSayWhatTheyAre() throws Exception {
-        assertEquals("Nothing playing on Office", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":204}")).statusLine("Office"));
+        assertEquals("idle says nothing", "", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":204}")).statusLine("Office"));
         assertEquals("Office is not on", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":404}")).statusLine("Office"));
         assertEquals("Can't reach home", ScreenSnapshot.parse(new JSONObject("{\"ok\":false,\"error\":\"unreachable\"}")).statusLine("Office"));
         assertEquals("Can't reach home", ScreenSnapshot.parse(null).statusLine("Office"));
@@ -81,11 +81,27 @@ public class ScreenSnapshotTest {
         assertEquals("Paused by Phone", s.statusLine("Office"));
     }
 
-    @Test public void aPauseFromThisPhoneReadsFromThisPhoneAndAnyOtherOnTheScreen() {
-        assertEquals("Paused from this phone", ScreenSnapshot.pausedWords("Paused by Phone", "paused", "Office Screen"));
-        assertEquals("Paused on Office Screen", ScreenSnapshot.pausedWords("Paused by the TV remote", "paused", "Office Screen"));
-        assertEquals("Shared from this phone", ScreenSnapshot.pausedWords("Shared from this phone", "replaced", "Office Screen"));
-        assertEquals("", ScreenSnapshot.pausedWords("", "paused", "Office Screen"));
+    /**
+     * Phone 369: "Paused from this phone" sat over the play button of the office TV's view. A remote view
+     * never says "this phone": a pause from here says nothing (the play button already shows it), any other
+     * names the device as PlaceLabel says it ("Paused in office").
+     */
+    @Test public void aPauseFromThisPhoneSaysNothingAndAnyOtherNamesTheDevice() {
+        assertEquals("", ScreenSnapshot.pausedWords("Paused by Phone", "paused", "in office"));
+        assertEquals("Paused in office", ScreenSnapshot.pausedWords("Paused by the TV remote", "paused", "in office"));
+        assertEquals("Paused", ScreenSnapshot.pausedWords("Paused by the TV remote", "paused", ""));
+        assertEquals("Shared from this phone", ScreenSnapshot.pausedWords("Shared from this phone", "replaced", "in office"));
+        assertEquals("", ScreenSnapshot.pausedWords("", "paused", "in office"));
+        for (String said : new String[] { ScreenSnapshot.pausedWords("Paused by Phone", "paused", "in office"),
+                ScreenSnapshot.pausedWords("Paused by the TV remote", "paused", "in office") }) {
+            assertFalse(said, said.contains("this phone"));
+        }
+    }
+
+    /** The place comes from the screens list (short name and preposition), else the name's guess, "on". */
+    @Test public void theStatusLinePlaceIsPlaceLabels() {
+        assertEquals("in office", ScreenSnapshot.place("Office Screen", "Office", "in"));
+        assertEquals("on den", ScreenSnapshot.place("Den TV", "", ""));
     }
 
     /** The player's playlist refuses a repeated id; the parser never hands it one. */
@@ -200,7 +216,7 @@ public class ScreenSnapshotTest {
                 + "\"series\":{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":11,\"of\":31}}},"
                 + "\"queue\":{\"items\":[{\"queueItemId\":\"q1\",\"contentId\":\"plex:11\"},{\"queueItemId\":\"q2\",\"contentId\":\"plex:12\"}],\"currentIndex\":0}}}"));
         SeriesLine line = SeriesLine.parse(s.currentEntry().series);
-        assertEquals("Episode 11 of 31 · Talking With Kids", line.line());
+        assertEquals("Lesson 11 of 31 · Talking With Kids", line.line());
         assertEquals("Sample Courses", line.title);
         assertEquals("the next item says nothing it was not told", "", s.entries.get(1).series);
     }

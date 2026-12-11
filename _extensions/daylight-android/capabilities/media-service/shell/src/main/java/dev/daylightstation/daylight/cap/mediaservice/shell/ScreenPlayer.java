@@ -76,6 +76,8 @@ final class ScreenPlayer extends SimpleBasePlayer {
 
     private String device;
     private String name = "";
+    /** Where the screen is, as a sentence says it ("in office"; ScreenSnapshot.place), "" until the screens list says. */
+    private String place = "";
     private ScreenSnapshot snap = ScreenSnapshot.unreachable();
     private long snapAt;
     /** The screen says it plays but its position has not moved between two answers. */
@@ -176,6 +178,15 @@ final class ScreenPlayer extends SimpleBasePlayer {
         status.changed(line);
         shownLine = line;
         refresh();
+    }
+
+    /** The screen's short name and preposition (devices.yml, from the screens list): its status line names it so. */
+    void setPlace(String shortName, String preposition) {
+        String now = ScreenSnapshot.place(name, shortName, preposition);
+        if (now.equals(place)) return;
+        place = now;
+        shownLine = null;
+        if (device != null) publishStatus();
     }
 
     /** The shown answer is a remembered one, not yet read from the screen: shown greyed, no commands. */
@@ -360,7 +371,7 @@ final class ScreenPlayer extends SimpleBasePlayer {
                 : misses > 0 && !missLine.isEmpty() ? missLine
                 : !intentLine().isEmpty() ? intentLine()
                 : !commandLine.isEmpty() && SystemClock.elapsedRealtime() - commandLineAt < COMMAND_LINE_MS
-                ? commandLine : snap.statusLine(name, startedHere());
+                ? commandLine : snap.statusLine(name, startedHere(), place);
         String locked = lockedWords(), reach = reach().name(), context = contextWords(), rate = rateWords();
         // The reach rides with the line (Now playing's header reads it): a ready screen's line is the same
         // before and after its first answer, so a change of reach alone is published too. So does the item's

@@ -331,7 +331,7 @@ final class MediaKind {
             case "author": what = "author"; break;
             case "speaker": case "talk-speaker": what = "speaker"; break;
             case "book": what = "book"; break;
-            case "series": what = "course"; break;
+            case "series": what = dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.TALKS).collection; break;
             case "movie": what = "film"; break;
             case "show": what = "show"; break;
             case "season": what = "season"; break;

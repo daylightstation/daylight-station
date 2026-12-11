@@ -102,8 +102,24 @@ final class WaveformBar extends View {
 
     void setSamples(float[] s) {
         samples = s == null ? new float[0] : s;
+        held = false;
         invalidate();
     }
+
+    /**
+     * Between items (phone 374): the last peaks stay, dimmed, with the playhead at the start; the frame never
+     * changes and nothing re-seeds until {@link #setSamples} swaps in the next item's peaks once.
+     */
+    void hold() {
+        if (held) return;
+        held = true;
+        fraction = 0f;
+        invalidate();
+    }
+
+    boolean held() { return held; }
+
+    private boolean held;
 
     boolean scrubbing() { return scrubbing; }
 
@@ -189,7 +205,7 @@ final class WaveformBar extends View {
     /** Where the playhead is, 0..1; ignored while a finger holds it. */
     void setFraction(float f, String spokenPosition) {
         spoken = spokenPosition == null ? "" : spokenPosition;
-        if (scrubbing) return;
+        if (scrubbing || held) return;
         f = Math.max(0, Math.min(1, f));
         if (Math.abs(f - fraction) * getWidth() < 0.5f) return;
         fraction = f;
@@ -213,6 +229,16 @@ final class WaveformBar extends View {
     private float barsTop() { return getPaddingTop(); }
 
     @Override protected void onDraw(Canvas c) {
+        if (held) {
+            int layer = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), 97);
+            drawBar(c);
+            c.restoreToCount(layer);
+            return;
+        }
+        drawBar(c);
+    }
+
+    private void drawBar(Canvas c) {
         float w = getWidth() - getPaddingLeft() - getPaddingRight();
         float top = barsTop();
         float h = getHeight() - top - getPaddingBottom();

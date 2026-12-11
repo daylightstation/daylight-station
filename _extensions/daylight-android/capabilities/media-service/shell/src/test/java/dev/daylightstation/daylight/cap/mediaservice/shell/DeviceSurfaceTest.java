@@ -105,7 +105,9 @@ public class DeviceSurfaceTest {
         assertEquals("off or idle with nothing loaded: the pad", Boolean.TRUE, DeviceSurface.autoFace(tv, false, true, false, false));
         assertNull("already on the pad", DeviceSurface.autoFace(tv, false, true, true, false));
         assertEquals("something loaded: back to the player", Boolean.FALSE, DeviceSurface.autoFace(tv, true, false, true, true));
-        assertNull("the person chose the pad: it stays", DeviceSurface.autoFace(tv, true, false, true, false));
+        assertEquals("idle to playing with the pad the person chose (Daniel 3 picked with the D-pad): the player",
+                Boolean.FALSE, DeviceSurface.autoFace(tv, true, false, true, false));
+        assertNull("the pad turned on again while it plays: it stays until the next change", DeviceSurface.autoFace(tv, false, false, true, false));
         assertNull("still bare: the person's switch to the player is not overruled", DeviceSurface.autoFace(tv, true, true, false, false));
         assertNull("still playing", DeviceSurface.autoFace(tv, false, false, false, false));
         assertNull("a speaker has no pad", DeviceSurface.autoFace(DeviceSurface.Kind.SPEAKER, false, true, false, false));

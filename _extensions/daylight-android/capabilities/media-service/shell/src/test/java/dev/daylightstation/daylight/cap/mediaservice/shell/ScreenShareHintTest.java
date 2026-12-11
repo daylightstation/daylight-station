@@ -35,6 +35,28 @@ public class ScreenShareHintTest {
         assertEquals("https://home.example/t.jpg", ScreenShareHint.art(plain));
     }
 
+    /**
+     * Phone 378: Office playing youtube:V-pMq-Grr0A showed the glyph. A screen's absolute third-party thumbnail (YouTube's
+     * i.ytimg.com still) is the item's art, end to end: the snapshot keeps it, a hint that is not an address does not
+     * shadow it, and the loader takes it (an https ytimg still, with its fallbacks).
+     */
+    @Test public void aScreensExternalThumbnailIsItsArt() throws Exception {
+        ScreenShareHint.clearForTests();
+        String yt = "https://i.ytimg.com/vi/V-pMq-Grr0A/maxresdefault.jpg";
+        ScreenSnapshot snap = ScreenSnapshot.parse(new org.json.JSONObject("{\"ok\":true,\"status\":200,\"snapshot\":{\"state\":\"paused\","
+                + "\"currentItem\":{\"contentId\":\"youtube:V-pMq-Grr0A\",\"format\":\"video\",\"thumbnail\":\"" + yt + "\","
+                + "\"queueItemId\":\"q1\",\"title\":\"First Presidency\u2019s Christmas Devotional 2026\"},"
+                + "\"queue\":{\"currentIndex\":0,\"items\":[{\"queueItemId\":\"q1\",\"contentId\":\"youtube:V-pMq-Grr0A\",\"thumbnail\":\"" + yt + "\"}]}}}"));
+        ScreenSnapshot.Entry e = snap.entries.get(0);
+        assertEquals(yt, ScreenShareHint.art(e));
+        assertTrue(dev.daylightstation.daylight.shellkit.YoutubeThumb.isYtimg(yt));
+        assertEquals(yt, dev.daylightstation.daylight.shellkit.YoutubeThumb.candidates(yt).get(0));
+        // A shared one whose hint is not an address (a page, a path): the snapshot's still, never the glyph.
+        ScreenShareHint.put("share:s0123456789ab", "/api/v1/share/jobs/s0123456789ab/thumbnail", "x");
+        ScreenSnapshot.Entry shared = new ScreenSnapshot.Entry("q", "share:s0123456789ab", "T", yt, 1000, "video", "", "");
+        assertEquals(yt, ScreenShareHint.art(shared));
+    }
+
     @Test public void aProviderIsNamedAsTheWorldKnowsIt() {
         assertEquals("YouTube", ScreenShareHint.providerName("youtube"));
         assertEquals("Vimeo", ScreenShareHint.providerName("vimeo"));

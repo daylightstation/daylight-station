@@ -37,7 +37,7 @@ public class TitleLinesTest {
 
     /** A long episode or video title wraps to three lines rather than running off the right edge on a marquee. */
     @Test public void aVideosOrEpisodesTitleWrapsToThreeLinesAndOthersStayOnOne() {
-        assertEquals(3, TitleLines.titleMaxLines(true));
-        assertEquals(1, TitleLines.titleMaxLines(false));
+        assertEquals("two lines for every kind, never a marquee (phone 371)", 2, TitleLines.titleMaxLines(true));
+        assertEquals(2, TitleLines.titleMaxLines(false));
     }
 }

@@ -54,8 +54,6 @@ final class VideoHeader {
         return out.length() == 0 ? fallback : out.toString();
     }
 
-    private static String episodes(int n) { return n <= 0 ? "" : n + (n == 1 ? " episode" : " episodes"); }
-
     private static String withoutWatched(String words) {
         if (words.equals("Watched")) return "";
         return words.endsWith(DOT + "Watched") ? words.substring(0, words.length() - (DOT + "Watched").length()) : words;

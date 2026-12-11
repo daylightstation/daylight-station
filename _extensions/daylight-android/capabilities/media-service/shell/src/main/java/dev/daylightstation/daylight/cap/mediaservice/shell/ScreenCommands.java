@@ -60,11 +60,14 @@ final class ScreenCommands {
      * A hand-off's load with what the phone was doing: {@code startSeconds}, where it was in the
      * item (tenths; none at the start or when unknown, so the item starts as it would),
      * {@code playbackRate}, its live speed ({@link #screenSpeed}), so a speed set on the phone
-     * carries over (1.0 too: the phone's own choice, over any default the screen has), and
-     * {@code paused} when the phone was paused: the screen holds the item paused there.
+     * carries over (1.0 too: the phone's own choice, over any default the screen has),
+     * {@code paused} when the phone was paused: the screen holds the item paused there, and
+     * {@code replace}: a Move takes the target's queue over (just this item, or the source's queue
+     * from it on), never merged in front of what the target had (phone 378: the devotional went in
+     * front of the tablet's nine fireplace items).
      */
     static JSONObject handedOff(JSONObject load, long positionMs, float speed, boolean paused) {
-        JSONObject o = load;
+        JSONObject o = with(load, "replace", true);
         if (paused) o = with(o, "paused", true);
         if (positionMs > 0) o = with(o, "startSeconds", Math.round(positionMs / 100.0) / 10.0);
         if (Float.isFinite(speed) && speed > 0) {

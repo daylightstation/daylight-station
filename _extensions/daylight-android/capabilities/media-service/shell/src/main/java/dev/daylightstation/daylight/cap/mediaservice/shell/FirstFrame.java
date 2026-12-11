@@ -46,6 +46,26 @@ final class FirstFrame {
                 snap.positionMs, now.durationMs > 0 ? now.durationMs : -1, at, null), Why.CHECKING);
     }
 
+    /**
+     * The frame's status line: none while this phone connects to what it is already playing (phone 375: "Connecting…"
+     * on the first frame of a poem opened from the mini player, gone a moment later); the reason otherwise.
+     */
+    String statusLine(String where, boolean local) {
+        return local && why == Why.CONNECTING ? "" : line(where);
+    }
+
+    /** A video, as the mini player's entry says (the first frame's layout is the settled one). */
+    boolean video() { return entry.video; }
+
+    /**
+     * Long-form spoken word, by the same rule as the connected player (CarControls.longForm: text kind first, then
+     * the list and the length), so the first frame has the settled face. A screen's item with no length is long.
+     */
+    boolean longForm(boolean remote) {
+        if (remote && entry.durationMs <= 0) return true;
+        return CarControls.longForm(entry.video, entry.textKind, entry.listId, entry.durationMs);
+    }
+
     /** The line under the frame. */
     String line(String where) {
         switch (why) {

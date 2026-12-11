@@ -14,6 +14,7 @@ import java.util.Random;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -567,6 +568,20 @@ public class QueueModelTest {
         return out;
     }
 
+    /** Phone 377: what Move to… counts is the item playing and what follows it, never the history before it. */
+    @Test public void aheadIsTheItemPlayingAndWhatFollowsNotHistory() {
+        assertEquals(0, q.ahead());
+        playAlbum("a", 4);
+        advance();
+        advance();
+        assertEquals(2, q.historyCount());
+        assertEquals(2, q.ahead());
+        // A new source of one item: history stays, one ahead (the poem alone, no toggle).
+        q.replace(album("poem", 1), 0, -1, 0, "poem", "p:poem1", null, false);
+        assertEquals(3, q.historyCount());
+        assertEquals(1, q.ahead());
+    }
+
     @Test public void aListChangedBehindTheModelIsRebuilt() {
         q.resync(album("a", 4), 1);
         assertEquals(1, q.historyCount());
@@ -649,6 +664,21 @@ public class QueueModelTest {
         assertFalse(q.sourceBook());
         q.replace(Arrays.asList("book1", "book2"), 0, -1, 0, "Book", "c:b", null, false);
         assertTrue(q.sourceBook());
+    }
+
+    /** Phone 378: a poem collection resumed at poem 70 lists the poems after it, never one "Part 70 of 74" row. */
+    @Test public void aCollectionOfReadingsListsItsRowsNotABookRow() {
+        q.listParts(s -> s.startsWith("bookpoem"));
+        q.replace(Arrays.asList("bookpoem1", "bookpoem2", "bookpoem3", "bookpoem4"), 1, -1, 0, "Remedy", "p:bookpoem2|r", null, false);
+        assertTrue(q.sourceLong());
+        assertFalse(q.sourceBook());
+        assertEquals(2, q.count(Region.SOURCE));
+        List<QueueRows.Row> rows = QueueRows.build(q, false, new java.util.HashSet<>());
+        int items = 0;
+        for (QueueRows.Row r : rows) { assertNotEquals(QueueRows.Kind.BOOK, r.kind); if (r.kind == QueueRows.Kind.ITEM) items++; }
+        assertEquals(2, items);
+        q.replace(Arrays.asList("book1", "book2"), 0, -1, 0, "Book", "c:b", null, false);
+        assertTrue("an audiobook is still one row", q.sourceBook());
     }
 
     @Test public void aSeasonLeavingIntoQueuedItemsPausesWhenTheEndIsStop() {

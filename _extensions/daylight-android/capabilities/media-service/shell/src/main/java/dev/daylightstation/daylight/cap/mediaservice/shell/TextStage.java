@@ -328,6 +328,8 @@ final class TextStage {
             String k = TextFields.kind(kind);
             if (k.isEmpty()) return Open.COVER;
             if (fromQueueAdvance) return Open.KEEP;
+            // Phone 374, the owner: the cover on open; the text is opened from its slot. A talk keeps its mode.
+            if (!TalkStage.TALK.equals(k)) return Open.COVER;
             return TextPrefs.stageOf(saved, k) == TextPrefs.Stage.COVER ? Open.COVER : Open.TEXT;
         }
 

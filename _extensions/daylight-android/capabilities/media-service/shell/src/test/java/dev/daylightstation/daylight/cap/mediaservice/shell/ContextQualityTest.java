@@ -214,6 +214,12 @@ public class ContextQualityTest {
         assertFalse(ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\"]}").choosable());
     }
 
+    /** YouTube's /play today: options [auto] alone. One option is no choice, whatever "best" says: no slot, no empty sheet. */
+    @Test public void autoAloneIsNoChoiceEvenWithABest() {
+        assertFalse(ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\"],\"best\":\"1080\"}").choosable());
+        assertTrue("real rungs: a choice", ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\",\"720\"]}").choosable());
+    }
+
     @Test public void anAutomaticStepPostsNothing_isSteppedDown_andKeepRestoresTheResolvedQuality() {
         home.answer = answer("720");
         quality.onItem(lecture("e1"));

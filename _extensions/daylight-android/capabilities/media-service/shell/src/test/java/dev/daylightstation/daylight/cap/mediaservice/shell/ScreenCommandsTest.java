@@ -128,12 +128,12 @@ public class ScreenCommandsTest {
     }
 
     @Test public void aPickerRowsIconFollowsTheRegistryType() {
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("shield-tv", "Living Room TV"));
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("linux-pc", "Office Screen"));
-        assertEquals(R.drawable.daylight_np_tablet, NowPlayingActivity.iconFor("android-tablet", "Portal"));
-        assertEquals(R.drawable.daylight_np_headphones, NowPlayingActivity.iconFor("speaker", "Red musiCozy Headset"));
-        assertEquals(R.drawable.daylight_np_speaker, NowPlayingActivity.iconFor("speaker", "10-SYNC Speaker"));
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("", null));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tv, NowPlayingActivity.iconFor("shield-tv", "Living Room TV"));
+        assertEquals("one map with the Devices tab: a PC is a desktop", dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_desktop, NowPlayingActivity.iconFor("linux-pc", "Office Screen"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tablet, NowPlayingActivity.iconFor("android-tablet", "Portal"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_headphones, NowPlayingActivity.iconFor("speaker", "Red musiCozy Headset"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speaker, NowPlayingActivity.iconFor("speaker", "10-SYNC Speaker"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tv, NowPlayingActivity.iconFor("", null));
     }
 
     @Test public void aRateIsATransportActionClampedToTheScreensRange() {
@@ -203,6 +203,14 @@ public class ScreenCommandsTest {
         assertTrue(paused.optBoolean("paused"));
         assertEquals(5.0, paused.optDouble("startSeconds"), 1e-9);
         assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f, false).has("paused"));
+    }
+
+    /** Phone 378: a Move (any hand-off) replaces the target's queue; a plain start does not ask it. */
+    @Test public void aMoveToAScreenSendsReplace() {
+        assertTrue(ScreenCommands.handedOff(ScreenCommands.load("tablet", "play", "youtube:V-pMq-Grr0A", false), 1_426_300L, 2f, true).optBoolean("replace"));
+        assertTrue("whole queue: the source's from this item on, replacing", ScreenCommands.handedOff(
+                ScreenCommands.load("tablet", "queue", "plex:226458", false, "plex:643870"), 0L, 1f, false).optBoolean("replace"));
+        assertFalse(ScreenCommands.load("tablet", "play", "plex:7", false).has("replace"));
     }
 
     /** A text container goes to the screen as it is: only one item's id is made canonical. */

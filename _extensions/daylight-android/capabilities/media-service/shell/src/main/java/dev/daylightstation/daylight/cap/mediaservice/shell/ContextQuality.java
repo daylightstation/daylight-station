@@ -120,8 +120,14 @@ final class ContextQuality {
             return "";
         }
 
-        /** The item announced a rung or audio only: a quality can be chosen. */
-        boolean choosable() { return !best.isEmpty() || options.contains(AUDIO); }
+        /**
+         * The item announced a rung or audio only: a quality can be chosen. Auto alone (YouTube's /play today) is no
+         * choice, whatever "best" says; with no options at all, a best home named still is one.
+         */
+        boolean choosable() {
+            for (String o : options) if (!AUTO.equals(o)) return true;
+            return options.isEmpty() && !best.isEmpty();
+        }
     }
 
     /** Home's settings layer for quality. Blocking, called off the main thread; never throws. */

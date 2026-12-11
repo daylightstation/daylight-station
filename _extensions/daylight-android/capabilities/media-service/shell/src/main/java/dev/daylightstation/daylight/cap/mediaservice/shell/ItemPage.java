@@ -304,26 +304,36 @@ final class ItemPage {
         return state.isEmpty() ? name : name + ", " + state;
     }
 
-    /** A row's text: "Title • description" (the title 15 sp ink, the rest 13 sp secondary); {@code titleEnd} is where the title stops. */
-    static final class RowText {
-        final String text;
-        final int titleEnd;
+    /** A row's title runs to two lines at most; its description fills what is left of the box. */
+    static final int ROW_TITLE_LINES = 2;
+    /** The armed row's open affordance at its end (a hold opens it too). */
+    static final String OPEN_GLYPH = "\u203A";
 
-        RowText(String text, int titleEnd) {
-            this.text = text;
-            this.titleEnd = titleEnd;
-        }
+    /** A row's height: its picture (a still, or a season's poster) and 4 dp above and below. Armed or not, any words. */
+    static int rowHeightDp(boolean poster) { return poster ? SEASON_ROW_DP : ROW_DP; }
+
+    /** The lines of description that fit {@code leftPx} under a title {@code titlePx} tall in a box {@code boxPx} tall. */
+    static int descriptionLines(int boxPx, int titlePx, int lineHeightPx) {
+        if (lineHeightPx <= 0) return 0;
+        return Math.max(0, (boxPx - titlePx) / lineHeightPx);
     }
 
-    /** The bullet between a row's title and its description. */
-    static final String BULLET = " \u2022 ";
-    /** A row's text runs to three lines at most, the title and its description together. */
-    static final int ROW_LINES = 3;
+    /** How a row's words fit its fixed box: the title's lines (two at most), then the description's. */
+    static final class RowFit {
+        final int heightDp, titleLines, descriptionLines;
 
-    static RowText rowText(String title, String summary) {
-        String t = title == null ? "" : title.trim();
-        String d = summary == null ? "" : summary.trim().replaceAll("\\s+", " ");
-        return d.isEmpty() ? new RowText(t, t.length()) : new RowText(t + BULLET + d, t.length());
+        private RowFit(int heightDp, int titleLines, int descriptionLines) {
+            this.heightDp = heightDp;
+            this.titleLines = titleLines;
+            this.descriptionLines = descriptionLines;
+        }
+
+        /** {@code titleLines}: the title's lines uncut; the line heights in dp. */
+        static RowFit of(boolean poster, int titleLines, int titleLineDp, int descriptionLineDp) {
+            int box = rowHeightDp(poster) - 2 * ROW_PAD_DP;
+            int title = Math.max(1, Math.min(ROW_TITLE_LINES, titleLines));
+            return new RowFit(rowHeightDp(poster), title, descriptionLines(box, title * titleLineDp, descriptionLineDp));
+        }
     }
 
     /** TalkBack for an episode row: "Episode 12, Title, 5 minutes left. Description". */
@@ -469,8 +479,7 @@ final class ItemPage {
     /** The list's heading: the course's own name when its season has one, else "In this season". */
     static String listHeading(SeriesLine series) {
         String s = series == null ? "" : series.season();
-        boolean named = !s.isEmpty() && !s.startsWith("Season ") && !"Specials".equals(s);
-        return named ? "In this course" : "In this season";
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(s)).inThis();
     }
 
     /** "See all 31", or "See all" without a count. */
@@ -715,8 +724,7 @@ final class ItemPage {
 
     /** A named season is a course ("How to Talk to Kids"): played in order, never shuffled. */
     static boolean isCourse(String seasonTitle) {
-        String s = seasonTitle == null ? "" : seasonTitle.trim();
-        return !s.isEmpty() && !s.matches("(?i)season\\s*\\d+") && !"Specials".equalsIgnoreCase(s);
+        return dev.daylightstation.daylight.shellkit.Lexicon.season(seasonTitle) == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE;
     }
 
     /** One episode of a season's list, as its row says it. {@code lastPlayed}: the household's "2026-12-10 21:49:21", or "". */
@@ -825,9 +833,6 @@ final class ItemPage {
         Words w = new Words("Play " + t, "", "", "", "Play " + t);
         return w;
     }
-
-    /** The armed row's link: an episode's page, or a show's season. */
-    static String detailsLink(boolean season) { return season ? "Open season \u203A" : "Details \u203A"; }
 
     private static int numberOf(Episode e, int index) { return e.number > 0 ? e.number : index + 1; }
 

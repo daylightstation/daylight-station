@@ -132,11 +132,62 @@ final class QueueVerbs {
      * or null when nothing was.
      */
     static Handed handOff(Activity activity, String device, PayloadMedia media, Answered answered) {
+        return handOff(activity, device, media, false, answered);
+    }
+
+    /** A list source: c:… or p:…|list. */
+    static boolean listSource(String sourceId) {
+        String s = sourceId == null ? "" : sourceId;
+        return s.startsWith("c:") || (s.startsWith("p:") && s.indexOf('|') > 0);
+    }
+
+    /**
+     * Move to… offers Whole queue / Just this <item> for any queue of more than one item (phone 374: a 74-poem
+     * readalong list came with a bare source id and showed no toggle).
+     */
+    static boolean scopeChoice(String sourceId, int queueSize) { return queueSize > 1; }
+
+    /**
+     * What Move to… counts (phone 377): the item playing and what follows it, never the history before it (a poem with
+     * nine played before it and nothing after offered Whole queue and Just this poem, which did the same).
+     * {@code currentIndex} -1: none playing, the whole list.
+     */
+    static int ahead(int count, int currentIndex) { return Math.max(0, count - Math.max(0, currentIndex)); }
+
+    /**
+     * The list a screen loads for Whole queue: a c:/p: source's list, or a bare source of more than one item
+     * that is not the item itself (a collection played as a whole); "" when there is none, and the item goes alone.
+     */
+    static String wholeList(String sourceId, String nowMediaId, int queueSize) {
+        if (listSource(sourceId)) return screenContent(sourceId, nowMediaId);
+        String s = sourceId == null ? "" : sourceId;
+        if (queueSize < 2 || s.isEmpty()) return "";
+        String list = BrowseActivity.contentIdOf(s);
+        return list.isEmpty() || list.equals(BrowseActivity.contentIdOf(nowMediaId)) ? "" : list;
+    }
+
+    /** The scope as the event logs it. */
+    static String scopeWord(boolean justItem) { return justItem ? "override" : "default"; }
+
+    /**
+     * The load a hand-off sends: a list as "queue" from the item playing here (Whole queue, the default), or the
+     * item alone as "play" (Just this…, or a source that is no list).
+     */
+    static org.json.JSONObject handOffLoad(String device, String sourceId, String nowMediaId, boolean shuffled, boolean justItem, int queueSize) {
+        String whole = justItem ? "" : wholeList(sourceId, nowMediaId, queueSize);
+        boolean list = !whole.isEmpty();
+        String content = list ? whole : BrowseActivity.contentIdOf(nowMediaId);
+        return ScreenCommands.load(device, list ? "queue" : "play", content, list && shuffled, list ? BrowseActivity.contentIdOf(nowMediaId) : null);
+    }
+
+    /** As above; {@code justItem}: Move to…'s "Just this <item>", one shot. */
+    static Handed handOff(Activity activity, String device, PayloadMedia media, boolean justItem, Answered answered) {
         QueueController q = QueueController.live();
         if (q == null || q.model().nowEntry() == null) return null;
         MediaItem now = q.model().nowEntry().item;
         String sourceId = q.model().sourceId();
-        boolean list = sourceId.startsWith("c:") || (sourceId.startsWith("p:") && sourceId.indexOf('|') > 0);
+        int queueSize = q.model().ahead();
+        boolean list = !wholeList(sourceId, now.mediaId, queueSize).isEmpty();
         String content = screenContent(sourceId, now.mediaId);
         if (content.isEmpty()) return null;
         // Where it was and how fast: read before the pause, the screen starts there at that speed.
@@ -145,14 +196,14 @@ final class QueueVerbs {
         boolean paused = !q.isPlaying();
         q.pause();
         handedItem = now;
-        q.event("queue.handoff", "with", list ? "source" : "item", "paused", paused);
+        q.event("queue.handoff", "with", list && !justItem ? "source" : "item", "scope", scopeWord(justItem), "paused", paused);
         IO.execute(() -> {
             JSONObject reply = null;
             try {
                 // A list starts at the item playing here, not at its own first item; that item
                 // (or the one item) at the place and speed it was playing here.
-                JSONObject request = ScreenCommands.handedOff(ScreenCommands.load(device, list ? "queue" : "play", content,
-                        q.model().shuffled(), list ? BrowseActivity.contentIdOf(now.mediaId) : null), positionMs, speed, paused);
+                JSONObject request = ScreenCommands.handedOff(handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize),
+                        positionMs, speed, paused);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {

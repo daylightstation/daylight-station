@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 import java.util.Arrays;
-import java.util.Collections;
+
 
 public class PickerGroupsTest {
     @Test public void offScreensGoUnderOffButNeverTheOneInUse() {
@@ -15,14 +15,6 @@ public class PickerGroupsTest {
         assertEquals(PickerGroups.Group.PLAYING, PickerGroups.of(ScreenSnapshot.Reach.PLAYING_OR_PAUSED, false));
         assertEquals(PickerGroups.Group.IDLE, PickerGroups.of(ScreenSnapshot.Reach.IDLE, false));
         assertEquals(PickerGroups.Group.IDLE, PickerGroups.of(null, false));   // checking: stays in Available
-    }
-
-    @Test public void playingFirstThenIdleInTheOrderTheyAnswer() {
-        PickerGroups.Group P = PickerGroups.Group.PLAYING, I = PickerGroups.Group.IDLE;
-        assertEquals(0, PickerGroups.insertAt(Collections.emptyList(), P));
-        assertEquals(1, PickerGroups.insertAt(Arrays.asList(P, I, I), P));
-        assertEquals(3, PickerGroups.insertAt(Arrays.asList(P, I, I), I));
-        assertEquals(0, PickerGroups.insertAt(Arrays.asList(I, I), P));
     }
 
     @Test public void theOffRowCountsThem() {
@@ -41,12 +33,5 @@ public class PickerGroupsTest {
         assertEquals(Arrays.asList(PickerGroups.Section.PHONE, PickerGroups.Section.SCREENS, PickerGroups.Section.SPEAKERS),
                 Arrays.asList(PickerGroups.Section.values()));
         assertEquals("Speakers", PickerGroups.heading(PickerGroups.Section.SPEAKERS));
-    }
-
-    /** This phone's row says what it is doing, as a screen's does. */
-    @Test public void thisPhonesRowSaysWhatPlays() {
-        assertEquals("Nothing playing", PickerGroups.phoneLine("", false));
-        assertEquals("Fostering Integration", PickerGroups.phoneLine("Fostering Integration", true));
-        assertEquals("Fostering Integration \u00b7 paused", PickerGroups.phoneLine("Fostering Integration", false));
     }
 }

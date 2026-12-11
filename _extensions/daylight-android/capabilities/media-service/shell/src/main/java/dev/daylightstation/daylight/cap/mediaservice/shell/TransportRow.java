@@ -7,6 +7,15 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
  * share is a one-item queue); the media notification and lock screen advertise it only when there is one. Pure.
  */
 final class TransportRow {
+    /**
+     * What a transport tap logs as its ui.tap control (phone 377), by what the button does, the same on the deck's row
+     * and the text stage's: play | pause | prev | next | skip-10 | skip+10.
+     */
+    static final String PREV = "prev", NEXT = "next", BACK = "skip-10", FORWARD = "skip+10";
+
+    /** The play disc's control: what a tap on it does now ("pause" while playing). */
+    static String tapControl(boolean playing) { return playing ? "pause" : "play"; }
+
     final boolean next;
     final String nextDescription, backDescription, forwardDescription;
     final long stepMs;
