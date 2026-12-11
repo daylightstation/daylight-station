@@ -1,7 +1,7 @@
 # content-barcode-relay
 
 The content barcode use case: a Zebra scanner event is relayed over WiFi/WebSocket to
-the DaylightStation event bus (topic **`barcode-relay`**). This board is DARK as of 2026-07-29: its DS2278 was moved into the kitchen and is
+the Dayside Station event bus (topic **`barcode-relay`**). This board is DARK as of 2026-07-29: its DS2278 was moved into the kitchen and is
 now driven by [`../kitchen-relay`](../kitchen-relay), which hosts the scale and a
 scanner on one ATOM. The board, this firmware and the backend path all still work
 -- pair a replacement gun, reflash, and the `content` route is live again with no

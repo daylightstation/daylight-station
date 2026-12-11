@@ -1,4 +1,4 @@
-# DaylightStation Test Suite
+# Dayside Station Test Suite
 
 ## Structure
 

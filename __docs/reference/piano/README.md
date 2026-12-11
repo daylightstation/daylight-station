@@ -20,7 +20,7 @@ for the game engines see [piano-games.md](./piano-games.md).
 
 ```
   ┌─────────────────────────────────────────────────────────────┐
-  │  Tablet (SM-T590, Android 10) — DaylightStation Android app  │
+  │  Tablet (SM-T590, Android 10) — Dayside Station Android app  │
   │  full-screen WebView · window.daylight page bridge           │
   │  ┌───────────────────────────────────────────────────────┐  │
   │  │  Piano SPA  (React, route = /piano)                    │  │
@@ -31,14 +31,14 @@ for the game engines see [piano-games.md](./piano-games.md).
   │      │ app's midi-bridge (BLE-MIDI)         │               │
   └──────┼──────────────────────────────────────┼───────────────┘
          │                                      │
-   JamCorder BLE-MIDI router              DaylightStation backend
+   JamCorder BLE-MIDI router              Dayside Station backend
    → the piano                            (config · Plex · devices ·
                                           studio takes · screen control)
 ```
 
 Four layers cooperate:
 
-1. **The kiosk runtime** — the DaylightStation Android app hosts the SPA full-screen and
+1. **The kiosk runtime** — the Dayside Station Android app hosts the SPA full-screen and
    exposes the `window.daylight` page bridge for system actions (launch an Android settings
    screen, restart the WebView, manage the back button) and, under `/piano`,
    `window.daylight.piano` for MIDI, Bluetooth and the speaker. It is what makes a web app
@@ -50,7 +50,7 @@ Four layers cooperate:
    (BLE-MIDI to the JamCorder router; Web MIDI off the tablet), turns raw bytes into a live note stream every part
    of the UI can subscribe to, and sends voice and effect changes back out to the piano (or
    to a local rendering bridge).
-4. **The backend** — DaylightStation serves the piano's configuration, proxies Plex media
+4. **The backend** — Dayside Station serves the piano's configuration, proxies Plex media
    for the content modes, controls the tablet screen for the screensaver, and persists
    studio recordings.
 
@@ -116,7 +116,7 @@ instrument. On a development machine with no hardware attached, number-row keys 
 for MIDI notes so the UI can be exercised without a piano.
 
 > **The real transport is not "Web MIDI both ways."** On the kiosk, MIDI **IN** and **OUT**
-> both go through the DaylightStation Android app's `midi-bridge`, which owns the one BLE
+> both go through the Dayside Station Android app's `midi-bridge`, which owns the one BLE
 > link; the page reaches it through `window.daylight.piano`. Web MIDI is the fallback for
 > non-kiosk clients. For
 > the full topology, the reasoning behind every choice, the compromises, the resilience
@@ -179,7 +179,7 @@ own data source; the chrome and the live keyboard are the only things they share
 | **Courses** (Videos) | Watch piano lessons and lectures — a grid of courses, a lecture list, then a player with A/B looping, variable speed, a watch log, and a live staff sidebar showing the chord under the keys. A player in `courseAccess.disabledFor` (piano.yml; same shape as `gameAccess`) is not offered the courses at all: the tile is disabled ("Not part of your piano"), every `/videos` route incl. deep links shows "Courses are off" (`courseAccessPolicy.js`, checked in `Videos.jsx` when no `source` is passed, so Playalong/Singalong stay open), and the home strip drops their course card. | A Plex collection of video courses |
 | **Music** | A jukebox: browse albums and playlists in a cover-flow carousel, then a now-playing screen that can dim to a glow and slide up a play-along keyboard. | Plex albums and playlists |
 | **Sheet Music** | Browse scores through a Courses-style tab strip, one tab per configured collection; MusicXML files are engraved live and played along with (Listen/Learn/Polish/Perform, tap-to-seek, a moving cursor). Scanned page-image scores fall back to a page viewer. | Media folders of `.musicxml`/`.mxl` files, one per tab (e.g. `media/docs/sheet-music/video-games/`), listed by the generic content API; a Plex collection still works for page-image scores |
-| **Studio** | Free play that records the MIDI stream (notes and pedal) to a take and replays it back out the instrument; the Daylight app records and plays on its own clock, the page only draws ([MIDI architecture §2.1](midi-architecture.md#21-studio-playback-and-recording-run-on-the-apps-clock)); takes persist on the backend. | The live MIDI stream + saved takes |
+| **Studio** | Free play that records the MIDI stream (notes and pedal) to a take and replays it back out the instrument; the Dayside Station app records and plays on its own clock, the page only draws ([MIDI architecture §2.1](midi-architecture.md#21-studio-playback-and-recording-run-on-the-apps-clock)); takes persist on the backend. | The live MIDI stream + saved takes |
 | **Producer** | A beat-and-loop launcher: keys below a split fire drum one-shots, keys above play melodically over a looping bed. | Local audio kits |
 | **Games** | A full-screen picker and host for note-driven games. | The MIDI stream + game engines |
 | **Composers** | A study reference for the masters. *(Planned.)* | — |
@@ -334,7 +334,7 @@ Running unattended on a fixed appliance means the app has to manage its own envi
 recover from the rough edges of an aging WebView.
 
 - **Kiosk bridge.** A small wrapper (`frontend/src/lib/kioskBridge.js`) around the
-  DaylightStation Android app's page bridge, `window.daylight`, is the app's hand on the system:
+  Dayside Station Android app's page bridge, `window.daylight`, is the app's hand on the system:
   it can launch an Android target (such as the Bluetooth settings screen for re-pairing),
   react when the kiosk returns to the foreground after another app exits, and route the hardware
   back button through the app's own history. Every call is a no-op when the interface is

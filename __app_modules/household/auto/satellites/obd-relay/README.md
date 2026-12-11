@@ -1,4 +1,4 @@
-# obd-relay — in-car vehicle telemetry → DaylightStation event bus
+# obd-relay — in-car vehicle telemetry → Dayside Station event bus
 
 > **Status (2026-08-24): transport is active in the vehicle and trip history is
 > arriving. Firmware 0.3.0 hardens intermittent ECU links, parked wakes,
@@ -21,7 +21,7 @@
 
 A **Freematics ONE+ Model B** rides in the car's OBD-II port, logs trips
 (GNSS + OBD PIDs at ~1Hz) to onboard flash while driving, and **phones home
-over WebSocket** to the DaylightStation backend event bus (`/ws`) whenever the
+over WebSocket** to the Dayside Station backend event bus (`/ws`) whenever the
 car is on home WiFi. The backend re-broadcasts the `automotive` topic and
 persists trips + snapshots to `household/history/automotive/`.
 

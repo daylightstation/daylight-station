@@ -1,6 +1,6 @@
-# dscli — DaylightStation CLI
+# dscli — Dayside Station CLI
 
-Single-binary CLI exposing DaylightStation skills and services as composable shell subcommands. Built for AI coding agents, shell users, and ad-hoc automation. JSON-first output. No backend startup needed for most commands (direct-import application services).
+Single-binary CLI exposing Dayside Station skills and services as composable shell subcommands. Built for AI coding agents, shell users, and ad-hoc automation. JSON-first output. No backend startup needed for most commands (direct-import application services).
 
 See `ops:docs/superpowers/specs/2026-05-02-dscli-design.md` for the full design.
 
@@ -149,7 +149,7 @@ definition hashes. It resolves the data root from `DAYLIGHT_DATA_PATH`, then
 
 Scripture work has two distinct sources. Choose deliberately:
 
-1. **DaylightStation readalong corpus** — authoritative text for content
+1. **Dayside Station readalong corpus** — authoritative text for content
    authoring in this repository. For the NIrV, read the chapter YAML directly
    from:
 
@@ -170,7 +170,7 @@ Scripture work has two distinct sources. Choose deliberately:
    ../BoMOnlineWorkspace/cli/scripture-client.mjs
    ```
 
-   This is a MySQL-backed module, not a DaylightStation runtime dependency. It
+   This is a MySQL-backed module, not a Dayside Station runtime dependency. It
    is the reference implementation for a general scripture client: reference
    parsing through `scripture-guide`, verse-id lookup, translation selection,
    text search, reference detection, and output sanitization.
@@ -231,7 +231,7 @@ await closeConnection();
 
 Use the database client for discovery and cross-version searches. Use the
 checked-in/YAML readalong corpus as the final authority when authoring
-DaylightStation content, so validation is reproducible without a database.
+Dayside Station content, so validation is reproducible without a database.
 
 #### Printed-page tools
 
@@ -419,7 +419,7 @@ Typical run: `chapters`, then `classify` where the media lives, then `evidence` 
 ## Piano tablet Bluetooth controls
 
 The piano tablet's Bluetooth roles (the MIDI link and the speaker) are served by the
-DaylightStation Android app's `bluetooth-controls` capability. Use the generic device
+Dayside Station Android app's `bluetooth-controls` capability. Use the generic device
 CLI against its routes (`GET /bluetooth`, `POST /bluetooth/{scan, scan/stop, pair,
 unpair, connect, disconnect, pairing, power}`; see `__docs/reference/android/README.md`):
 

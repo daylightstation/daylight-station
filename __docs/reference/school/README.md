@@ -164,7 +164,7 @@ week. Future modules cannot be opened early.
 ## 1. What School is
 
 The Portal — a repurposed Facebook Portal panel, touch-only, running the
-DaylightStation Android app — **is** the school device, the way the living-room screen is the TV. Its
+Dayside Station Android app — **is** the school device, the way the living-room screen is the TV. Its
 screen renders the School app as its whole surface rather than a menu
 containing a School entry.
 

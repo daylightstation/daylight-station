@@ -1,6 +1,6 @@
 # Piano Extension
 
-Real-time MIDI recording and visualization for DaylightStation.
+Real-time MIDI recording and visualization for Dayside Station.
 
 ## Components
 
@@ -22,7 +22,7 @@ _extentions/piano/
 
 ```
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│  Digital Piano  │────▶│  MIDI Recorder  │────▶│  DaylightStation│────▶│  Piano          │
+│  Digital Piano  │────▶│  MIDI Recorder  │────▶│  Dayside Station│────▶│  Piano          │
 │  (USB MIDI)     │     │  (Python)       │ WS  │  Backend        │ WS  │  Visualizer     │
 └─────────────────┘     └─────────────────┘     └─────────────────┘     └─────────────────┘
                                │
@@ -43,7 +43,7 @@ The recorder runs on the computer connected to your MIDI keyboard.
 
 - Python 3.8+
 - USB MIDI keyboard
-- Network access to DaylightStation backend
+- Network access to Dayside Station backend
 
 ### Quick Start
 
@@ -60,7 +60,7 @@ chmod +x install.sh
 
 # Edit config
 nano config.yml
-# Set websocket.host to your DaylightStation IP
+# Set websocket.host to your Dayside Station IP
 
 # Start recording
 source .venv/bin/activate
@@ -100,7 +100,7 @@ silence_timeout: 30  # End session after 30s of silence
 # WebSocket broadcasting
 websocket:
   enabled: true
-  host: 192.0.2.10   # Your DaylightStation host
+  host: 192.0.2.10   # Your Dayside Station host
   port: 3112
   path: /ws
 ```
@@ -177,7 +177,7 @@ npm run demo
 # Random notes (Ctrl+C to stop)
 npm run random
 
-# Custom DaylightStation host
+# Custom Dayside Station host
 node simulation.mjs --host <daylight-host>
 ```
 
@@ -204,7 +204,7 @@ Sample command: `node simulation.mjs --host localhost  melody`
 ## Piano Kiosk Tablet
 
 The piano app is displayed on a wall-mounted Android tablet (the "yellow-room" tablet,
-a Samsung SM-T590 on Android 10) running the DaylightStation Android app, pointed at the
+a Samsung SM-T590 on Android 10) running the Dayside Station Android app, pointed at the
 `/piano` route. It is a separate device from the MIDI recorder above: the recorder
 captures notes; this tablet shows the UI. The same app carries the piano's MIDI link,
 synth and Bluetooth roles (see `__docs/reference/android/README.md`).
@@ -358,7 +358,7 @@ tail -f midi_recorder.log
 # Common issues:
 # - Firewall blocking port 3112
 # - Wrong host in config.yml
-# - DaylightStation not running
+# - Dayside Station not running
 ```
 
 ### Notes not showing in visualizer

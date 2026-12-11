@@ -1,6 +1,6 @@
 # OMR (bubble-sheet reader → event bus)
 
-How a physical bubble-sheet scan reaches the DaylightStation backend.
+How a physical bubble-sheet scan reaches the Dayside Station backend.
 
 The reader is a **Chatsworth Data OMR-1100** desktop optical mark reader
 (firmware `Version 1.04, Wed Oct 2 1996`) on RS-232. Unlike its relay siblings

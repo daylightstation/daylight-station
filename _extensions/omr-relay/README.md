@@ -1,4 +1,4 @@
-# omr-relay — OMR bubble-sheet reader → DaylightStation event bus
+# omr-relay — OMR bubble-sheet reader → Dayside Station event bus
 
 > **Status (2026-07-21): protocol SOLVED and verified on hardware — cards decode
 > correctly.** The reader is a **Chatsworth Data OMR-1100** (firmware
@@ -36,7 +36,7 @@
 An **M5Stack ATOM Lite** (ESP32-PICO-D4) taps the **RS-232 serial output** of a
 **Chatsworth Data OMR-1100** optical-mark-recognition (bubble-sheet / scantron)
 reader and streams decoded sheet results over **WebSocket** to the
-DaylightStation backend event bus (`/ws`). The backend re-broadcasts a
+Dayside Station backend event bus (`/ws`). The backend re-broadcasts a
 `omr` topic and persists completed reads.
 
 Same family as [`barcode-relay`](../content-barcode-relay/) and
@@ -62,7 +62,7 @@ mechanism in the unit. **All scoring is our job**, downstream in the backend.
 > (graded-index optical fiber) and has nothing to do with grading tests. Don't
 > let it mislead you into expecting scoring support.
 
-Design consequence: the answer key lives in DaylightStation, not on the sheet or
+Design consequence: the answer key lives in Dayside Station, not on the sheet or
 in the reader. The firmware emits *which positions were marked*; the backend
 maps positions → answers → score.
 

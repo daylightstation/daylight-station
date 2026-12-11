@@ -1,6 +1,6 @@
 # Pressure Mat Relay
 
-DaylightStation firmware for the Applied Sensor Co. **TrampleTek Blue** pressure
+Dayside Station firmware for the Applied Sensor Co. **TrampleTek Blue** pressure
 mat. The unit is a WEMOS LOLIN C3 Mini (ESP32-C3, 4 MB flash) with the textile
 pressure divider connected to ADC GPIO0.
 
@@ -24,7 +24,7 @@ curve; even then, treat the result as an estimate.
 
 ## Wire protocol
 
-The relay connects to the DaylightStation `/ws` event bus and emits:
+The relay connects to the Dayside Station `/ws` event bus and emits:
 
 ```json
 {"source":"pressure-mat-relay","protocol_version":2,"type":"presence","event":"pressed","id":"garage-step-mat","voltage":2.31,"rest_voltage":2.73,"delta_v":0.42,"gradient_vps":-1.8,"occupied":true,"steps":1,"ts":1234}
@@ -204,7 +204,7 @@ The directory can be overridden with `persistence.dir` in the pressure-mat
 `config.yml` (same shape as `scales.yml` and `omr-readers.yml` persistence
 blocks).
 
-The Daylight backend mounts an administrator-only management API at
+The Dayside Station backend mounts an administrator-only management API at
 `/api/v1/pressure-mats`:
 
 | Endpoint | Effect |

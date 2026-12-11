@@ -1,6 +1,6 @@
 # Feed Reference
 
-Daylight Feed is one reading system with three deliberate modes:
+Dayside Station Feed is one reading system with three deliberate modes:
 
 - **Reader** is the subscription inbox for deliberate processing.
 - **Headlines** is the daily briefing and cross-outlet comparison surface.
@@ -13,7 +13,7 @@ Start with [Feed System Architecture](./feed-system-architecture.md) for the cro
 ## Current product contract
 
 - Read, unread, save, and archive are canonical user-scoped states shared by every mode.
-- Accepted Daylight state remains authoritative while failed FreshRSS writes retry from a durable server queue. Browser-network failures enter a separate account-scoped durable client queue and replay in order when connectivity returns.
+- Accepted Dayside Station state remains authoritative while failed FreshRSS writes retry from a durable server queue. Browser-network failures enter a separate account-scoped durable client queue and replay in order when connectivity returns.
 - Scroll sessions and served-item history survive reloads and server restarts for 24 hours.
 - Reader and Scroll mount at most 60 list rows/cards while preserving the full scroll range.
 - Filters, Reader views, headline view/edition, and search criteria are URL-addressable. Reader Unread/Saved/Archived are canonical history queries rather than filters over the recent stream.
@@ -47,5 +47,5 @@ The implementation closure and requirement-by-requirement status live in the 202
 - Checkpoints restore Reader and Scroll mode position; they are not per-paragraph reading-percentage synchronization.
 - Portable export is a Feed workspace backup, not OPML subscription management and not a full copyrighted article archive.
 - Source tuning currently supports `more`, `less`, `mute`, and reset for top-level Scroll sources. Topic-level controls and a separate subscription/follow model remain distinct future work.
-- Briefing timelines show harvested reports in time order and flag titles containing update/correction language. Daylight does not infer unannounced corrections or retain publisher page revisions.
+- Briefing timelines show harvested reports in time order and flag titles containing update/correction language. Dayside Station does not infer unannounced corrections or retain publisher page revisions.
 - Summaries remain source-provided and extractive. AI-generated summaries are intentionally absent until provenance, privacy, configuration, and failure contracts are specified.

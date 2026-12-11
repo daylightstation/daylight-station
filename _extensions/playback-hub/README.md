@@ -55,7 +55,7 @@ BlueZ's ObjectManager over D-Bus (every `Device1` on every adapter — the same
 source as `/api/bt/paired`) through `slot_link.py`.
 
 **Status word** (`status` in `/api/status`, coloured on the dashboard, shown on
-the DaylightStation admin card):
+the Dayside Station admin card):
 
 | Word | When |
 |------|------|
@@ -104,7 +104,7 @@ Per-slot keeper state: `slots/<N>/.link.json`. A daemon restart kills any
 stale keeper before starting one. Any override (`play`, scheduled fire) clears
 a hand-back.
 
-**Fix** — `POST /api/fix/<color|slot>` (dashboard button; DaylightStation's
+**Fix** — `POST /api/fix/<color|slot>` (dashboard button; Dayside Station's
 `POST /api/v1/playback-hub/fix/:color` and the admin card's Fix button call
 it). Returns `{ok, code, result, status, status_code, status_detail}`:
 
@@ -241,10 +241,10 @@ devices:
 Notes:
 - `queue` accepts a bare Plex ratingKey, a `plex:<id>` prefix, or a full URL. The bare form is expanded to `https://daylightlocal.{env.domain}/api/v1/queue/plex/<id>`.
 - `class: public` gates playback on a separate "public class enabled" toggle and turns on the linked HA entity when audio is firing.
-- A cast (`cmd play`) to a `class: public` slot first reads its `ha_entity_id` through DaylightStation. If the light is off, the hub turns it on and records `lit_by_play: true` in the slot's `.armed.json`; when the session ends (`end_session`: stop, a Bluetooth drop the speaker did not come back from, auto-stop) the hub turns it off again. A hand-back (`cmd disconnect`) leaves it on, because the light powers the speaker the phone is taking back (`cast.light_kept`). A light that was already on is left on, before and after. If the state cannot be read, the hub still turns the light on for a disconnected speaker but does not claim it, so the end of the cast leaves it alone. Each decision is logged as `cast.light` (and `cast.light_restored` at the end).
+- A cast (`cmd play`) to a `class: public` slot first reads its `ha_entity_id` through Dayside Station. If the light is off, the hub turns it on and records `lit_by_play: true` in the slot's `.armed.json`; when the session ends (`end_session`: stop, a Bluetooth drop the speaker did not come back from, auto-stop) the hub turns it off again. A hand-back (`cmd disconnect`) leaves it on, because the light powers the speaker the phone is taking back (`cast.light_kept`). A light that was already on is left on, before and after. If the state cannot be read, the hub still turns the light on for a disconnected speaker but does not claim it, so the end of the cast leaves it alone. Each decision is logged as `cast.light` (and `cast.light_restored` at the end).
 - A cast to a `class: public` slot ends when its override expires (`cast_max_min`, or the play's `--duration`): the self-check stops mpv, disarms, and restores the light (`cast.expired`), instead of the looping playlist running until Bluetooth drops. A private slot's expired override only disarms.
 - A cast to a `class: public` slot whose speaker does not connect, or drops mid-cast, goes through the cast reconnect ladder below.
-- `daylight_station` (top level) points the hub at DaylightStation for Home Assistant: `base_url` (required), `ha_call_path` (optional, default `/api/v1/home-automation/ha/call`), `ha_state_path` (optional, default `/api/v1/home-automation/ha/state`; the hub GETs `<ha_state_path>/<entity_id>`), `request_timeout_sec` (optional, default 10).
+- `daylight_station` (top level) points the hub at Dayside Station for Home Assistant: `base_url` (required), `ha_call_path` (optional, default `/api/v1/home-automation/ha/call`), `ha_state_path` (optional, default `/api/v1/home-automation/ha/state`; the hub GETs `<ha_state_path>/<entity_id>`), `request_timeout_sec` (optional, default 10).
 - A slot can have zero `schedules` (always-on with the fallback `queue`) or any number; the daemon iterates them in order on each refresh and uses the first window currently active.
 
 ### Cast reconnect ladder
@@ -395,7 +395,7 @@ If the API is unreachable, the daemon falls back to the existing cached `playlis
 | `POST` | `/api/playback/<slot>/volume` | `{volume}`: set the volume, held inside the slot's `volume.min`/`volume.max` (0–100 when unset); answers the volume actually set |
 | `POST` | `/api/playback/<slot>/stop` | No body. Ends the session through the daemon (`playback-hub.sh cmd stop <color>`), same as `/api/play` with `action: stop` |
 | `GET` | `/api/queue/<slot>` | `{ok, slot, current, items: [{index, plex_id, title}]}` from mpv's playlist; `current` is the playing entry's index or null, `plex_id` null for non-Plex files. 409 when nothing is playing |
-| `POST` | `/api/play` | Remote dispatch from DaylightStation — `{action,target,content_id,volume,duration_min,resume_previous,shuffle,start}` (target = color, comma list, "all", "all-private", "all-public"). Answers at once with what applied and why each speaker skipped: see **Play answers** below |
+| `POST` | `/api/play` | Remote dispatch from Dayside Station — `{action,target,content_id,volume,duration_min,resume_previous,shuffle,start}` (target = color, comma list, "all", "all-private", "all-public"). Answers at once with what applied and why each speaker skipped: see **Play answers** below |
 | `GET` | `/api/features` | `{features: ["shuffle","start","skip_reasons","fast_play"]}`: what this hub's `/api/play` understands, for a caller deployed separately |
 | `GET` | `/api/verify/<color>` | Peak-meter audio-flow check (sink monitor sample) |
 | `GET` | `/api/bt/scan` / `/api/bt/paired` | BT discovery / known-device list — see below |
@@ -403,7 +403,7 @@ If the API is unreachable, the daemon falls back to the existing cached `playlis
 | `POST` | `/api/service/restart` | Restart the playback-hub daemon |
 | `POST` | `/api/fix/<color\|slot>` | Fix: reconnect → restart player → replay, or bounded pairing; `{ok, code, result}` |
 
-The DaylightStation backend drives `/api/playback/<slot>/*` and `/api/queue/<slot>`
+The Dayside Station backend drives `/api/playback/<slot>/*` and `/api/queue/<slot>`
 for remote control: a phone or Media-app remote pressing pause, next, previous,
 seek, volume, a queue jump or stop on a `speaker-<colour>` device goes through
 the device session API to these routes (`HubSessionControl`), and the backend
@@ -1190,5 +1190,5 @@ above). Don't re-enable it.
 ## Memory notes (for future you)
 
 - See `~/.claude/projects/-Users-kckern-Documents-GitHub-DaylightStation/memory/reference_playback_hub_extension.md` for the deployment overview.
-- See `~/.claude/projects/.../memory/reference_playback_hub_admin.md` for the DaylightStation admin UI bounded context.
+- See `~/.claude/projects/.../memory/reference_playback_hub_admin.md` for the Dayside Station admin UI bounded context.
 - Audio bug story (silent mpv after the "lane guardrail" refactor) is captured in this README's troubleshooting section above. Don't repeat that mistake.

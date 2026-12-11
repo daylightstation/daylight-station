@@ -1,4 +1,4 @@
-# DaylightStation Android
+# Dayside Station Android
 
 One Android codebase builds a separate app for each household device from a device
 file, `<id>.yml`. Device files describe one household, so they are kept with its data,

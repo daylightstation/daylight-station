@@ -1,6 +1,6 @@
 # Frontend Logging System
 
-This directory contains the frontend logging module for DaylightStation.
+This directory contains the frontend logging module for Dayside Station.
 
 ## Overview
 

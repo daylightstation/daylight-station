@@ -1,4 +1,4 @@
-# DaylightStation Android
+# Dayside Station Android
 
 One Android codebase that builds a separate APK for each household device. A device
 is described by one YAML file. The build reads that file and produces an app with

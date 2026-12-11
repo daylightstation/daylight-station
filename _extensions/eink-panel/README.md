@@ -1,8 +1,8 @@
-# eink-panel — local-only e-paper displays for DaylightStation
+# eink-panel — local-only e-paper displays for Dayside Station
 
 Drives Seeed **reTerminal E-series** e-paper panels as **fully-local clients of
-DaylightStation**. No SenseCraft, no cloud, no Home Assistant — the panel only
-ever talks HTTP to the DaylightStation backend on the LAN, and can be firewalled
+Dayside Station**. No SenseCraft, no cloud, no Home Assistant — the panel only
+ever talks HTTP to the Dayside Station backend on the LAN, and can be firewalled
 to LAN-only.
 
 This is a **hardware screen class** (physical e-ink), distinct from the
@@ -47,7 +47,7 @@ button press / timer
   -> deep sleep for next_wake seconds (wake on any button via ext1, or timer)
 ```
 
-The panel is a dumb client: each wake just asks DaylightStation "what should I
+The panel is a dumb client: each wake just asks Dayside Station "what should I
 show now, and has it changed?". Layout/content live on the server (reusing its
 rendering layer), keeping the firmware tiny. E-paper refresh is ~1–3 s with the
 characteristic flash — great for discrete menus/paging, not live UI.
@@ -74,7 +74,7 @@ button map, and content. Two generated artifacts are **gitignored**:
 - `firmware/include/config.h` — generated from the SSOT (`tools/gen-config.mjs`)
 - `firmware/lib/seeed/` — Seeed's render pipeline, fetched on demand (`tools/fetch-deps.mjs`)
 
-## Backend contract (DaylightStation side — implemented)
+## Backend contract (Dayside Station side — implemented)
 
 Served at `/api/v1/eink/*` (router: `__backend/src/4_api/v1/routers/eink.mjs`,
 orchestration: `__backend/src/3_applications/eink/EinkPanelService.mjs`).

@@ -1,6 +1,6 @@
 # Barcode Scanning (BLE relay → scan vocabulary → domain)
 
-How a physical scan reaches the DaylightStation backend and reaches the domain that owns it.
+How a physical scan reaches the Dayside Station backend and reaches the domain that owns it.
 
 The ingest path is a **Zebra DS2278 bridged over Bluetooth LE by an ESP32**
 (`_extensions/content-barcode-relay`, firmware shared with `_extensions/kitchen-relay`) that streams scans into the **WebSocket event bus**. The previous

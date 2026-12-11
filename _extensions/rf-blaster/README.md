@@ -13,7 +13,7 @@ No host daemon — **firmware only**, config-driven from
 HTTP GET /send?code=disco_on ──▶ ATOM Lite ──433MHz OOK──▶ disco light
 HTTP GET /learn?ms=8000      ──▶ ATOM Lite ◀─433MHz OOK── the light's own remote
                                      ▲
-                   DaylightStation backend / HA rest_command / curl
+                   Dayside Station backend / HA rest_command / curl
 ```
 
 This is the sibling of [`../ir-blaster`](../ir-blaster/README.md) and mirrors it
@@ -136,6 +136,6 @@ node firmware/tools/flash.mjs <dataDir>/household/config/rf-blasters.yml disco-l
 
 `__backend/src/1_adapters/fitness/AmbientLedAdapter.mjs` drives lights through
 `IHomeAutomationGateway` (Home Assistant). This board is the other route: no
-gateway, no HA, DaylightStation → HTTP → radio → light. Use it for gear that has
+gateway, no HA, Dayside Station → HTTP → radio → light. Use it for gear that has
 no smart-home integration at all, which is exactly the case for a $20 disco
 light that came with a credit-card remote.

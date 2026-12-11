@@ -13,7 +13,7 @@ No host daemon — **firmware only**, config-driven from
 ```
 HTTP GET /send?code=power ──▶ ATOM Lite ──IR LED(G12, 38kHz)──▶ Office TV
                                   ▲
-                    HA rest_command / curl / DaylightStation backend
+                    HA rest_command / curl / Dayside Station backend
 ```
 
 ## Why reuse the existing codes (not "learn")

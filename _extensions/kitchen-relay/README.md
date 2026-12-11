@@ -1,7 +1,7 @@
 # kitchen-relay — BLE kitchen scale + barcode scanner on one ATOM
 
 An **M5Stack ATOM Lite** (ESP32-PICO-D4) that hosts both kitchen BLE peripherals
-and streams everything to the DaylightStation event bus over **WebSocket** (`/ws`):
+and streams everything to the Dayside Station event bus over **WebSocket** (`/ws`):
 
 | Peripheral | Link | What it sends |
 |---|---|---|

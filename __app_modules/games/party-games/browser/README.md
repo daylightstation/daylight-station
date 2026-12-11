@@ -1,6 +1,6 @@
 # Party Games Design System
 
-This directory owns the presentation and interaction contract for DaylightStation Party Games. The product is a stylized family entertainment-TV app, not a generic dashboard and not a reskin of the rest of DaylightStation.
+This directory owns the presentation and interaction contract for Dayside Station Party Games. The product is a stylized family entertainment-TV app, not a generic dashboard and not a reskin of the rest of Dayside Station.
 
 This guide is normative for new work. Existing code may predate it; an existing exception is not precedent. Track current deviations in the [Party Games UX audit](ops:docs/_wip/audits/2026-08-30-party-games-ux-audit.md).
 

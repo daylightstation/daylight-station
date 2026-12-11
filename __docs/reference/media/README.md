@@ -27,7 +27,7 @@ owns them:
 | Pattern | What the Media App sees | Reference |
 |---|---|---|
 | **Radio-station playlists** (a pinned head, station IDs between songs, breaks every N items or M minutes) | A playlist with a station sequence is marked `station: true` in `/catalog/audio-lists`; the queue the screen or phone plays is already sequenced | [`../player/surround/sequences.md`](../player/surround/sequences.md) |
-| **One-tap playlist playback on the phone** (the 1×1 Daylight playlist widget, four-button and one-action widgets, tiles, launcher shortcuts) | A `media:<contentId>` one-tap action plays natively through `PlayActionService` with no window; progress lands in the same household memory | [`../android/phone.md`](../android/phone.md) (`one-tap-actions`, `widgets`, `media-service`) |
+| **One-tap playlist playback on the phone** (the 1×1 Dayside Station playlist widget, four-button and one-action widgets, tiles, launcher shortcuts) | A `media:<contentId>` one-tap action plays natively through `PlayActionService` with no window; progress lands in the same household memory | [`../android/phone.md`](../android/phone.md) (`one-tap-actions`, `widgets`, `media-service`) |
 | **External content played once** (a YouTube link shared from the phone or pasted into Media's search; YouTube playlists) | A `share:` item: the share intro, fetch or quickstart, then the file; ephemeral, so it is kept in no list (technical §2.4) | [`../core/share.md`](../core/share.md) |
 
 Elsewhere:

@@ -1,6 +1,6 @@
 # Demo household
 
-A complete household of fictional people, so Daylight Station can be shown, tested and demonstrated without anyone's real data. The people are the March family from *Little Women* (Louisa May Alcott, 1868), a public-domain work.
+A complete household of fictional people, so Dayside Station can be shown, tested and demonstrated without anyone's real data. The people are the March family from *Little Women* (Louisa May Alcott, 1868), a public-domain work.
 
 | Username | Name | Who | Type | Group |
 |---|---|---|---|---|

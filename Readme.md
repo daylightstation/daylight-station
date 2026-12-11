@@ -1,17 +1,17 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="__docs/assets/branding/logo-lockup-light.svg">
-    <img src="__docs/assets/branding/logo-lockup.svg" alt="Daylight Station" width="360">
+    <img src="__docs/assets/branding/logo-lockup.svg" alt="Dayside Station" width="360">
   </picture>
 </p>
 
-# Daylight Station: A Household and Lifestyle Operating System
+# Dayside Station: A Household and Lifestyle Operating System
 
 For decades, we’ve brought new devices into our homes and used software to handle more of daily life. When something we do depends on several of them, we still switch apps, move information between them, and start the next step ourselves.
 
-Daylight Station is a self-hosted operating system for your household and lifestyle. It connects the hardware and services you use and lets you set the rules for how they work together. A device can report what happened, a household rule can decide what’s available next, and the result can reach whatever fits the task: a TV, a speaker, a printer, a phone, or something else entirely. Use Daylight Station to build yourself an intentional life.
+Dayside Station is a self-hosted operating system for your household and lifestyle. It connects the hardware and services you use and lets you set the rules for how they work together. A device can report what happened, a household rule can decide what’s available next, and the result can reach whatever fits the task: a TV, a speaker, a printer, a phone, or something else entirely. Use Dayside Station to build yourself an intentional life.
 
-To run it, point your AI coding agent at the [installation guide](__docs/runbooks/installation.md). It adds Daylight Station to an existing Docker setup alongside Plex, Audiobookshelf, Immich or Home Assistant, and you can follow the same steps by hand.
+To run it, point your AI coding agent at the [installation guide](__docs/runbooks/installation.md). It adds Dayside Station to an existing Docker setup alongside Plex, Audiobookshelf, Immich or Home Assistant, and you can follow the same steps by hand.
 
 **[Media](__docs/guides/media.md) · [Wellness](__docs/guides/wellness.md) · [Learning](__docs/guides/learning.md) · [Personal life](__docs/guides/personal.md) · [Household](__docs/guides/household.md) · [Finance](__docs/guides/money.md) · [Play](__docs/guides/games.md) · [News and reading](__docs/guides/morning-paper.md)**
 
@@ -39,7 +39,7 @@ In the example above, a worksheet reader, a MIDI piano, and an ANT+ heart-rate s
 
 ## What makes it an operating system?
 
-Think of the whole installation as one computer. Daylight Station runs on top of the operating systems on your server and devices. It gives software across the house a common way to use hardware, share records, and apply household rules.
+Think of the whole installation as one computer. Dayside Station runs on top of the operating systems on your server and devices. It gives software across the house a common way to use hardware, share records, and apply household rules.
 
 | | OS part | Technical role | Example |
 | --- | --- | --- | --- |
@@ -114,7 +114,7 @@ A phone, tablet or computer is enough to start. Nutrition logging, the Life app,
 
 You can start in a web browser. Add a dedicated screen or a physical control where it makes a routine easier.
 
-[![Example home network showing an office mini PC running Daylight Station with separate NAS storage, a living-room TV and storybook NFC reader, a music-room MIDI relay, a Study kiosk and paper workflow, a kitchen scale and printer, a garage gym, a hallway audio hub and bedroom speaker bulb, and two outdoor cameras.](__docs/assets/household-floorplan.svg)](__docs/assets/household-floorplan.svg)
+[![Example home network showing an office mini PC running Dayside Station with separate NAS storage, a living-room TV and storybook NFC reader, a music-room MIDI relay, a Study kiosk and paper workflow, a kitchen scale and printer, a garage gym, a hallway audio hub and bedroom speaker bulb, and two outdoor cameras.](__docs/assets/household-floorplan.svg)](__docs/assets/household-floorplan.svg)
 
 [Open the full-size floor plan](__docs/assets/household-floorplan.svg) · [Screen framework](__docs/reference/core/screen-framework.md)
 
@@ -129,9 +129,9 @@ The lettered displays in the diagram show the apps and configured screens used i
 
 </details>
 
-The office mini PC runs Daylight Station in Docker, drives the office TV over HDMI, and hosts the Zigbee radio. The breakout shows example containers and a separate NAS for storage. Ethernet connects the living-room NVIDIA Shield, garage mini PC, and one outdoor Reolink camera. The other camera, tablets, printers, and ESP32 relays use Wi-Fi.
+The office mini PC runs Dayside Station in Docker, drives the office TV over HDMI, and hosts the Zigbee radio. The breakout shows example containers and a separate NAS for storage. Ethernet connects the living-room NVIDIA Shield, garage mini PC, and one outdoor Reolink camera. The other camera, tablets, printers, and ESP32 relays use Wi-Fi.
 
-Local links do different jobs. A Bluetooth MIDI relay passes piano notes to the mounted tablet. The hallway Raspberry Pi sends Bluetooth audio to the bedroom speaker bulb, which is on a Zigbee switch in this example. In the living room, the NFC reader sends a storybook tap through an ESP32 so Daylight Station can start the paired recording on the TV. [Reading sessions](__docs/reference/school/reading-sessions.md)
+Local links do different jobs. A Bluetooth MIDI relay passes piano notes to the mounted tablet. The hallway Raspberry Pi sends Bluetooth audio to the bedroom speaker bulb, which is on a Zigbee switch in this example. In the living room, the NFC reader sends a storybook tap through an ESP32 so Dayside Station can start the paired recording on the TV. [Reading sessions](__docs/reference/school/reading-sessions.md)
 
 | Where | How you use it |
 | --- | --- |
@@ -214,9 +214,9 @@ Bring music, film, reading, coding, and communication history into your day log.
   <img src="__docs/assets/integrations/zigbee2mqtt.png" width="105" height="99" alt="Zigbee2MQTT">
 </p>
 
-Use a Home Assistant doorbell trigger to show a Reolink camera feed on the TV, assign a bike with a Zigbee button, or manage a wall tablet. Daylight Station connects to Reolink cameras directly. [Reolink camera setup](__docs/reference/camera-feed.md) · [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) · [Kiosk controls](__docs/reference/integrations/device-console.md)
+Use a Home Assistant doorbell trigger to show a Reolink camera feed on the TV, assign a bike with a Zigbee button, or manage a wall tablet. Dayside Station connects to Reolink cameras directly. [Reolink camera setup](__docs/reference/camera-feed.md) · [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) · [Kiosk controls](__docs/reference/integrations/device-console.md)
 
-Home Assistant runs devices. Daylight Station runs the apps people use, such as media, fitness, school, kitchen logging and the morning paper, along with the household's rules across them, and it uses Home Assistant for the device layer.
+Home Assistant runs devices. Dayside Station runs the apps people use, such as media, fitness, school, kitchen logging and the morning paper, along with the household's rules across them, and it uses Home Assistant for the device layer.
 
 ### Location history
 
@@ -225,7 +225,7 @@ Home Assistant runs devices. Daylight Station runs the apps people use, such as 
   <img src="__docs/assets/integrations/geopulse.png" width="105" height="99" alt="GeoPulse">
 </p>
 
-OwnTracks on the phone sends location updates to GeoPulse. Daylight Station reads the routes and stops for your daily map. [Tracker setup](https://geopulse.cc/docs/user-guide/gps-sources/owntracks)
+OwnTracks on the phone sends location updates to GeoPulse. Dayside Station reads the routes and stops for your daily map. [Tracker setup](https://geopulse.cc/docs/user-guide/gps-sources/owntracks)
 
 ### Personal finance
 
@@ -239,7 +239,7 @@ Other connectors include legacy Foursquare check-ins, Open-Meteo forecasts, and 
 
 ## Batteries Not Included
 
-Daylight Station is a build-it-yourself project for developers and IoT tinkerers. You supply the hardware, run the server with Docker Compose, and describe your rooms and services in YAML. You configure it in the admin pages at `/admin`, starting from [example files](__docs/configuration/starter/README.md) in the repository, and the YAML stays readable and editable by hand. The admin pages are still being finished, so some settings, such as service credentials, still go in files today. If you build a relay, the repository includes wiring notes and firmware you can flash.
+Dayside Station is a build-it-yourself project for developers and IoT tinkerers. You supply the hardware, run the server with Docker Compose, and describe your rooms and services in YAML. You configure it in the admin pages at `/admin`, starting from [example files](__docs/configuration/starter/README.md) in the repository, and the YAML stays readable and editable by hand. The admin pages are still being finished, so some settings, such as service credentials, still go in files today. If you build a relay, the repository includes wiring notes and firmware you can flash.
 
 **Core · Run it.** Start with an always-on computer or NAS that can run Docker Compose, persistent storage for configuration and history, and a home network. Open the server from a browser on a phone or laptop you already own. [Installation guide](__docs/runbooks/installation.md)
 
@@ -257,15 +257,15 @@ Daylight Station is a build-it-yourself project for developers and IoT tinkerers
 
 ### Bring your own software and content
 
-Set up the libraries and accounts your routines will use, then connect them in Daylight Station. You choose the content, organize it at the source, and configure where and when it appears.
+Set up the libraries and accounts your routines will use, then connect them in Dayside Station. You choose the content, organize it at the source, and configure where and when it appears.
 
 | What you want to do | What you bring and configure |
 | --- | --- |
 | Follow a fitness program | Source the workout videos, organize them in your media library, and configure what Fitness should offer on the workout screen. [Fitness starting point](__docs/guides/wellness.md) |
-| Program a TV evening | Build and organize your media library in Plex and choose a photo album in Immich. In Daylight Station, choose the show, the album, and the cards that go between episodes. [Media starting point](__docs/guides/media.md) |
-| Read comics or listen to audiobooks | Add and organize your own collections in Komga or Audiobookshelf, then connect those libraries to Daylight Station. [Media integrations](__docs/reference/media/integration.md) |
-| Launch console games | Set up RetroArch on the playback device with the cores and game files you can use. Configure the game library and where titles launch in Daylight Station. [RetroArch integration](__docs/reference/integrations/retroarch.md) |
-| Show the porch camera on the TV | Connect the Reolink camera to Daylight Station and set up the doorbell trigger in Home Assistant. Configure the routine to show the camera on the TV and return to the program afterward. [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) |
+| Program a TV evening | Build and organize your media library in Plex and choose a photo album in Immich. In Dayside Station, choose the show, the album, and the cards that go between episodes. [Media starting point](__docs/guides/media.md) |
+| Read comics or listen to audiobooks | Add and organize your own collections in Komga or Audiobookshelf, then connect those libraries to Dayside Station. [Media integrations](__docs/reference/media/integration.md) |
+| Launch console games | Set up RetroArch on the playback device with the cores and game files you can use. Configure the game library and where titles launch in Dayside Station. [RetroArch integration](__docs/reference/integrations/retroarch.md) |
+| Show the porch camera on the TV | Connect the Reolink camera to Dayside Station and set up the doorbell trigger in Home Assistant. Configure the routine to show the camera on the TV and return to the program afterward. [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) |
 | Review your spending or route | Maintain your transactions and categories in Buxfer or set up location capture with a phone tracker and GeoPulse. Connect those sources to populate the budget or daily map. [Finance](__docs/guides/money.md) · [Day review](__docs/guides/personal.md) |
 
 ## Run it
@@ -288,8 +288,8 @@ On other architectures, build the image from a checkout under the same name firs
 
 **Configuration-driven installs.** YAML describes your household, its users, connected services, and what each screen does. Device profiles select the capabilities and settings for a particular build. [Configuration reference](__docs/reference/core/configuration.md)
 
-**Built by developers and IoT tinkerers.** Build and flash ESP32 firmware, build Android APKs and desktop companions from source for your chosen profiles, and build Docker images for extensions you run as containers. The core Daylight Station server image, published to GitHub's container registry nightly on the beta channel and with each release, is the only prebuilt artifact we distribute. [ESP32 relay build](_extensions/kitchen-relay/README.md) · [Android builds](_extensions/daylight-android/README.md) · [Server image](__docs/runbooks/releasing.md)
+**Built by developers and IoT tinkerers.** Build and flash ESP32 firmware, build Android APKs and desktop companions from source for your chosen profiles, and build Docker images for extensions you run as containers. The core Dayside Station server image, published to GitHub's container registry nightly on the beta channel and with each release, is the only prebuilt artifact we distribute. [ESP32 relay build](_extensions/kitchen-relay/README.md) · [Android builds](_extensions/daylight-android/README.md) · [Server image](__docs/runbooks/releasing.md)
 
 ## Project links
 
-[Development setup](.github/CONTRIBUTING.md) · [Repository layout](__docs/reference/core/project-layout.md) · [Module reference](__app_modules/README.md) · [Releases](https://github.com/daylightstation/daylight-station/releases) · [Report an issue](https://github.com/daylightstation/daylight-station/issues) · [MIT license](LICENSE)
+[Development setup](.github/CONTRIBUTING.md) · [Repository layout](__docs/reference/core/project-layout.md) · [Module reference](__app_modules/README.md) · [Releases](https://github.com/daysidestation/dayside-station/releases) · [Report an issue](https://github.com/daysidestation/dayside-station/issues) · [MIT license](LICENSE)

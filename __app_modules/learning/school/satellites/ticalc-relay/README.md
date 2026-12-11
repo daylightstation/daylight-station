@@ -8,7 +8,7 @@ physical bridge between [`../ti86-app`](../ti86-app) and the SchoolCalc APIs.
 TI calculator 2.5 mm TRS
         |  protected open-drain interface
         ▼
-M5 ATOM / ESP32 -- Wi-Fi --> DaylightStation SchoolCalc API
+M5 ATOM / ESP32 -- Wi-Fi --> Dayside Station SchoolCalc API
 ```
 
 ## Current milestone

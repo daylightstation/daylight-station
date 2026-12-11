@@ -2,7 +2,7 @@
 
 The real Bank (economy module) in a real browser against the REAL market
 composition (`createMarketRuntime`) over a temp household dir, using the
-household's own `market:` config switched to live. Not the Daylight backend: no
+household's own `market:` config switched to live. Not the Dayside Station backend: no
 Home Assistant, kiosks or bus, so it is safe to run beside anything.
 `window.__touch(id)` plays the garage reader (the relay's onMatched + the
 page's identify locks). Gate policies that need state gates are dropped here.
