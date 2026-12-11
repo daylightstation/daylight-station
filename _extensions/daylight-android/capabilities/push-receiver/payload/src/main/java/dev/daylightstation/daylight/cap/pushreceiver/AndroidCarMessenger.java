@@ -101,6 +101,9 @@ final class AndroidCarMessenger implements CarRouter.Messenger, CarPort.Conversa
     private boolean show(boolean alert) {
         NotificationManager m = context.getSystemService(NotificationManager.class);
         if (m == null || !m.areNotificationsEnabled()) return false;
+        try {
+            if (!dev.daylightstation.daylight.shellkit.NotificationChoices.allows(context, CHANNEL)) return false;
+        } catch (LinkageError olderShell) { /* an older shell has no switch: show */ }
         if (m.getNotificationChannel(CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Daylight in the car", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Household messages read aloud while this phone shows Android Auto.");
