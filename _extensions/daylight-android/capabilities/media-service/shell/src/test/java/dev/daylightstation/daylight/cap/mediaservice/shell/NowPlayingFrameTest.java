@@ -236,8 +236,13 @@ public class NowPlayingFrameTest {
         assertEquals("Piano", NowPlayingFrame.chipName("yellow-room-tablet", "Piano Tablet", "Piano"));
         assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
         assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
-        assertEquals("Playing on Office Screen. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen"));
+        assertEquals("Playing on office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "", ""));
+        assertEquals("Playing in office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "Office", "in"));
+        assertEquals("Playing on this phone. Move to another device", NowPlayingFrame.whereSpoken(PlayButton.PHONE, "This phone", "", "in"));
         assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
+        assertTrue(NowPlayingFrame.pullMatches("plex:902,plex:900", "plex:900"));
+        assertFalse(NowPlayingFrame.pullMatches("plex:902,plex:900", "plex:1"));
+        assertFalse(NowPlayingFrame.pullMatches("plex:902", ""));
     }
 
     /** More: shuffle and repeat first (not for a course), then search, then a screen's Turn off. */

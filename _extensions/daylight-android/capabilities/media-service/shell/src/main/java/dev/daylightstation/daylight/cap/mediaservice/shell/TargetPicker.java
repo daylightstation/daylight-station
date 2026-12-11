@@ -35,14 +35,17 @@ final class TargetPicker {
 
     /**
      * One row: this phone ({@link #LOCAL}) or a screen's device id, its name, registry type, and short
-     * name (devices.yml {@code short_name}, what a play chip says; "" for none).
+     * name (devices.yml {@code short_name}, what a play chip says; "" for none), and preposition
+     * (devices.yml {@code preposition}: "in" or "on", how its place is said; "" for none, said "on").
      */
     static final class Target {
-        final String id, name, type, shortName;
+        final String id, name, type, shortName, preposition;
         Target(String id, String name, String type) { this(id, name, type, ""); }
-        Target(String id, String name, String type, String shortName) {
+        Target(String id, String name, String type, String shortName) { this(id, name, type, shortName, ""); }
+        Target(String id, String name, String type, String shortName, String preposition) {
             this.id = id; this.name = name; this.type = type == null ? "" : type;
             this.shortName = shortName == null ? "" : shortName;
+            this.preposition = preposition == null ? "" : preposition;
         }
     }
 
@@ -58,6 +61,18 @@ final class TargetPicker {
         if (targets == null || id == null) return "";
         for (Target t : targets) if (id.equals(t.id)) return t.shortName;
         return "";
+    }
+
+    /** The preposition {@code targets} give {@code id} ("" when none does). */
+    static String prepositionOf(List<Target> targets, String id) {
+        if (targets == null || id == null) return "";
+        for (Target t : targets) if (id.equals(t.id)) return t.preposition;
+        return "";
+    }
+
+    /** "in office", "on piano": where {@code targets} say {@code id} is, for a sentence; the name's guess, "on", when not listed. */
+    static String placeOf(List<Target> targets, String id, String name) {
+        return dev.daylightstation.daylight.shellkit.PlaceLabel.inSentence(name, shortNameOf(targets, id), prepositionOf(targets, id));
     }
 
     /**

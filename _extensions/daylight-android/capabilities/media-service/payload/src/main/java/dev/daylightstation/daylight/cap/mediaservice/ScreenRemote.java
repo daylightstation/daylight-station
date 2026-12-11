@@ -63,9 +63,20 @@ final class ScreenRemote {
     }
 
     /**
+     * devices.yml {@code preposition} as "in" or "on", "" when not set. A YAML 1.1 parser makes a
+     * bare {@code on} the boolean true, which is "on".
+     */
+    static String prepositionOf(Object raw) {
+        if (Boolean.TRUE.equals(raw)) return "on";
+        String w = raw instanceof String ? ((String) raw).trim().toLowerCase(java.util.Locale.ROOT) : "";
+        return "in".equals(w) || "on".equals(w) ? w : "";
+    }
+
+    /**
      * The screens a session can be controlled on: the registry's devices with content
      * control or a fleet flag, the same rule as the web fleet (fleet/useDevices.js).
-     * Only the id, the name, the type and the short name ({@code short_name}, when set) leave here;
+     * Only the id, the name, the type, the short name ({@code short_name}, when set) and the
+     * preposition ({@code preposition}: "in" or "on", when set) leave here;
      * the registry also holds hosts and auth refs.
      */
     JSONObject screens() throws Exception {
@@ -88,6 +99,9 @@ final class ScreenRemote {
                 // devices.yml short_name: what a chip says ("Piano" for "Piano Tablet"); left out when not set.
                 String shortName = cfg.optString("short_name", "").trim();
                 if (!shortName.isEmpty()) item.put("shortName", shortName);
+                // devices.yml preposition, how the place is said ("in" office, "on" piano); left out when not set.
+                String preposition = prepositionOf(cfg.opt("preposition"));
+                if (!preposition.isEmpty()) item.put("preposition", preposition);
                 items.put(item);
             }
         }

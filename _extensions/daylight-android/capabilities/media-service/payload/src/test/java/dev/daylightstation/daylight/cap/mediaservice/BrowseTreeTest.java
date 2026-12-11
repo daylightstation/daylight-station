@@ -295,6 +295,26 @@ public class BrowseTreeTest {
         assertEquals(3000, b.getLong("resumeSec"));
     }
 
+    /** A show's season with the household's counts (home 2026-12-11) carries them; Plex's own count alone does not. */
+    @Test public void aSeasonCarriesTheHouseholdsWatchCounts() throws Exception {
+        JSONObject page = new JSONObject("{\"items\":["
+                + "{\"id\":\"plex:301\",\"title\":\"Season 1\",\"itemType\":\"container\",\"type\":\"season\",\"itemIndex\":1,\"childCount\":8,"
+                + "\"leafCount\":8,\"viewedLeafCount\":8,\"inProgressCount\":0,\"remainingSeconds\":0,\"summary\":\"Eight lessons.\"},"
+                + "{\"id\":\"plex:302\",\"title\":\"Season 2\",\"itemType\":\"container\",\"type\":\"season\",\"itemIndex\":2,\"childCount\":3,"
+                + "\"leafCount\":3,\"viewedLeafCount\":1,\"inProgressCount\":1,\"remainingSeconds\":1800},"
+                + "{\"id\":\"plex:303\",\"title\":\"Season 3\",\"itemType\":\"container\",\"type\":\"season\",\"itemIndex\":3,\"leafCount\":4,\"viewedLeafCount\":2}]}");
+        List<MediaNode> seasons = BrowseTree.fromVideoList(page, "plex:200", "show", backend).nodes;
+        JSONObject one = seasons.get(0).toJson(), two = seasons.get(1).toJson(), three = seasons.get(2).toJson();
+        assertEquals(8, one.getInt("episodes"));
+        assertEquals(8, one.getInt("watchedEpisodes"));
+        assertTrue(one.getBoolean("watched"));
+        assertEquals("Eight lessons.", one.getString("summary"));
+        assertEquals(1, two.getInt("startedEpisodes"));
+        assertEquals(1800, two.getLong("leftSec"));
+        assertFalse(two.getBoolean("watched"));
+        assertFalse(three.has("episodes"));
+    }
+
     @Test public void aSeasonWithNoIndexOrNumberInItsTitleHasNoSeasonFact() throws Exception {
         JSONObject page = new JSONObject("{\"items\":[{\"id\":\"plex:305\",\"title\":\"Specials\",\"itemType\":\"container\",\"type\":\"season\",\"childCount\":4}]}");
         assertFalse(BrowseTree.fromVideoList(page, "plex:200", "show", backend).nodes.get(0).toJson().has("season"));

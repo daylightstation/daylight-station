@@ -150,6 +150,16 @@ final class BrowseTree {
                 }
                 int count = item.optInt("childCount", item.optInt("leafCount", 0));
                 if (container && count > 0) f.put("trackCount", count);
+                // A show's season with the household's own watch counts (home, 2026-12-11: remainingSeconds is
+                // only on those; Plex's own viewedLeafCount alone is not the household's): episodes, watched
+                // (>= 90 %), begun, and the time left to finish it. Its watched flag follows the counts.
+                if ("season".equals(kind) && item.has("remainingSeconds") && item.optInt("leafCount", 0) > 0) {
+                    int leaves = item.optInt("leafCount"), seen = Math.max(0, Math.min(leaves, item.optInt("viewedLeafCount", 0)));
+                    f.put("episodes", leaves).put("watchedEpisodes", seen)
+                            .put("startedEpisodes", Math.max(0, item.optInt("inProgressCount", 0)))
+                            .put("leftSec", Math.max(0, item.optLong("remainingSeconds", 0)))
+                            .put("trackCount", leaves).put("watched", seen >= leaves);
+                }
                 long place = VideoRows.resumeSec(item);
                 if (place > 0) f.put("resumeSec", place);
                 // The household's history: the day it was watched ("Watched Dec 3") and when it was last played
@@ -212,7 +222,14 @@ final class BrowseTree {
      * session's first row (plan P2: none today). Rows that are not what home documents are
      * left out.
      */
-    static Level fromTextBrowse(JSONObject response) {
+    static Level fromTextBrowse(JSONObject response) { return fromTextBrowse(response, null); }
+
+    /**
+     * As {@link #fromTextBrowse(JSONObject)}, each row's picture from home's {@code thumbnail} (a collection's
+     * cover, 2026-12-11: Remedy's is /api/v1/local-content/collection-cover/readalong/poetry/remedy), made
+     * absolute on {@code backend} like every other row builder's; none (or no backend) is no art.
+     */
+    static Level fromTextBrowse(JSONObject response, Backend backend) {
         List<MediaNode> out = new ArrayList<>();
         JSONArray items = response == null ? null : response.optJSONArray("items");
         int received = items == null ? 0 : items.length();
@@ -229,9 +246,11 @@ final class BrowseTree {
             if (!ContentId.valid(id) || title.isEmpty() || kind == null || playable == browsable) continue;
             String listId = Json.str(item, "listId");
             if (!listId.isEmpty() && !ContentId.valid(listId)) listId = "";
+            String thumb = Json.str(item, "thumbnail");
+            String art = backend == null || thumb.isEmpty() ? null : art(backend, thumb);
             MediaNode n = browsable
-                    ? new MediaNode(MediaId.container(id), title, Json.str(item, "line2"), null, true, false)
-                    : new MediaNode(MediaId.leaf(id, listId.isEmpty() ? null : listId), title, Json.str(item, "line2"), null, false, true);
+                    ? new MediaNode(MediaId.container(id), title, Json.str(item, "line2"), art, true, false)
+                    : new MediaNode(MediaId.leaf(id, listId.isEmpty() ? null : listId), title, Json.str(item, "line2"), art, false, true);
             try {
                 JSONObject f = new JSONObject().put("kind", kind);
                 if (playable) f.put("textKind", homeKind);
@@ -492,9 +511,29 @@ final class BrowseTree {
             }
             String art = art(backend, Json.str(item, "thumbnail"));
             if (art != null) o.put("art", art);
+            placeOnto(item, o);
             out.put(o);
         }
         return out;
+    }
+
+    private static final java.util.regex.Pattern DEVICE_ID = java.util.regex.Pattern.compile("(fleet|browser|screen):[A-Za-z0-9._-]{1,96}");
+
+    /**
+     * Where home says a Continue row's item was left (another device than this phone): {@code device}
+     * {id, name, shortName, preposition ("in" | "on")} and, when home knows, {@code deviceState}
+     * (playing | paused | idle). A device that is not a screen id is not copied.
+     */
+    static void placeOnto(JSONObject item, JSONObject row) throws org.json.JSONException {
+        JSONObject d = item == null ? null : item.optJSONObject("device");
+        if (d == null || !DEVICE_ID.matcher(Json.str(d, "id")).matches()) return;
+        String name = Json.str(d, "name");
+        Object p = d.opt("preposition");
+        row.put("device", new JSONObject().put("id", Json.str(d, "id")).put("name", name.isEmpty() ? Json.str(d, "id") : name)
+                .put("shortName", Json.str(d, "shortName"))
+                .put("preposition", "in".equals(p instanceof String ? ((String) p).trim().toLowerCase(java.util.Locale.ROOT) : "") ? "in" : "on"));
+        String state = Json.str(item, "deviceState");
+        if ("playing".equals(state) || "paused".equals(state) || "idle".equals(state)) row.put("deviceState", state);
     }
 
     /** Long audio's line: under this in all, an item is not Continue listening (home's LONG_FORM_SECONDS). */

@@ -997,6 +997,18 @@ audio (the web's Continue). Rules in `domain/continueListening.mjs`.
   newest 60 unfinished items, up to 24 older text items are looked at, so video and
   music progress cannot keep every chapter out. A text item leaves carry on's plain
   list only when it is folded into a Continue row; otherwise it stays there.
+- **Where it was left** (2026-12-11, `domain/continuePlace.mjs` `withPlace`): a row whose
+  current part last played (`lastDevice` of its newest unfinished part) on another device
+  than the asking one (`X-Daylight-Device`, with its merged duplicates) carries
+  `device: {id, name, shortName, preposition}`: the screen's id, its name, its devices.yml
+  `short_name` (else the name less a trailing Screen / TV / Display) and its `preposition`
+  (`"in"` | `"on"`; unset is `"on"`). With live state known (the now-playing readers),
+  `deviceState` says what that device is doing with this item: `playing` (also buffering,
+  loading, stalled), `paused`, or `idle` (it has something else, or nothing). A row last heard
+  on the asking device, or on an id no screen in the registry has, has neither. The places
+  come from `ScreenRegistryService.places` (wired as `screenPlaces` in `api-runtime.mjs`).
+  Carry-on rows are placed the same way by `playedOn` (the phone's Continue watching), though
+  a row on a screen right now is `nowOn`, not a row, so its `deviceState` is `idle`.
 - **Legacy entries** (progress from before listened time was measured) are not guessed:
   undecided they stay with `legacy: true` and are counted in `reviewCount`.
   `keep` makes one a normal entry; `clear` takes it out until it is heard for the
@@ -1354,7 +1366,10 @@ a confirmed rename never breaks them.
 
 `shortName`: the devices.yml `short_name`, what a target chip says ("Piano" for
 "Piano Tablet"); present only when the device sets one and the screen still
-has its configured name (an app rename drops it). `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
+has its configured name (an app rename drops it). `preposition`: the devices.yml
+`preposition`, `"in"` or `"on"`, how its place is said ("In office", "On piano");
+present only when set, and kept through a rename. A YAML 1.1 parser reads a bare `on`
+as `true`, which is `"on"` (`ConfigMediaScreenCatalog.prepositionOf`); write it quoted. `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
 `device_control`, or a `content_control` that turns its own screen on
 (`daylight-android`) (a routine can turn it on). `power`: what a remote's
 power button toggles: `"device"` (`device_control`, `GET

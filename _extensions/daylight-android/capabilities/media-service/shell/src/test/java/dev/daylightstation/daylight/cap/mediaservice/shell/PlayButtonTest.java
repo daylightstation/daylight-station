@@ -94,8 +94,8 @@ public class PlayButtonTest {
                 PlayButton.resolve(NONE, NONE, NONE, piano) }) {
             assertEquals("Piano", t.shortName);
             assertEquals(Arrays.asList("Piano", ""), Arrays.asList(PlayButton.chipNames(t)));
-            // TalkBack still reads the whole name.
-            assertEquals("Playing on Piano Tablet. Change device", PlayButton.chipSpoken(t));
+            // TalkBack says the place (PlaceLabel): no preposition configured is "on".
+            assertEquals("Playing on piano. Change device", PlayButton.chipSpoken(t));
         }
         PlayButton.Candidate blank = new PlayButton.Candidate("office-tv", "Office Screen", " ", PlayButton.Reach.ON);
         assertEquals(Arrays.asList("Office", ""), Arrays.asList(PlayButton.chipNames(PlayButton.resolve(NONE, blank, NONE, NONE))));
@@ -113,10 +113,16 @@ public class PlayButtonTest {
     @Test public void talkBackReadsTheWholeSentenceAndWhereItPlays() {
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(Arrays.asList(new ItemPage.Episode(12, 1925, 1617, false, "2026-12-11 07:29:22")), 2f);
         PlayButton.Target office = PlayButton.resolve(NONE, NONE, OFFICE, NONE);
-        assertEquals("Resume episode 12, 5 minutes left, at 2 times, on Office Screen", PlayButton.actionSpoken(b, office, 2f, "auto"));
+        assertEquals("Resume episode 12, 5 minutes left, at 2 times, on office", PlayButton.actionSpoken(b, office, 2f, "auto"));
         assertEquals("Resume episode 12, 5 minutes left, at 2 times, Audio only, on this phone",
                 PlayButton.actionSpoken(b, PlayButton.resolve(NONE, NONE, NONE, NONE), 2f, "audio"));
-        assertEquals("Playing on Office Screen. Change device", PlayButton.chipSpoken(office));
+        assertEquals("Playing on office. Change device", PlayButton.chipSpoken(office));
+        // devices.yml preposition and short name: "Playing in office".
+        PlayButton.Target in = PlayButton.resolve(NONE, NONE,
+                new PlayButton.Candidate("office-tv", "Office Screen", "Office", "in", PlayButton.Reach.ON), NONE);
+        assertEquals("in", in.preposition);
+        assertEquals("Playing in office. Change device", PlayButton.chipSpoken(in));
+        assertEquals("Resume episode 12, 5 minutes left, at 2 times, in office", PlayButton.actionSpoken(b, in, 2f, "auto"));
         assertEquals("Playing on this phone. Change device", PlayButton.chipSpoken(PlayButton.resolve(NONE, NONE, NONE, NONE)));
     }
 

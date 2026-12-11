@@ -37,16 +37,22 @@ final class PlayButton {
 
     /** A candidate target: an id ("" for none), its name, its short name ("" for none), and what is known of it. */
     static final class Candidate {
-        final String id, name, shortName;
+        final String id, name, shortName, preposition;
         final Reach reach;
 
         Candidate(String id, String name, Reach reach) { this(id, name, "", reach); }
 
-        /** {@code shortName}: devices.yml {@code short_name} as the screens list carries it ("Piano"), or "". */
-        Candidate(String id, String name, String shortName, Reach reach) {
+        Candidate(String id, String name, String shortName, Reach reach) { this(id, name, shortName, "", reach); }
+
+        /**
+         * {@code shortName}: devices.yml {@code short_name} as the screens list carries it ("Piano"), or "";
+         * {@code preposition}: devices.yml {@code preposition} ("in" / "on"), or "" (said "on").
+         */
+        Candidate(String id, String name, String shortName, String preposition, Reach reach) {
             this.id = id == null ? "" : id;
             this.name = name == null || name.trim().isEmpty() ? this.id : name.trim();
             this.shortName = shortName == null ? "" : shortName.trim();
+            this.preposition = preposition == null ? "" : preposition.trim();
             this.reach = reach == null ? Reach.UNKNOWN : reach;
         }
 
@@ -55,18 +61,26 @@ final class PlayButton {
 
     /** Where the button plays: the target, its name, its short name ("" for none), and why a screen was passed over ("" for none). */
     static final class Target {
-        final String id, name, shortName, notice;
+        final String id, name, shortName, preposition, notice;
 
         Target(String id, String name, String notice) { this(id, name, "", notice); }
 
-        Target(String id, String name, String shortName, String notice) {
+        Target(String id, String name, String shortName, String notice) { this(id, name, shortName, "", notice); }
+
+        Target(String id, String name, String shortName, String preposition, String notice) {
             this.id = id;
             this.name = name;
             this.shortName = shortName == null ? "" : shortName;
+            this.preposition = preposition == null ? "" : preposition;
             this.notice = notice == null ? "" : notice;
         }
 
         boolean phone() { return PHONE.equals(id); }
+
+        /** "on this phone", "in office", "on piano" (PlaceLabel). */
+        String place() {
+            return phone() ? "on this phone" : dev.daylightstation.daylight.shellkit.PlaceLabel.inSentence(name, shortName, preposition);
+        }
     }
 
     /**
@@ -76,7 +90,7 @@ final class PlayButton {
      * @param remembered the last pick on any chip (the app's prefs)
      */
     static Target resolve(Candidate scoped, Candidate picked, Candidate controlling, Candidate remembered) {
-        if (scoped != null && !scoped.id.isEmpty()) return new Target(scoped.id, scoped.name, scoped.shortName, "");
+        if (scoped != null && !scoped.id.isEmpty()) return new Target(scoped.id, scoped.name, scoped.shortName, scoped.preposition, "");
         String notice = "";
         for (Candidate c : new Candidate[] { picked, controlling, remembered }) {
             if (c == null || c.id.isEmpty()) continue;
@@ -85,7 +99,7 @@ final class PlayButton {
                 if (notice.isEmpty()) notice = off(c.name);
                 continue;
             }
-            return new Target(c.id, c.name, c.shortName, notice);
+            return new Target(c.id, c.name, c.shortName, c.preposition, notice);
         }
         return new Target(PHONE, PHONE_NAME, notice);
     }
@@ -111,9 +125,7 @@ final class PlayButton {
 
     /** The guess at a short name: "Office Screen" → "Office", "Living Room TV" → "Living Room"; the name if nothing is left. */
     static String shortName(String name) {
-        String n = name == null ? "" : name.trim();
-        String s = n.replaceFirst("(?i)\\s+(screen|tv|display)$", "").trim();
-        return s.isEmpty() ? n : s;
+        return dev.daylightstation.daylight.shellkit.PlaceLabel.guessShort(name);
     }
 
     /** The chip's names, longest first, down to none (the icon alone): "This phone", "Phone", "". */
@@ -137,19 +149,19 @@ final class PlayButton {
         return out.toString();
     }
 
-    /** What TalkBack reads for the chip: "Playing on Office Screen. Change device". */
+    /** What TalkBack reads for the chip: "Playing in office. Change device" (PlaceLabel). */
     static String chipSpoken(Target t) {
-        return "Playing on " + (t.phone() ? "this phone" : t.name) + ". Change device";
+        return "Playing " + t.place() + ". Change device";
     }
 
-    /** What TalkBack reads for the action: "Resume episode 12, 5 minutes left, at 2 times, Audio only, on Office Screen". */
+    /** What TalkBack reads for the action: "Resume episode 12, 5 minutes left, at 2 times, Audio only, in office". */
     static String actionSpoken(ItemPage.Words w, Target t, float rate, String quality) {
         StringBuilder out = new StringBuilder(w.spoken);
         String speed = ItemPage.spokenSpeed(rate);
         if (!speed.isEmpty()) out.append(", ").append(speed);
         String q = ContextQuality.qualityId(quality);
         if (q != null && !ContextQuality.AUTO.equals(q)) out.append(", ").append(QualityRows.label(q));
-        if (t != null) out.append(", on ").append(t.phone() ? "this phone" : t.name);
+        if (t != null) out.append(", ").append(t.place());
         return out.toString();
     }
 

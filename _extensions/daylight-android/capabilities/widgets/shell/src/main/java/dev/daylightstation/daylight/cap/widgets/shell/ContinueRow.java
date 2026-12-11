@@ -29,11 +29,83 @@ final class ContinueRow {
         return part.isEmpty() ? left : left.isEmpty() ? part : part + " · " + left;
     }
 
-    /** The row's second line: the author (never the title again), then the progress. */
+    /** The row's second line: the author (never the title again), then the progress, then where it was left ("In office"). */
     static String line(JSONObject row) {
         String by = row.optString("subtitle", ""), title = row.optString("title", "");
         String p = progress(row);
-        return by.isEmpty() || by.equalsIgnoreCase(title) ? p : p.isEmpty() ? by : by + " · " + p;
+        String said = by.isEmpty() || by.equalsIgnoreCase(title) ? p : p.isEmpty() ? by : by + " · " + p;
+        return withPlace(said, row);
+    }
+
+    /** {@code line} with " · In office" when home says the row was left on another device. */
+    static String withPlace(String line, JSONObject row) {
+        String place = place(row);
+        if (place.isEmpty()) return line == null ? "" : line;
+        return line == null || line.isEmpty() ? place : line + " · " + place;
+    }
+
+    /** "In office" (PlaceLabel) for a row home says was left on another device; "" for none (or this phone). */
+    static String place(JSONObject row) {
+        return dev.daylightstation.daylight.shellkit.PlaceLabel.of(row == null ? null : row.optJSONObject("device"));
+    }
+
+    /** What a tap on a Continue row does: resume here (no device, or this phone), or show that device's Now playing. */
+    enum Tap { RESUME_HERE, SHOW_DEVICE }
+
+    static Tap tap(JSONObject row) {
+        return place(row).isEmpty() || targetOf(row).isEmpty() ? Tap.RESUME_HERE : Tap.SHOW_DEVICE;
+    }
+
+    /** The device as Now playing names a target: a devices.yml key for "fleet:" ids, any other screen id whole; "" for none. */
+    static String targetOf(JSONObject row) {
+        JSONObject d = row == null ? null : row.optJSONObject("device");
+        String id = d == null ? "" : d.optString("id", "");
+        return id.startsWith("fleet:") ? id.substring("fleet:".length()) : id;
+    }
+
+    /** The device's full name (Now playing's target name). */
+    static String targetNameOf(JSONObject row) {
+        JSONObject d = row == null ? null : row.optJSONObject("device");
+        return d == null ? "" : d.optString("name", targetOf(row));
+    }
+
+    /**
+     * Resume on this phone is a move (the device paused, this phone at its place) when that device has
+     * the item now, playing or paused; otherwise it is a plain resume here from where home has it.
+     */
+    static boolean resumeHereMoves(JSONObject row) {
+        String state = row == null ? "" : row.optString("deviceState", "");
+        return !targetOf(row).isEmpty() && ("playing".equals(state) || "paused".equals(state));
+    }
+
+    /** The ids a device's session may hold for this row (its part, then its book), comma-joined, for the pull. */
+    static String pullIds(JSONObject row) {
+        String play = row.optString("playContentId", ""), cid = row.optString("contentId", "");
+        if (play.isEmpty() || play.equals(cid)) return cid;
+        return cid.isEmpty() ? play : play + "," + cid;
+    }
+
+    /** How many Continue cards fit across the shelf's content width (owner, 2026-12-11). */
+    static final int CARDS_ACROSS = 4;
+
+    /**
+     * A Continue card's width (= its cover box's side) in dp: four across the content width with three
+     * gutters between them, (content − 3 × gutter) / 4: about 74 dp on a 360 dp phone. Never under 1.
+     */
+    static int cardDp(int contentDp, int gutterDp) {
+        return Math.max(1, (contentDp - (CARDS_ACROSS - 1) * gutterDp) / CARDS_ACROSS);
+    }
+
+    /**
+     * The cover inside its {@code side} square box: the picture's own ratio, the longer edge at the side
+     * (a wide picture full width and shorter, a tall one full height and narrower); the whole square when
+     * the picture's size is not known (no art yet: the placeholder fills the box). {width, height}.
+     */
+    static int[] coverSize(int side, int pictureW, int pictureH) {
+        if (side <= 0) return new int[] { 0, 0 };
+        if (pictureW <= 0 || pictureH <= 0) return new int[] { side, side };
+        if (pictureW >= pictureH) return new int[] { side, Math.max(1, Math.round(side * pictureH / (float) pictureW)) };
+        return new int[] { Math.max(1, Math.round(side * pictureW / (float) pictureH)), side };
     }
 
     /** "Review 3 older items" (the one-time row), or "" for none. */

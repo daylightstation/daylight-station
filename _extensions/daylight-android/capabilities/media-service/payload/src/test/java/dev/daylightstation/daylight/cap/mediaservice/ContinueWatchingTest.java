@@ -37,6 +37,34 @@ public class ContinueWatchingTest {
         assertEquals("plex:5", out.getJSONObject(1).getString("contentId"));
     }
 
+    /** Where home says a row was left (not this phone) rides along: device and its state. */
+    @Test public void aRowLeftOnAnotherDeviceCarriesItsPlace() throws Exception {
+        JSONObject film = movie("plex:5", "Sample Film", 600, 6000, "2026-11-01 10:00:00")
+                .put("device", new JSONObject().put("id", "fleet:office-tv").put("name", "Office Screen").put("shortName", "Office").put("preposition", "in"))
+                .put("deviceState", "idle");
+        JSONObject row = rows(film).getJSONObject(0);
+        assertEquals("fleet:office-tv", row.getJSONObject("device").getString("id"));
+        assertEquals("Office", row.getJSONObject("device").getString("shortName"));
+        assertEquals("in", row.getJSONObject("device").getString("preposition"));
+        assertEquals("idle", row.getString("deviceState"));
+        assertFalse(rows(movie("plex:6", "Other", 600, 6000, "2026-11-01 10:00:00")).getJSONObject(0).has("device"));
+    }
+
+    @Test public void aContinueRowCarriesItsPlaceAndYamlTrueIsOn() throws Exception {
+        JSONObject book = new JSONObject().put("contentId", "plex:1").put("playContentId", "plex:2").put("title", "A Book")
+                .put("playhead", 60).put("duration", 3600)
+                .put("device", new JSONObject().put("id", "fleet:yellow-room-tablet").put("shortName", "Piano").put("preposition", true))
+                .put("deviceState", "playing");
+        JSONObject junk = new JSONObject().put("contentId", "plex:3").put("title", "B Book").put("playhead", 60).put("duration", 3600)
+                .put("device", new JSONObject().put("id", "not a device"));
+        JSONArray out = BrowseTree.continueRows(new JSONObject().put("items", new JSONArray().put(book).put(junk)), null, 6);
+        JSONObject d = out.getJSONObject(0).getJSONObject("device");
+        assertEquals("on", d.getString("preposition"));
+        assertEquals("fleet:yellow-room-tablet", d.getString("name"));
+        assertEquals("playing", out.getJSONObject(0).getString("deviceState"));
+        assertFalse(out.getJSONObject(1).has("device"));
+    }
+
     @Test public void aFinishedRowIsDropped() throws Exception {
         JSONArray out = rows(movie("plex:1", "Done", 6000, 6000, "2026-11-01 10:00:00").put("finished", true),
                 movie("plex:2", "Done too", 5900, 6000, "2026-11-01 11:00:00").put("completedAt", "2026-11-01 11:00:00"),
