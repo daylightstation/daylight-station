@@ -1114,7 +1114,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private void renderQualityBadge() {
         if (qualityBadge == null) return;
-        String text = qualityBadgeText();
+        renderQualityChip();
+        // The chip row's Quality chip says it there; the badge beside the times is for the icon row only.
+        String text = chipMode ? "" : qualityBadgeText();
         if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
         qualityBadge.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         qualityBadge.setContentDescription(text.isEmpty() ? null : "Quality " + text + ". Change quality");
@@ -3056,6 +3058,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             // transport); the start shows them again, with the ring. A screen's player face never hid them.
             title.setVisibility(View.VISIBLE);
             showPlayerRows(true);
+            useChipRow(sf.controls.speed && begun.textKind.isEmpty());
+            renderChips(false);
             renderArtwork(begun.art.isEmpty() ? null : Uri.parse(begun.art), true);
             renderTargets();
             tickPosition();
@@ -3196,6 +3200,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // their state is drawn after loadDetail below, once the text stage holds this item.
         String textKind = hasItem ? NodeItems.textKind(c.getCurrentMediaItem()) : "";
         boolean textItem = !textKind.isEmpty();
+        useChipRow(jumps && !textItem);
+        renderChips(hasItem);
         boolean lyricsBadgeShown = hasItem && !textItem && Chrome.showsLyrics(kind()) && !lyrics.isEmpty() && !jumps;
         // A book, a talk, a course or a video: no repeat and no lyrics; speed, ±30 s and sleep stay.
         repeatButton.setVisibility(set.repeat ? View.VISIBLE : View.GONE);
@@ -5258,6 +5264,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
                 .item(cover, CoverFace.glyphKind(isVideo(), longForm() ? dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK : dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.TRACK),
                         name, remote() ? "On " + targetName : by, kept == null ? "" : dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept));
+        // The chip row has no shuffle slot: a screen's queue that may be shuffled (no show or season context) is shuffled here.
+        if (chipMode && any) {
+            ShuffleControl sc = shuffleControl(true, MediaKind.controls(kind()).jumps);
+            boolean on = controller.getShuffleModeEnabled();
+            if (sc.slot != ShuffleControl.Slot.NONE)
+                sheet.row(R.drawable.daylight_np_shuffle, "Shuffle", sc.works ? (on ? "On" : "Off") : sc.refusal(targetName), this::shuffleTapped);
+        }
         if (!remote() && (any || SleepTimer.isSet())) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_timer, "Sleep timer", SleepTimer.isSet() ? SleepTimer.describeNow() : "", this::chooseSleep);
         if (stage == Stage.TEXT) sheet.row(R.drawable.daylight_np_text, "Text size", "", () -> textStage.showSizes(null));
         if (!remote() && !chapters.isEmpty()) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_progress_bar, "Progress bar",
@@ -5584,7 +5597,87 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The player face's rows: shown, or GONE (a bare deck on this phone or a speaker, which have no pad). */
     private void showPlayerRows(boolean on) {
         int v = on ? View.VISIBLE : View.GONE;
-        for (View row : new View[] { seekRow, transport, bottom }) if (row.getVisibility() != v) row.setVisibility(v);
+        for (View row : new View[] { seekRow, transport }) if (row.getVisibility() != v) row.setVisibility(v);
+        int icons = on && !chipMode ? View.VISIBLE : View.GONE, chips = on && chipMode ? View.VISIBLE : View.GONE;
+        if (bottom.getVisibility() != icons) bottom.setVisibility(icons);
+        if (chipRow.getVisibility() != chips) chipRow.setVisibility(chips);
+    }
+
+    /** The bottom row in use: the four even chips (Queue, Speed, Quality, ⋮), or music's icon row. */
+    private boolean chipMode;
+    private LinearLayout chipRow;
+    private TextView queueChip, qualityChip;
+    private ImageButton moreChip;
+
+    /** One chip's place: an even share of the row (weight 1), or ⋮'s fixed 48 dp (weight 0); 8 dp between. */
+    private LinearLayout.LayoutParams chipLp(float weight) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(weight > 0 ? 0 : dp(48), dp(48), weight);
+        lp.setMarginEnd(weight > 0 ? dp(Space.S) : 0);
+        return lp;
+    }
+
+    /** Switches the bottom row; the speed chip moves into the chip row and back to the icon row's slot. */
+    private void useChipRow(boolean on) {
+        if (chipMode != on) {
+            chipMode = on;
+            ((ViewGroup) speedButton.getParent()).removeView(speedButton);
+            if (on) chipRow.addView(speedButton, 1, chipLp(1));
+            else shuffleSlot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER));
+            note("player.bottom-row", "chips", on);
+        }
+        boolean rows = seekRow.getVisibility() == View.VISIBLE;
+        int icons = rows && !on ? View.VISIBLE : View.GONE, chips = rows && on ? View.VISIBLE : View.GONE;
+        if (bottom.getVisibility() != icons) bottom.setVisibility(icons);
+        if (chipRow.getVisibility() != chips) chipRow.setVisibility(chips);
+    }
+
+    /** "☰" over "QUEUE": a chip's value over its small label. */
+    private CharSequence chipWords(String value, String label) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(value).append('\n');
+        int from = b.length();
+        b.append(label);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.62f), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.ForegroundColorSpan(theme.inkMuted), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
+    }
+
+    /** The chip row's Queue and ⋮ for what is loaded (the speed chip is SpeedChip's, quality renderQualityChip's). */
+    private void renderChips(boolean hasItem) {
+        if (!chipMode) return;
+        boolean chapterList = chapterList();
+        CharSequence q = chipWords("\u2630", chapterList ? "CHAPTERS" : "QUEUE");
+        if (!TextUtils.equals(queueChip.getText(), q)) queueChip.setText(q);
+        boolean open = stage == Stage.QUEUE;
+        queueChip.setContentDescription(open ? (chapterList ? "Hide the chapters" : "Hide the queue") : chapterList ? "Chapters" : "Queue");
+        queueChip.setSelected(open);
+        enable(queueChip, hasItem);
+        enable(moreChip, hasItem || (!remote() && SleepTimer.isSet()));
+        renderQualityChip();
+    }
+
+    /** Quality: this phone's video from its quality policy; a screen's as "Auto", not pressable (it does not report it). */
+    private void renderQualityChip() {
+        if (!chipMode || qualityChip == null) return;
+        MediaController c = controller;
+        if (c == null || !isVideo()) { qualityChip.setVisibility(View.GONE); return; }
+        QualityChip chip;
+        if (remote()) chip = QualityChip.of(false, false, "", "", false, targetName);
+        else {
+            ContextQuality q = DaylightMediaService.qualityNow();
+            ContextQuality.Answer a = q == null ? null : q.answer();
+            androidx.media3.common.VideoSize size = c.getVideoSize();
+            String delivered = QualityBadge.delivered(NodeItems.quality(c.getCurrentMediaItem()), size.width, size.height);
+            chip = QualityChip.of(true, a != null && a.choosable(), q == null ? "" : q.decided(), delivered, q != null && q.steppedDown(), "This phone");
+        }
+        qualityChip.setVisibility(View.VISIBLE);
+        CharSequence words = chipWords(chip.label, "QUALITY");
+        if (!TextUtils.equals(qualityChip.getText(), words)) qualityChip.setText(words);
+        qualityChip.setTextColor(chip.warn ? theme.attention : theme.ink);
+        android.graphics.drawable.GradientDrawable fill = DaylightTheme.round(theme.surfaceVariant, dp(12));
+        if (chip.warn) fill.setStroke(Math.round(1.5f * getResources().getDisplayMetrics().density), theme.attention);
+        qualityChip.setBackground(theme.pressable(fill));
+        qualityChip.setContentDescription(chip.description);
+        enable(qualityChip, chip.enabled);
     }
 
     /**
@@ -6361,6 +6454,28 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-1, -2);
         bottomLp.topMargin = dp(Space.M);
         playerFace.addView(bottom, bottomLp);
+        // A video, a course or a book (MediaKind jumps, not a text item): four even controls in the same place on
+        // this phone and on a screen (the approved frame): Queue, Speed, Quality, ⋮.
+        chipRow = new LinearLayout(this);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        queueChip = new TextView(this);
+        queueChip.setGravity(Gravity.CENTER);
+        queueChip.setOnClickListener(v -> { if (controller != null) setStage(stage == Stage.QUEUE ? Stage.ART : Stage.QUEUE); });
+        UiTelemetry.tag(queueChip, "player.queue");
+        qualityChip = new TextView(this);
+        qualityChip.setGravity(Gravity.CENTER);
+        qualityChip.setOnClickListener(v -> chooseQuality());
+        UiTelemetry.tag(qualityChip, "player.quality");
+        moreChip = icon(R.drawable.daylight_np_more, "More", 0, this::openMore);
+        moreChip.setOnClickListener(v -> openMore());
+        UiTelemetry.tag(moreChip, "player.more");
+        chipRow.addView(queueChip, chipLp(1));
+        chipRow.addView(qualityChip, chipLp(1));
+        chipRow.addView(moreChip, chipLp(0));
+        chipRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-1, -2);
+        chipsLp.topMargin = dp(Space.M);
+        playerFace.addView(chipRow, chipsLp);
         controlZone.addView(playerFace, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         pad = buildPad();
         pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
@@ -6691,6 +6806,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         moreButton.setImageTintList(ColorStateList.valueOf(t.inkMuted));
         t.style(queueHeading, Type.TITLE, t.ink, true);
         t.style(speedButton, Type.BODY, ThemeColors.readableOn(t.ink), true);
+        if (queueChip != null) {
+            t.style(queueChip, Type.BODY, t.ink, false);
+            t.style(qualityChip, Type.BODY, t.ink, false);
+            queueChip.setLineSpacing(0f, 0.9f);
+            qualityChip.setLineSpacing(0f, 0.9f);
+            queueChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(12))));
+            moreChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(12))));
+            moreChip.setImageTintList(ColorStateList.valueOf(t.ink));
+        }
         speedButton.setLineSpacing(0f, 0.9f);
         t.style(speedLine, Type.LABEL, t.attention, false);
         // A text button: ink, never the accent (Buttons.text).
