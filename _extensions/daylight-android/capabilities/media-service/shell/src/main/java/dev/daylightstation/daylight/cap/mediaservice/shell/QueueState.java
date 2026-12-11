@@ -129,6 +129,9 @@ final class QueueState {
             VideoFields.write(t, NodeItems.isVideo(m), m.localConfiguration == null ? null : m.localConfiguration.mimeType);
             // Home's text kind and a talk's picture: read once from home, never inferred again.
             TextFields.write(t, NodeItems.textKind(m), NodeItems.hasPicture(m));
+            // An episode's place in its series, so a restored queue keeps its series line.
+            SeriesLine series = NodeItems.series(m);
+            if (series != null) t.put(SeriesLine.EXTRA, series.json());
             return t;
         }
 
@@ -144,6 +147,8 @@ final class QueueState {
             track.longForm = t.optBoolean("lf");
             VideoFields.read(t, track);
             TextFields.read(t, track);
+            SeriesLine series = SeriesLine.parse(t.optString(SeriesLine.EXTRA, ""));
+            track.series = series == null ? "" : series.json();
             List<TrackAnswer.Track> one = new ArrayList<>();
             one.add(track);
             return NodeItems.tracks(one).get(0);

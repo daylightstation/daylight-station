@@ -5,6 +5,7 @@ import { parseActionRouteId } from "#api/v1/utils/actionRouteParser.mjs";
 import { splatPath } from "#api/utils/wildcard.mjs";
 import { presentPublicResources } from "#api/v1/presenters/publicResourceRefs.mjs";
 import { episodeContextOf } from '#shared/contracts/media/episodeContext.mjs';
+import { seriesOf } from '#shared/contracts/media/series.mjs';
 
 // Same rule as content-catalog's listConfigCodec isPlainObject; kept local so the
 // playback API does not import another capability's domain.
@@ -73,6 +74,8 @@ export function toQueueItem(item) {
     // A TV episode's show and season as content ids (showId, seasonId, showTitle,
     // seasonTitle): the screen reports them on its currentItem.
     ...episodeContextOf(item),
+    // An episode's place in its series (series.mjs): what a player's series line is made of.
+    ...(seriesOf(item) ? { series: seriesOf(item) } : {}),
 
     // Audio metadata
     artist: item.metadata?.artist || item.metadata?.grandparentTitle,

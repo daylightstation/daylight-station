@@ -11,8 +11,9 @@ import org.json.JSONObject;
  * read from the answer's top level or its metadata, and one that is missing is left out, so a
  * page never says "null" or "0". Pure.
  *
- * <p>{title, kind?, summary?, year?, durationSec?, runtime?, rating?, contentRating?, art?, show?,
- * season?, episode?, children? (a season's episodes), seasons? (a show's), watched? and resumeSec? only when the
+ * <p>{title, kind?, summary?, year?, durationSec?, runtime?, rating?, contentRating?, art?, series?
+ * (an episode's place: {@link Series}), show? (an episode's), season? (an episode's number, only without a series),
+ * children? (a season's episodes), seasons? (a show's), watched? and resumeSec? only when the
  * answer has any watch state}.
  */
 final class VideoAbout {
@@ -45,12 +46,16 @@ final class VideoAbout {
         if (!contentRating.isEmpty()) out.put("contentRating", contentRating);
         String art = backend == null ? null : BrowseTree.art(backend, Json.first(Json.str(info, "thumbnail"), Json.str(info, "image")));
         if (art != null) out.put("art", art);
-        String show = pick(info, meta, "grandparentTitle");
-        if (!show.isEmpty() && "episode".equals(kind)) out.put("show", show);
-        int season = (int) Math.max(info.optDouble("parentIndex", 0), meta == null ? 0 : meta.optDouble("parentIndex", 0));
-        if (season > 0 && "episode".equals(kind)) out.put("season", season);
-        int episode = Math.max(info.optInt("itemIndex", 0), meta == null ? 0 : meta.optInt("itemIndex", 0));
-        if (episode > 0 && "episode".equals(kind)) out.put("episode", episode);
+        // An episode's place in its series (Series): the shell's series line, as the player shows it.
+        // Its show is named even without one, and its season number when there is no block to say it.
+        if ("episode".equals(kind)) {
+            JSONObject series = Series.of(info);
+            if (series != null) out.put("series", series);
+            String show = pick(info, meta, "grandparentTitle").trim();
+            if (!show.isEmpty()) out.put("show", show);
+            int season = (int) Math.max(info.optDouble("parentIndex", 0), meta == null ? 0 : meta.optDouble("parentIndex", 0));
+            if (series == null && season > 0) out.put("season", season);
+        }
         // A show's childCount is its episodes; its seasons are metadata.seasonCount (the info path only).
         // A season's childCount is its episodes, which is right.
         if ("show".equals(kind)) {

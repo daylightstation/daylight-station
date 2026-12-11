@@ -15,4 +15,12 @@ describe('PlayResponseService episode context', () => {
       metadata: { type: 'movie' } });
     expect(response).not.toHaveProperty('showId');
   });
+  it("an episode answers its series block (series.mjs), and a film none", () => {
+    const series = { title: 'Sample Courses', season: { number: 5, title: 'Talking With Kids', of: 5 }, episode: { number: 2, of: 31 } };
+    const response = svc.toPlayResponse({ id: 'plex:1002', source: 'plex', title: 'Lecture 2', resumable: true, mediaUrl: '/x.mpd', mediaType: 'dash_video', duration: 600,
+      metadata: { type: 'episode', series } });
+    expect(response.series).toEqual(series);
+    const film = svc.toPlayResponse({ id: 'plex:5', source: 'plex', title: 'A film', mediaUrl: '/x.mpd', mediaType: 'dash_video', duration: 4000, metadata: { type: 'movie' } });
+    expect(film).not.toHaveProperty('series');
+  });
 });

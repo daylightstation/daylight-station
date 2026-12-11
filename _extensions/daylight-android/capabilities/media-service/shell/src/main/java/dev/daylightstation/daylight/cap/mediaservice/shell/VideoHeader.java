@@ -5,8 +5,8 @@ import org.json.JSONObject;
 /**
  * The words of a film's, show's, season's or episode's page header (Phase B1): the one line
  * under the cover, whether the item has a place to resume, and the Mark words. {@code about}
- * is the payload's VideoAbout answer ({year, runtime, rating, contentRating, show, season,
- * episode, children, watched, resumeSec}), or null before home has answered. Pure.
+ * is the payload's VideoAbout answer ({year, runtime, rating, contentRating, series, show,
+ * season, children, watched, resumeSec}), or null before home has answered. Pure.
  */
 final class VideoHeader {
     private static final String DOT = " · ";
@@ -26,9 +26,18 @@ final class VideoHeader {
         StringBuilder out = new StringBuilder();
         String k = MediaKind.normal(kind);
         if ("episode".equals(k)) {
-            join(out, about.optString("show", ""));
-            int season = about.optInt("season", 0), episode = about.optInt("episode", 0);
-            join(out, season > 0 && episode > 0 ? "S" + season + " E" + episode : season > 0 ? "S" + season : episode > 0 ? "E" + episode : "");
+            // The show, then where the episode sits in it, said as the player says it (SeriesLine).
+            // Without a series block (no episode number) the show still, and the season as "S2".
+            SeriesLine series = SeriesLine.parse(about.optJSONObject("series"));
+            String show = about.optString("show", "");
+            if (series != null) {
+                join(out, series.title.isEmpty() ? show : series.title);
+                join(out, series.line());
+            } else {
+                join(out, show);
+                int season = about.optInt("season", 0);
+                if (season > 0) join(out, "S" + season);
+            }
         }
         join(out, about.optString("year", ""));
         if ("show".equals(k)) {

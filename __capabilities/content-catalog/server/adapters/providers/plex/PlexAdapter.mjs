@@ -222,6 +222,30 @@ export function plexAddedAt(item) {
 // Recently added: which collection a new item is offered as (episodes and
 // seasons → their show, tracks → their album), so a new season reads as one
 // "Bluey", not twelve episodes.
+/**
+ * An episode's place in its series, from Plex's words: `grandparentTitle` (the show),
+ * `parentIndex` / `parentTitle` (the season), `index` (the episode), and the counts the
+ * caller read (the show's seasons, the season's episodes). The neutral block of
+ * shared/contracts/media/series.mjs; null when the episode has no number.
+ */
+function plexSeries(item, { seasonCount = null, episodeCount = null } = {}) {
+  const number = Number(item.index);
+  if (item.index == null || !Number.isInteger(number) || number < 1) return null;
+  const series = {};
+  if (typeof item.grandparentTitle === 'string' && item.grandparentTitle.trim()) series.title = item.grandparentTitle.trim();
+  const seasonNumber = Number(item.parentIndex);
+  if (item.parentIndex != null && Number.isInteger(seasonNumber) && seasonNumber >= 0) {
+    const season = { number: seasonNumber };
+    if (typeof item.parentTitle === 'string' && item.parentTitle.trim()) season.title = item.parentTitle.trim();
+    if (Number.isInteger(seasonCount) && seasonCount >= Math.max(1, seasonNumber)) season.of = seasonCount;
+    series.season = season;
+  }
+  const episode = { number };
+  if (Number.isInteger(episodeCount) && episodeCount >= number) episode.of = episodeCount;
+  series.episode = episode;
+  return series;
+}
+
 function recentlyAddedCollection(item) {
   if (item.type === 'episode' && item.grandparentRatingKey) {
     return { key: item.grandparentRatingKey, type: 'show', title: item.grandparentTitle, thumb: item.grandparentThumb || item.parentThumb || item.thumb };
@@ -240,6 +264,25 @@ function recentlyAddedCollection(item) {
  * Implements IContentSource interface for accessing Plex Media Server content.
  */
 const PART_MISS_TTL_MS = 30_000;
+// The series line's counts (a season's episodes, a show's seasons): read beside a play,
+// so the read is short, and kept a while, because a course is played lecture after lecture.
+const SERIES_COUNT_DEADLINE_MS = 800;
+const SERIES_COUNT_TTL_MS = 10 * 60_000;
+const SERIES_COUNT_CACHE_MAX = 500;
+
+/** A positive integer, or null. */
+function positiveCount(value) {
+  const n = Number(value);
+  return value != null && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * How many seasons a show has, Specials (season 0) left out. Plex sends `seasonCount`
+ * only when it differs from `childCount`, which counts Specials as a season.
+ */
+function showSeasonCount(show) {
+  return positiveCount(show?.seasonCount) ?? positiveCount(show?.childCount);
+}
 
 /** Lowercase with "&" read as "and" ("Rock & Roll" and "rock and roll" match). */
 function andFold(text) {
@@ -284,6 +327,10 @@ export class PlexAdapter {
   #sectionTypeCache = null;   // { fetchedAt, types: Map<sectionId, type> }
   #sectionTypeFetch = null;
   #sectionTypeFailedAt = null; // a failing section list is retried at most once per SEARCH_SECTION_TYPES_RETRY_MS
+  // The series line's counts (SERIES_COUNT_*): `season:<key>` -> episodes, `show:<key>` -> seasons.
+  // Only a count that was read is kept, never a failure. Bounded; oldest drop.
+  #seriesCounts = new Map(); // key -> { at, count }
+  #seriesCountReads = new Map(); // key -> the one in-flight read, shared
 
   /**
    * @param {Object} config
@@ -611,22 +658,33 @@ export class PlexAdapter {
         if (!item) return null;
 
         // For episodes, also fetch show-level labels (governance labels are typically on the show)
+        // and, beside them, the season's episode count and the show's season count (the
+        // series line, spec S6). The two reads run together, so a play waits for the slower.
         let showLabels = [];
-        if (item.type === 'episode' && item.grandparentRatingKey) {
-          const showKey = item.grandparentRatingKey;
+        let seasonCount = null;
+        let episodeCount = null;
+        if (item.type === 'episode') {
           const cache = opts.showLabelCache;
-
-          // Check cache first if provided
-          if (cache && cache.has(showKey)) {
-            showLabels = cache.get(showKey);
-          } else {
+          const showKey = item.grandparentRatingKey;
+          const seasonKey = item.parentRatingKey;
+          const readShow = async () => {
+            if (!showKey) return;
+            // Check cache first if provided
+            if (cache && cache.has(showKey)) {
+              showLabels = cache.get(showKey);
+              seasonCount = cache.get(`seasons:${showKey}`) ?? this.#keptSeriesCount(`show:${showKey}`);
+              return;
+            }
             try {
               const showData = await this.client.getMetadata(showKey);
               const show = showData?.MediaContainer?.Metadata?.[0];
               showLabels = this._extractLabels(show?.Label);
+              seasonCount = showSeasonCount(show);
+              this.#keepSeriesCount(`show:${showKey}`, seasonCount);
               // Store in cache if provided
               if (cache) {
                 cache.set(showKey, showLabels);
+                cache.set(`seasons:${showKey}`, seasonCount);
               }
             } catch (err) {
               // Debug log but don't fail - episode can still play without show labels
@@ -638,10 +696,19 @@ export class PlexAdapter {
                 cache.set(showKey, []);
               }
             }
-          }
+          };
+          const readSeason = async () => {
+            if (!seasonKey) return;
+            try {
+              episodeCount = await this.#seriesCount('season', seasonKey, opts.signal);
+            } catch {
+              // The caller cancelled: the line keeps its number without the count.
+            }
+          };
+          await Promise.all([readShow(), readSeason()]);
         }
 
-        return this._toPlayableItem(item, { showLabels });
+        return this._toPlayableItem(item, { showLabels, seasonCount, episodeCount });
       }
 
       // Otherwise treat as container path. Ask for the header only (a zero-size
@@ -705,6 +772,7 @@ export class PlexAdapter {
       // Determine the correct path based on item type
       let path;
       let sectionTypeFilter = null;
+      let showSeasons = null;
       if (!localId) {
         // Empty - list all library sections
         path = '/library/sections';
@@ -717,6 +785,11 @@ export class PlexAdapter {
         const metaData = await this.client.getMetadata(localId);
         const meta = metaData?.MediaContainer?.Metadata?.[0];
         const type = meta?.type;
+        // A season's episodes say how many seasons the show has, as an episode read alone
+        // does: the show's count is read beside the season's children (and is usually kept).
+        if (type === 'season' && meta.parentRatingKey) {
+          showSeasons = this.#seriesCount('show', String(meta.parentRatingKey)).catch(() => null);
+        }
 
         // Use appropriate path based on type
         if (type === 'collection') {
@@ -767,7 +840,17 @@ export class PlexAdapter {
           : item));
       }
 
-      return this._toContainerItems(items);
+      // A season's episodes, listed whole (every one of one season, and all the container
+      // holds): that size is how many the season holds.
+      const total = positiveCount(container.totalSize ?? container.size);
+      const oneSeason = items.length > 0 && items[0].parentRatingKey != null
+        && items.every((item) => String(item.parentRatingKey) === String(items[0].parentRatingKey));
+      const episodeCount = container.viewGroup === 'episode' && oneSeason && total === items.length ? total : null;
+      const seasonCount = showSeasons ? await showSeasons : null;
+      return this._toContainerItems(items, {
+        ...(episodeCount ? { episodeCount } : {}),
+        ...(seasonCount ? { seasonCount } : {}),
+      });
     } catch (err) {
       this.logger.error?.('plex.getList.exception', {
         error: err.message,
@@ -982,10 +1065,10 @@ export class PlexAdapter {
    * duration, episode number and other playback metadata; the rest are listable.
    * @private
    */
-  _toContainerItems(items) {
+  _toContainerItems(items, opts = {}) {
     const playableTypes = ['episode', 'track', 'movie', 'clip'];
     return items.map(item => (playableTypes.includes(item.type)
-      ? this._toPlayableItem(item)
+      ? this._toPlayableItem(item, opts)
       : this._toListableItem(item)));
   }
 
@@ -1360,6 +1443,9 @@ export class PlexAdapter {
       if (item.index !== undefined && item.index !== null) {
         metadata.itemIndex = parseInt(item.index);
       }
+      // The episode's place in its series, in neutral words (shared/contracts/media/series.mjs).
+      const series = plexSeries(item, opts);
+      if (series) metadata.series = series;
     }
 
     // Add music-specific fields
@@ -3004,6 +3090,59 @@ export class PlexAdapter {
         .finally(() => { this.#sectionTypeFetch = null; });
     }
     return this.#sectionTypeCache?.types ?? null;
+  }
+
+  /** A kept series count (SERIES_COUNT_TTL_MS), or null. */
+  #keptSeriesCount(key) {
+    const kept = this.#seriesCounts.get(key);
+    if (!kept) return null;
+    if (this.#clock() - kept.at < SERIES_COUNT_TTL_MS) return kept.count;
+    this.#seriesCounts.delete(key);
+    return null;
+  }
+
+  /** Keeps a count that was read; a null (unread or unknown) is never kept. */
+  #keepSeriesCount(key, count) {
+    if (count == null) return;
+    this.#seriesCounts.delete(key);
+    if (this.#seriesCounts.size >= SERIES_COUNT_CACHE_MAX) {
+      this.#seriesCounts.delete(this.#seriesCounts.keys().next().value);
+    }
+    this.#seriesCounts.set(key, { at: this.#clock(), count });
+  }
+
+  /**
+   * A season's episode count (its leafCount) or a show's season count (Specials left out),
+   * for the series line. One short read (SERIES_COUNT_DEADLINE_MS), shared by concurrent
+   * callers, so no single caller's abort cancels it; each stops waiting on its own signal
+   * instead (rejecting with an AbortError). A failed or slow read answers null and is not kept.
+   * @param {'season'|'show'} kind
+   * @param {string} ratingKey
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<number|null>}
+   */
+  #seriesCount(kind, ratingKey, signal) {
+    const key = `${kind}:${ratingKey}`;
+    const kept = this.#keptSeriesCount(key);
+    if (kept != null) return Promise.resolve(kept);
+    let read = this.#seriesCountReads.get(key);
+    if (!read) {
+      read = this.client.getMetadata(ratingKey, { deadline: { timeoutMs: SERIES_COUNT_DEADLINE_MS } })
+        .then((data) => {
+          const meta = data?.MediaContainer?.Metadata?.[0];
+          const count = kind === 'show' ? showSeasonCount(meta) : positiveCount(meta?.leafCount);
+          this.#keepSeriesCount(key, count);
+          return count;
+        })
+        .catch((err) => {
+          // The line keeps its number without the count.
+          this.logger.debug?.('plex.series-count.fetch-failed', { kind, error: err?.message });
+          return null;
+        })
+        .finally(() => { this.#seriesCountReads.delete(key); });
+      this.#seriesCountReads.set(key, read);
+    }
+    return untilAborted(read, signal);
   }
 
   /**
