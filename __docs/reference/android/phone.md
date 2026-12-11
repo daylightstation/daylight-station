@@ -3186,15 +3186,26 @@ One screen, `BrowseActivity` (not exported), in three modes:
   `ItemPage` only, type 22/15/13/12 sp. Top to bottom:
   1. **The bar**: Back, the course (the series' name, else the show's) muted at 15 sp, and ⋮
      (48 dp) at its end. The bar never carries the title. A film's bar has no course.
-  2. **The artwork**: full content width at the picture's own shape (a still's 16:9 until the
-     picture arrives; a film's 2:3 poster), 12 dp corners, no card or filler around it. A
-     picture taller than 360 dp gives up width, never shape. With a place to resume, a 4 dp
-     line in the accent along its foot (place / length).
+  2. **The artwork**, straight under the bar with no gap: edge to edge (out through the side
+     margin, `ItemPage.bleedDp`), no corners, no card, height = width ÷ the picture's own ratio,
+     scaled to fill (CENTER_CROP). With a place to resume, a 4 dp line in the accent along its
+     foot. A poster (a film's picture, or any picture taller than wide) sits at the start
+     instead, 120 dp wide at its own shape, the title and facts beside it.
+     **Frames baked into stills** (`FrameTrim`): some course thumbnails are the video's frame,
+     a small window centred in a flat grey card (Plex's 720 × 405 still with the picture
+     480 × 270 in the middle), which drew as a letterbox inside the art. A still whose four
+     corners and every border line are one colour, the border even on opposite sides and the
+     window the still's own shape, is cut to the window before it is drawn (read on a 160 × 90
+     copy). A slide with a flat background and its words off centre is left whole.
   3. **The title**: 22 sp bold, in full (cut only past four lines).
   4. **The episode line** (an episode only): "Episode 12 of 31 · <season> ›", 15 sp, a 48 dp
      row kept from the first frame. The season opens the season's page.
   5. **The facts line**: "32 min · 2023", 13 sp muted; "18 min left · 2023" when begun;
-     "Watched · 2023" when watched; a film adds its content rating.
+     watched, the day it was watched in place of all of it: "Watched Dec 3", "Watched Dec 3, 2025"
+     in another year, "Watched" with no date. The day is the household's history (the list
+     route's `watchedDate`, carried on the row as `watchedAt` and passed with the tap);
+     `VideoAbout` also reads Plex's `lastViewedAt` (epoch s) when the info answer carries it,
+     which today it does not. A film adds its content rating.
   6. **The actions**: one filled button, full width and 52 dp tall, that says what it does:
      **Resume at 14:20**, **Play**, **Play again** (watched: from 0), or **Open player** when
      the mini player's item is this one (it opens that player instead of starting it again). A
@@ -3208,29 +3219,39 @@ One screen, `BrowseActivity` (not exported), in three modes:
   8. **In this course** (an episode only; "In this season" for a numbered season): two
      episodes before this one, this one marked "Now viewing" (not a link), five after (what one
      edge cannot show goes to the other, `ItemPage.window`), then **See all 31** (the season's
-     page). Each row is 64 dp: a 96 × 54 dp still, "12. Title" (15 sp, two lines), and its
-     length, "18 min left" or "Watched" (13 sp muted). A tap opens that episode's page. The
-     rows are the season page's own (`browse` of `c:<season>` with kind `season`, every page of
-     it); the season is home's about `seasonId` (the info answer's `metadata.parentId`, made a
-     content id by `VideoAbout`), else the list the page was opened from (`p:<episode>|<season>`).
-  The mini player stays under it in its own icon style; its play is not a second primary.
+     page). Rows are the season page's episode rows (below). The rows are the season page's
+     own (`browse` of `c:<season>` with kind `season`, every page of it); the season is home's
+     about `seasonId` (the info answer's `metadata.parentId`, made a content id by
+     `VideoAbout`), else the list the page was opened from (`p:<episode>|<season>`).
+  The mini player stays under it in its own icon style; its play is not a second primary. It is
+  the page root's last child, under the scrolling column, never over it: scrolled to the end, the
+  last row ends above it.
   Watch state is the row's the page was opened from (`watchSeconds` / `watchProgress`, passed
   with the tap): `GET /api/v1/info/plex/<id>` carries no watch state, so the about only
   overrides what it says. Mark watched is optimistic: the page changes at once and goes back,
   with the place, if home did not take the mark; the mark goes back to the level the page was
   opened from. No Shuffle, Keep, speed or chapters controls on it.
-- **A show or season page** (`MediaKind` `show`, `season`; the book page's layout): the name in
-  the top bar, a poster left, the one line of year and content rating beside it (a bare
-  audience score is not shown), the round **Play**, then **Play on…** and ⋮. Under them the
-  summary, three lines with **More**. A show lists its seasons and a season its episodes,
-  under the count ("3 seasons" counted from the season rows, or home's
-  `metadata.seasonCount` for the by-line; "12 episodes · 8 h 20 min"). There is no Shuffle on
-  this phone and no Keep, and no "Next up" line on a show until Continue watching exists. A
-  show's or a season's page has **Shuffle play on…** beside Play on…
-  (`MediaKind.Action.SHUFFLE_ON`): the screen picker without This phone, and the pick loads
-  the show or season there with `shuffle=1`; on a page scoped to a screen (opened from its
-  search or from View season / View show) it reads **Shuffle play on <screen>** and starts
-  there at once.
+- **A season or show page** (`MediaKind` `season`, `show`; the episode page's frame, 2026-12-11):
+  the bar is Back, the show muted (a season's: the about's `show`, from the info answer's
+  `parentTitle`), and ⋮. A landscape backdrop (the about's `backdrop`, Plex's `art`, when the
+  info answer carries one; today it does not) runs edge to edge under the bar with the title
+  under it; else the poster sits at the start, 120 dp wide, with the title (22 sp bold) and the
+  facts beside it, never in a card. A season's facts: "31 episodes · 11 h 7 min · 12 watched"
+  (counted from its rows: the household's watched marks). No count line or hairline over the
+  list. **One primary** says exactly what it plays (`ItemPage.seasonPrimary`): **Resume
+  Episode 12 · 18 min left** (the begun episode last played, by the row's `lastPlayed`), else
+  **Play Episode N** (the first not watched), else **Start over** (all watched: the first, from
+  0); "at 2×" under it when a speed is remembered; it plays that episode inside its season.
+  **Play on…** beside it. A named season is a course (`ItemPage.isCourse`) and has no shuffle
+  at all; a numbered season or a show has **Shuffle play on…** in ⋮ (the screen picker
+  without This phone, `shuffle=1`; on a page scoped to a screen it reads **Shuffle play on
+  <screen>** and starts there), never on the page. The description: three lines, **More**.
+  A season's **episode rows** (`episodeRow`, shared with In this course): at least 64 dp; the
+  still 96 × 54 dp filling its 16:9 slot (CENTER_CROP, frames cut away), 4 dp corners, flush
+  with the 20 dp margin, a 2 dp place line along its foot; "11. Title" (15 sp, two lines, never
+  "S5 E11"); "32 min", "18 min left" or "Watched" (13 sp muted); a check when watched; the
+  episode the button resumes is marked (a tint, its state in the accent). A tap opens the
+  episode's page; a long-press its sheet. A show lists its seasons as before.
 - **A video row's sheet** (long-press, or TalkBack's "More options"): **Play**, **Play next**,
   **Add to queue** (a video queue is ordered, never shuffled), **Play on…** (the screen
   picker; a screen plays it through the existing remote path), and for a film or an episode

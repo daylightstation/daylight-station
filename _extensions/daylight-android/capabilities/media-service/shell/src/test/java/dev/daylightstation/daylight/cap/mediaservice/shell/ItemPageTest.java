@@ -27,7 +27,7 @@ public class ItemPageTest {
 
     @Test public void everySpaceIsOnThe4dpGrid() {
         for (int dp : new int[] { ItemPage.MARGIN_DP, ItemPage.GAP_IN_GROUP_DP, ItemPage.GAP_BETWEEN_GROUPS_DP, ItemPage.GAP_BUTTONS_DP,
-                ItemPage.TARGET_DP, ItemPage.PRIMARY_DP, ItemPage.ROW_DP, ItemPage.ART_RADIUS_DP, ItemPage.PROGRESS_DP }) {
+                ItemPage.TARGET_DP, ItemPage.PRIMARY_DP, ItemPage.ROW_DP, ItemPage.PROGRESS_DP, ItemPage.THUMB_RADIUS_DP, ItemPage.POSTER_W_DP }) {
             assertEquals(dp + " dp", 0, dp % 4);
         }
     }
@@ -43,6 +43,17 @@ public class ItemPageTest {
     @Test public void aStillIsFullWidthAt16by9() {
         assertArrayEquals(new int[] { 352, 198 }, ItemPage.artSize(352, 1920, 1080));
         assertArrayEquals("before the picture: a still's shape", new int[] { 352, 198 }, ItemPage.artSize(352, 0, 0));
+    }
+
+    @Test public void theHeroRunsEdgeToEdge() {
+        assertEquals(20, ItemPage.bleedDp(16));
+        assertEquals(24, ItemPage.bleedDp(24));
+    }
+
+    @Test public void aPortraitPictureIsAPosterBesideTheWords() {
+        assertTrue(ItemPage.poster(1000, 1500));
+        assertFalse(ItemPage.poster(720, 405));
+        assertFalse("not known yet: a still", ItemPage.poster(0, 0));
     }
 
     @Test public void aPosterKeepsItsShapeAndGivesUpWidthNotHeight() {
@@ -62,23 +73,33 @@ public class ItemPageTest {
 
     // ── the facts line ──
 
+    private static final String TODAY = "2026-12-11";
+
     @Test public void theFactsLineIsLengthThenYear() {
-        assertEquals("32 min" + DOT + "2023", ItemPage.facts(1925, 0, false, "2023", ""));
+        assertEquals("32 min" + DOT + "2023", ItemPage.facts(1925, 0, false, "", TODAY, "2023", ""));
     }
 
-    @Test public void aBegunItemSaysWhatIsLeft() {
-        assertEquals("18 min left" + DOT + "2023", ItemPage.facts(1925, 860, false, "2023", ""));
+    @Test public void aBegunItemSaysWhatIsLeftAndKeepsItsYear() {
+        assertEquals("18 min left" + DOT + "2023", ItemPage.facts(1925, 860, false, "", TODAY, "2023", ""));
     }
 
-    @Test public void aWatchedItemSaysWatchedInPlaceOfItsLength() {
-        assertEquals("Watched" + DOT + "2023", ItemPage.facts(1925, 0, true, "2023", ""));
-        assertEquals("a place on a watched item is not said", "Watched" + DOT + "2023", ItemPage.facts(1925, 860, true, "2023", ""));
+    @Test public void aWatchedItemSaysWhenItWasWatchedInPlaceOfItsLengthAndYear() {
+        assertEquals("Watched Dec 3", ItemPage.facts(1925, 0, true, "2026-12-03", TODAY, "2023", ""));
+        assertEquals("a place on a watched item is not said", "Watched Dec 3", ItemPage.facts(1925, 860, true, "2026-12-03 21:49:21", TODAY, "2023", ""));
+        assertEquals("Watched Dec 3, 2025", ItemPage.facts(1925, 0, true, "2025-12-03", TODAY, "2023", ""));
+        assertEquals("no date known: the word alone", "Watched", ItemPage.facts(1925, 0, true, "", TODAY, "2023", ""));
+    }
+
+    @Test public void aWatchedDateIsSaidAsAMonthAndDay() {
+        assertEquals("Watched Jan 15", ItemPage.watched("2026-01-15", TODAY));
+        assertEquals("Watched", ItemPage.watched("not a date", TODAY));
+        assertEquals("Watched", ItemPage.watched(null, TODAY));
     }
 
     @Test public void aFilmAddsItsContentRatingAndAMissingFieldIsLeftOut() {
-        assertEquals("1 h 42 min" + DOT + "2011" + DOT + "PG", ItemPage.facts(6120, 0, false, "2011", "PG"));
-        assertEquals("2011", ItemPage.facts(0, 0, false, "2011", null));
-        assertEquals("", ItemPage.facts(0, 0, false, "0", ""));
+        assertEquals("1 h 42 min" + DOT + "2011" + DOT + "PG", ItemPage.facts(6120, 0, false, "", TODAY, "2011", "PG"));
+        assertEquals("2011", ItemPage.facts(0, 0, false, "", TODAY, "2011", null));
+        assertEquals("", ItemPage.facts(0, 0, false, "", TODAY, "0", ""));
     }
 
     @Test public void aClockSaysMinutesAndSecondsAndHoursOnlyWhenThereAreSome() {
@@ -205,5 +226,69 @@ public class ItemPageTest {
     @Test public void aRowsNumberIsItsEpisodeFact() throws Exception {
         assertEquals(12, ItemPage.episodeOf(new JSONObject().put("episode", 12)));
         assertEquals(0, ItemPage.episodeOf(new JSONObject()));
+    }
+
+    // ── the season page ──
+
+    private static ItemPage.Episode ep(int n, long dur, long resume, boolean watched, String lastPlayed) {
+        return new ItemPage.Episode(n, dur, resume, watched, lastPlayed);
+    }
+
+    @Test public void aSeasonsFactsAreItsCountLengthAndWatched() {
+        assertEquals("31 episodes" + DOT + "11 h 7 min" + DOT + "12 watched", ItemPage.seasonFacts(31, 40020, 12));
+        assertEquals("1 episode" + DOT + "32 min", ItemPage.seasonFacts(1, 1925, 0));
+        assertEquals("", ItemPage.seasonFacts(0, 0, 0));
+    }
+
+    @Test public void aSeasonWithOneBegunSaysResumeThatEpisodeAndWhatIsLeft() {
+        List<ItemPage.Episode> eps = Arrays.asList(ep(11, 1036, 0, true, ""), ep(12, 1925, 860, false, "2026-12-10 21:00:00"), ep(13, 900, 0, false, ""));
+        ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 1f);
+        assertEquals("Resume Episode 12" + DOT + "18 min left", b.label);
+        assertEquals(1, b.index);
+        assertFalse(b.fromStart);
+        assertEquals("", b.speed);
+    }
+
+    @Test public void ofSeveralBegunTheLastPlayedIsResumed() {
+        List<ItemPage.Episode> eps = Arrays.asList(ep(9, 2900, 444, false, "2026-12-01 10:00:00"), ep(12, 1925, 860, false, "2026-12-10 21:00:00"));
+        assertEquals(1, ItemPage.seasonPrimary(eps, 1f).index);
+    }
+
+    @Test public void nothingBegunPlaysTheFirstUnwatched() {
+        List<ItemPage.Episode> eps = Arrays.asList(ep(1, 120, 0, true, ""), ep(2, 360, 0, false, ""), ep(3, 240, 0, false, ""));
+        ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 2f);
+        assertEquals("Play Episode 2", b.label);
+        assertEquals(1, b.index);
+        assertEquals("at 2×", b.speed);
+    }
+
+    @Test public void allWatchedStartsOverFromTheFirst() {
+        List<ItemPage.Episode> eps = Arrays.asList(ep(1, 120, 0, true, ""), ep(2, 360, 0, true, ""));
+        ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 1f);
+        assertEquals("Start over", b.label);
+        assertEquals(0, b.index);
+        assertTrue(b.fromStart);
+    }
+
+    @Test public void anEpisodeWithNoNumberIsCountedByItsPlace() {
+        List<ItemPage.Episode> eps = Arrays.asList(ep(0, 120, 0, true, ""), ep(0, 360, 0, false, ""));
+        assertEquals("Play Episode 2", ItemPage.seasonPrimary(eps, 1f).label);
+    }
+
+    @Test public void noEpisodesYetIsPlainPlay() {
+        ItemPage.SeasonButton b = ItemPage.seasonPrimary(new ArrayList<>(), 1f);
+        assertEquals("Play", b.label);
+        assertEquals(-1, b.index);
+    }
+
+    @Test public void aNamedSeasonIsACourseWhichIsNeverShuffled() {
+        assertTrue(ItemPage.isCourse("How to Talk to Kids"));
+        assertFalse(ItemPage.isCourse("Season 2"));
+        assertFalse(ItemPage.isCourse("Specials"));
+        assertFalse(ItemPage.isCourse(""));
+    }
+
+    @Test public void aRowsProgressIsItsPlaceOverItsLength() {
+        assertEquals(0.5f, ItemPage.progress(960, 1920, false), 0.001f);
     }
 }

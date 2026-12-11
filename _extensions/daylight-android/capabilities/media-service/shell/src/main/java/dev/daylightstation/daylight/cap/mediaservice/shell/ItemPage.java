@@ -64,8 +64,14 @@ final class ItemPage {
 
     // ── the art ──
 
-    /** The artwork's corners. */
-    static final int ART_RADIUS_DP = 12;
+    /** The hero runs edge to edge: it reaches out by the page's whole side margin. No corners. */
+    static int bleedDp(int windowMarginDp) { return Math.max(0, windowMarginDp) + insetDp(windowMarginDp); }
+
+    /** A portrait picture (a poster) sits at the start, this wide, with the words beside it. */
+    static final int POSTER_W_DP = 120;
+
+    /** Whether a picture is a poster (taller than wide); not known yet: a still. */
+    static boolean poster(int w, int h) { return w > 0 && h > w; }
     /** The resume place's line along the artwork's foot. */
     static final int PROGRESS_DP = 4;
     /** The shape the artwork's place has before its picture arrives: a still (16:9). */
@@ -74,8 +80,10 @@ final class ItemPage {
     static final int ART_MAX_HEIGHT_DP = 360;
     /** A list row's thumbnail: a still at its own 16:9. */
     static final int THUMB_W_DP = 96, THUMB_H_DP = 54;
-    /** The list row thumbnail's corners. */
-    static final int THUMB_RADIUS_DP = 6;
+    /** The list row thumbnail's corners: square in all but name. */
+    static final int THUMB_RADIUS_DP = 4;
+    /** The place along a row thumbnail's foot. */
+    static final int THUMB_PROGRESS_DP = 2;
 
     /**
      * The artwork's size in dp for {@code contentDp} of width and a picture {@code w} by {@code h}
@@ -132,16 +140,39 @@ final class ItemPage {
         return m == 0 ? h + " h" : h + " h " + m + " min";
     }
 
+    private static final String[] MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
     /**
-     * The facts line under the episode line: its length, or what is left of it when it is begun, or
-     * Watched; then its year and its content rating. "32 min · 2023", "18 min left · 2023", "Watched · 2023".
+     * "Watched Dec 3", "Watched Dec 3, 2025" (another year than {@code today}'s), from a date the
+     * household's history gives ("2026-12-03" or "2026-12-03 21:49:21"); "Watched" without one.
      */
-    static String facts(long durationSec, long resumeSec, boolean watched, String year, String contentRating) {
+    static String watched(String date, String today) {
+        String d = date == null ? "" : date.trim();
+        if (d.length() < 10 || d.charAt(4) != '-' || d.charAt(7) != '-') return "Watched";
+        try {
+            int y = Integer.parseInt(d.substring(0, 4)), m = Integer.parseInt(d.substring(5, 7)), day = Integer.parseInt(d.substring(8, 10));
+            if (m < 1 || m > 12 || day < 1 || day > 31) return "Watched";
+            boolean thisYear = today != null && today.startsWith(d.substring(0, 4));
+            return "Watched " + MONTHS[m - 1] + " " + day + (thisYear ? "" : ", " + y);
+        } catch (NumberFormatException notADate) {
+            return "Watched";
+        }
+    }
+
+    /**
+     * The facts line under the episode line: its length, or what is left of it when it is begun, then its
+     * year and content rating ("32 min · 2023", "18 min left · 2023"); watched, when it was watched in place
+     * of all of it ("Watched Dec 3"). {@code watchedDate}: the household's date for it ("" for none).
+     */
+    static String facts(long durationSec, long resumeSec, boolean watched, String watchedDate, String today, String year, String contentRating) {
         StringBuilder out = new StringBuilder();
-        if (watched) join(out, "Watched");
-        else if (resumeSec > 0 && durationSec > resumeSec) join(out, left(resumeSec, durationSec));
-        else join(out, length(durationSec));
-        join(out, year == null || "0".equals(year) ? "" : year.trim());
+        if (watched) {
+            join(out, watched(watchedDate, today));
+        } else {
+            if (resumeSec > 0 && durationSec > resumeSec) join(out, left(resumeSec, durationSec));
+            else join(out, length(durationSec));
+            join(out, year == null || "0".equals(year) ? "" : year.trim());
+        }
         join(out, contentRating == null ? "" : contentRating.trim());
         return out.toString();
     }
@@ -270,4 +301,90 @@ final class ItemPage {
         if (out.length() > 0) out.append(DOT);
         out.append(part);
     }
+    // ── the season page ──
+
+    /** A season's facts: "31 episodes · 11 h 7 min · 12 watched" (none watched: not said). */
+    static String seasonFacts(int count, long totalSec, int watchedCount) {
+        StringBuilder out = new StringBuilder();
+        if (count > 0) join(out, count + (count == 1 ? " episode" : " episodes"));
+        join(out, length(totalSec));
+        if (watchedCount > 0) join(out, watchedCount + " watched");
+        return out.toString();
+    }
+
+    /** A named season is a course ("How to Talk to Kids"): played in order, never shuffled. */
+    static boolean isCourse(String seasonTitle) {
+        String s = seasonTitle == null ? "" : seasonTitle.trim();
+        return !s.isEmpty() && !s.matches("(?i)season\\s*\\d+") && !"Specials".equalsIgnoreCase(s);
+    }
+
+    /** One episode of a season's list, as its row says it. {@code lastPlayed}: the household's "2026-12-10 21:49:21", or "". */
+    static final class Episode {
+        final int number;
+        final long durationSec, resumeSec;
+        final boolean watched;
+        final String lastPlayed;
+
+        Episode(int number, long durationSec, long resumeSec, boolean watched, String lastPlayed) {
+            this.number = number;
+            this.durationSec = durationSec;
+            this.resumeSec = watched ? 0 : Math.max(0, resumeSec);
+            this.watched = watched;
+            this.lastPlayed = lastPlayed == null ? "" : lastPlayed;
+        }
+
+        boolean begun() { return !watched && resumeSec > 0; }
+
+        static Episode of(JSONObject row) {
+            return new Episode(episodeOf(row), row.optLong("durationSec", 0), row.optLong("resumeSec", 0), row.optBoolean("watched"), row.optString("lastPlayed", ""));
+        }
+    }
+
+    /** A season's primary: its words, its speed note, what TalkBack says, the row it plays (-1: the season itself) and whether from 0. */
+    static final class SeasonButton {
+        final String label, speed, spoken;
+        final int index;
+        final boolean fromStart;
+
+        SeasonButton(String label, String speed, String spoken, int index, boolean fromStart) {
+            this.label = label;
+            this.speed = speed;
+            this.spoken = spoken;
+            this.index = index;
+            this.fromStart = fromStart;
+        }
+    }
+
+    /**
+     * What a season's one button plays, said exactly: "Resume Episode 12 · 18 min left" (the begun episode
+     * last played, else the first begun), else "Play Episode N" (the first not watched), else "Start over"
+     * (all watched: the first, from 0). "Play" for the season itself before its episodes are known.
+     */
+    static SeasonButton seasonPrimary(List<Episode> eps, float rate) {
+        String speed = speedNote(rate);
+        String said = speed.isEmpty() ? "" : ", " + speed;
+        if (eps == null || eps.isEmpty()) return new SeasonButton("Play", speed, "Play" + said, -1, false);
+        int begun = -1;
+        for (int i = 0; i < eps.size(); i++) {
+            Episode e = eps.get(i);
+            if (!e.begun()) continue;
+            if (begun < 0 || e.lastPlayed.compareTo(eps.get(begun).lastPlayed) > 0) begun = i;
+        }
+        if (begun >= 0) {
+            Episode e = eps.get(begun);
+            String name = "Episode " + numberOf(e, begun);
+            String left = left(e.resumeSec, e.durationSec);
+            String label = "Resume " + name + (left.isEmpty() ? "" : DOT + left);
+            return new SeasonButton(label, speed, label + said, begun, false);
+        }
+        for (int i = 0; i < eps.size(); i++) {
+            if (eps.get(i).watched) continue;
+            String label = "Play Episode " + numberOf(eps.get(i), i);
+            return new SeasonButton(label, speed, label + said, i, false);
+        }
+        return new SeasonButton("Start over", speed, "Start over from Episode " + numberOf(eps.get(0), 0) + said, 0, true);
+    }
+
+    private static int numberOf(Episode e, int index) { return e.number > 0 ? e.number : index + 1; }
+
 }

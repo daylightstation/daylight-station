@@ -86,6 +86,8 @@ public final class BrowseActivity extends Activity {
     static final String EXTRA_ON = "browse.on", EXTRA_ON_NAME = "browse.onName";
     /** A video page's watch state from its row (VideoHeader.watched / resumeSec), and the result extras that carry a mark back to the level. */
     static final String EXTRA_ROW_WATCHED = "rowWatched", EXTRA_ROW_RESUME = "rowResumeSec", EXTRA_MARKED_ID = "markedId", EXTRA_MARKED = "marked";
+    /** The day a watched video row was watched ("2026-12-03", the household's history), for its page's "Watched Dec 3". */
+    static final String EXTRA_ROW_WATCHED_AT = "rowWatchedAt";
     private static final int REQ_DETAIL = 41;
     private static final String PREFS = "daylight.browse";
     /** A covered row: M3's two-line list item with a 56 dp cover. */
@@ -163,6 +165,7 @@ public final class BrowseActivity extends Activity {
     /** A film's or episode's watch state from the row it was opened from (the list route's fields); the page's own until home's about says otherwise. */
     private boolean rowWatched;
     private long rowResumeSec;
+    private String rowWatchedAt = "";
     /** Set once the person marks this page's item: the level it came from is told on the way back. */
     private boolean markedHere;
     private Neighbours neighbours = Neighbours.NONE;
@@ -237,12 +240,13 @@ public final class BrowseActivity extends Activity {
         if (onTargetName.isEmpty()) onTargetName = onTarget;
         rowWatched = in.getBooleanExtra(EXTRA_ROW_WATCHED, false);
         rowResumeSec = in.getLongExtra(EXTRA_ROW_RESUME, 0);
+        rowWatchedAt = nz(in.getStringExtra(EXTRA_ROW_WATCHED_AT));
         if (mode == null) mode = parent == null ? MODE_LIBRARY : "level";
         neighbours = Neighbours.parse(in.getStringExtra(EXTRA_NEIGHBOURS), in.getIntExtra(EXTRA_INDEX, -1));
         if (getActionBar() != null) {
             getActionBar().setDisplayHomeAsUpEnabled(true);
-            if (videoLeafPage()) {
-                // A film's or an episode's page (ItemPage): the bar is Back, the course muted, and ⋮ at its end;
+            if (video() && detail()) {
+                // A film's, an episode's, a season's or a show's page (ItemPage): the bar is Back, the course muted, and ⋮ at its end;
                 // the title is the page's own, in full, under the artwork.
                 getActionBar().setDisplayShowTitleEnabled(false);
                 getActionBar().setDisplayShowCustomEnabled(true);
@@ -279,7 +283,8 @@ public final class BrowseActivity extends Activity {
         scroller = new ScrollView(this);
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(0, dp(Space.S), 0, dp(Space.XL));
+        // A video page's picture starts straight under the bar (ItemPage).
+        column.setPadding(0, video() && detail() ? 0 : dp(Space.S), 0, dp(Space.XL));
         // The window class's side margins; a detail page reads as one column (720 dp), a list
         // page grows to the page's widest (1440 dp), centred past it.
         scroller.addView(MaxWidthFrame.centred(this, column, pageMaxDp()));
@@ -532,7 +537,8 @@ public final class BrowseActivity extends Activity {
             countLine.setPadding(dp(8), 0, 0, 0);
             statusRow.addView(countLine, new LinearLayout.LayoutParams(-2, -2));
             column.addView(statusRow, new LinearLayout.LayoutParams(-1, -2));
-            if (MediaKind.listsRows(kind) && !MediaKind.aboutPerson(kind) && !textBook()) {
+            // A season's or a show's count is its facts line (ItemPage): no second count, no hairline.
+            if (MediaKind.listsRows(kind) && !MediaKind.aboutPerson(kind) && !textBook() && !video()) {
                 countRule = new View(this);
                 countRule.setBackgroundColor(t.outline);
                 column.addView(countRule, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
@@ -567,7 +573,7 @@ public final class BrowseActivity extends Activity {
         column.addView(results, resultsLp);
         keyed = new dev.daylightstation.daylight.shellkit.KeyedRows<>(results, new dev.daylightstation.daylight.shellkit.KeyedRows.Rows<JSONObject>() {
             @Override public String key(JSONObject n) { return n.optString("id"); }
-            @Override public String signature(JSONObject n) { return n.toString() + "|" + bookSignature(n) + "|" + isPlayingRow(n); }
+            @Override public String signature(JSONObject n) { return n.toString() + "|" + bookSignature(n) + "|" + isPlayingRow(n) + "|" + seasonFocus.equals(n.optString("id")); }
             @Override public View create(JSONObject n) { return row(n, null); }
             // A changed row is drawn again; an unchanged one is not touched.
             @Override public View update(View old, JSONObject n) { return row(n, null); }
@@ -1182,6 +1188,8 @@ public final class BrowseActivity extends Activity {
             if (n != null) rows.add(n);
         }
         if (textBook()) refreshTextHeader();
+        // A season's begun episode is marked in its row: known before the rows are drawn.
+        if (video() && detail() && "season".equals(kind)) seasonButton();
         if (!keyed.show(rows) && !append) return;   // the same answer: nothing is redrawn
         if (textPage()) {
             // A text level comes a page at a time: the next is asked as its More row nears the screen,
@@ -1193,6 +1201,8 @@ public final class BrowseActivity extends Activity {
         rowViews.addAll(keyed.views());
         drawStrip();
         refreshCount();
+        // A season's or a show's header says its rows: its facts, and what its button plays.
+        if (video() && detail()) fillHeader();
         if (progressLine != null && !textBook()) loadProgress();
         if (textPage()) Log.i(TAG, "browse text level " + kind + ": " + rows.size() + " rows" + (offline ? " (offline)" : ""));
         // An artist's album count is the rows once home gives no count of its own.
@@ -1217,7 +1227,11 @@ public final class BrowseActivity extends Activity {
                 changed = true;
             } catch (org.json.JSONException ignored) { }
         }
-        if (changed) redrawRows();
+        if (changed) {
+            // A season's facts ("12 watched") and its button follow its rows' marks.
+            if (video() && detail() && "season".equals(kind)) { seasonButton(); fillHeader(); }
+            redrawRows();
+        }
         if (videoLeafPage() && marked.contains(contentIdOf(parent))) {
             rowWatched = finished;
             rowResumeSec = finished ? 0 : restoreSec;
@@ -1605,6 +1619,7 @@ public final class BrowseActivity extends Activity {
         if (hymnPage()) headerBox.addView(hymnField(), new LinearLayout.LayoutParams(-1, -2));
         if (!detail()) return;
         if (videoLeafPage()) { itemHeader(); return; }
+        if (video()) { seasonHeader(); return; }
         boolean person = MediaKind.aboutPerson(kind);
         JSONObject cont = about == null ? null : about.optJSONObject("continue");
         // A scripture book is Resume once a chapter is begun, Play before; an audiobook always resumes its place.
@@ -1663,6 +1678,11 @@ public final class BrowseActivity extends Activity {
     private String inPlayerShown = "";
 
     /** The bar of a film's or an episode's page: the course, muted, then ⋮ (48 dp). Back is the bar's own. */
+    private ImageButton barMore;
+
+    /** The bar's ⋮ only when it holds something. */
+    private void showBarMore(boolean any) { if (barMore != null) barMore.setVisibility(any ? View.VISIBLE : View.INVISIBLE); }
+
     private View itemBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1672,6 +1692,7 @@ public final class BrowseActivity extends Activity {
         barCourse.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(barCourse, new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton more = iconButton(R.drawable.daylight_np_more, "More actions for " + title);
+        barMore = more;
         more.setImageTintList(ColorStateList.valueOf(t.ink));
         more.setOnClickListener(v -> {
             MediaKind.ActionSet set = leafSet != null ? leafSet : MediaKind.actions(kind, false);
@@ -1707,19 +1728,21 @@ public final class BrowseActivity extends Activity {
     }
 
     /**
-     * A film's or an episode's page, top to bottom in one 20 dp margin (ItemPage): the artwork full width
-     * at its own shape with the resume place along its foot; the title in full; the episode line, its season
-     * a link; the facts; one labelled primary with Play on… beside it; the description; In this course.
+     * A film's or an episode's page, top to bottom (ItemPage): the artwork edge to edge at its own shape,
+     * straight under the bar, the resume place along its foot (a film's poster at the start, the words beside
+     * it); the title in full; the episode line, its season a link; the facts; one labelled primary with Play
+     * on… beside it; the description; In this course.
      */
     private void itemHeader() {
         int inset = dp(ItemPage.insetDp(WindowClass.of(this).marginDp()));
-        headerBox.setPaddingRelative(inset, dp(8), inset, dp(ItemPage.GAP_BETWEEN_GROUPS_DP));
+        headerBox.setPaddingRelative(inset, 0, inset, dp(ItemPage.GAP_BETWEEN_GROUPS_DP));
         final boolean watched = pageWatched();
         final long resume = VideoHeader.resumeSec(about, rowResumeSec, watched);
         final long duration = about == null ? 0 : about.optLong("durationSec", 0);
         final boolean episode = "episode".equals(kind);
         SeriesLine series = about == null ? null : SeriesLine.parse(about.optJSONObject("series"));
         leafSet = MediaKind.actions(kind, resume > 0);
+        showBarMore(!leafSet.overflow.isEmpty());
 
         // The bar: the course (the series' name, else the show's), never the title.
         if (barCourse != null) {
@@ -1727,27 +1750,36 @@ public final class BrowseActivity extends Activity {
             barCourse.setText(course);
         }
 
-        headerBox.addView(itemArt(resume, duration, watched));
-
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
         TextView name = sp(t.text(this, title, Type.TITLE, t.ink, true), ItemPage.TITLE_SP);
         name.setMaxLines(ItemPage.TITLE_LINES);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, dp(ItemPage.GAP_IN_GROUP_DP));
+        name.setPadding(0, 0, 0, dp(ItemPage.GAP_IN_GROUP_DP));
         name.setAccessibilityHeading(true);
-        headerBox.addView(name);
-
+        words.addView(name);
         // The episode line keeps its 48 dp row from the first frame, so home's answer moves nothing.
-        if (episode) headerBox.addView(episodeLine(series), new LinearLayout.LayoutParams(-1, -2));
-
+        if (episode) words.addView(episodeLine(series), new LinearLayout.LayoutParams(-1, -2));
         String year = about == null ? "" : about.optString("year", "");
         String rating = about == null ? "" : about.optString("contentRating", "");
-        String facts = ItemPage.facts(duration, resume, watched, year, rating);
+        String watchedOn = about != null && !about.optString("watchedAt", "").isEmpty() ? about.optString("watchedAt") : rowWatchedAt;
+        String facts = ItemPage.facts(duration, resume, watched, watchedOn, today(), year, rating);
         TextView factsLine = sp(t.text(this, facts.isEmpty() ? " " : facts, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
         factsLine.setMaxLines(1);
         factsLine.setEllipsize(TextUtils.TruncateAt.END);
-        headerBox.addView(factsLine);
+        words.addView(factsLine);
 
-        headerBox.addView(itemActions(watched, resume));
+        String own = about == null ? "" : about.optString("art", "");
+        // A film's picture is a poster until it says otherwise; an episode's a still.
+        hero(!own.isEmpty() && art.isEmpty() ? own : art, "movie".equals(kind), ItemPage.progress(resume, duration, watched), words);
+
+        String target = inPlayerTarget();
+        inPlayerShown = target;
+        ItemPage.Button spec = ItemPage.primary(!target.isEmpty(), watched, resume, leafRate, title);
+        int glyph = spec.does == ItemPage.Primary.OPEN_PLAYER ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open
+                : spec.does == ItemPage.Primary.PLAY_AGAIN ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay : R.drawable.daylight_np_play;
+        headerBox.addView(actionRow(glyph, spec.label, spec.speed, spec.spoken, () -> primaryAction(spec.does, target),
+                leafSet.has(MediaKind.Action.PLAY_ON)));
 
         View summary = itemSummary();
         if (summary != null) headerBox.addView(summary);
@@ -1758,65 +1790,128 @@ public final class BrowseActivity extends Activity {
             View list = courseList(series, season);
             if (list != null) headerBox.addView(list);
         }
-        askRate();
+        askRate(contentIdOf(parent));
     }
 
-    /** The artwork: full content width at the picture's own shape (a still's before it arrives), 12 dp corners, the resume place along its foot. */
-    private View itemArt(long resume, long duration, boolean watched) {
-        final int m = WindowClass.of(this).marginDp();
-        final int contentDp = Math.min(getResources().getConfiguration().screenWidthDp - 2 * m, WindowClass.READABLE_MAX_DP) - 2 * ItemPage.insetDp(m);
-        String own = about == null ? "" : about.optString("art", "");
-        final String url = !own.isEmpty() && art.isEmpty() ? own : art;
-        // A film's picture is a poster until it says otherwise; an episode's a still.
-        boolean poster = "movie".equals(kind);
-        int[] size = ItemPage.artSize(contentDp, poster ? 2 : 0, poster ? 3 : 0);
-        Bitmap hit = url.isEmpty() ? null : dev.daylightstation.daylight.shellkit.PlaylistArtwork.cached(url, ART_PX);
-        if (hit != null) size = ItemPage.artSize(contentDp, hit.getWidth(), hit.getHeight());
+    /** Today as the household's history writes a date ("2026-12-11"): a watched date this year leaves its year out. */
+    private static String today() { return java.time.LocalDate.now().toString(); }
 
+    /**
+     * The page's picture and its words. A landscape picture (a still, a backdrop) runs edge to edge straight
+     * under the bar at its own shape, scaled to fill, no corners, the resume place ({@code done}, 0 to 1)
+     * along its foot, the words under it. A poster sits at the start, {@link ItemPage#POSTER_W_DP} wide at its
+     * own shape, the words beside it. A frame baked into a still (FrameTrim) is cut away before either.
+     */
+    private void hero(String url, boolean posterFirst, float done, View words) {
+        final int m = WindowClass.of(this).marginDp();
+        final int bleed = dp(ItemPage.bleedDp(m));
+        final int fullDp = Math.min(getResources().getConfiguration().screenWidthDp, WindowClass.READABLE_MAX_DP + 2 * m);
+        Bitmap hit = url.isEmpty() ? null : TRIMMED.get(url);
+        boolean poster = hit != null ? ItemPage.poster(hit.getWidth(), hit.getHeight()) : posterFirst;
+        LinearLayout.LayoutParams wordsLp = new LinearLayout.LayoutParams(-1, -2);
+        if (poster) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.TOP);
+            row.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            int w = ItemPage.POSTER_W_DP;
+            int h = hit != null ? Math.round(w * hit.getHeight() / (float) hit.getWidth()) : w * 3 / 2;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(w), dp(h));
+            row.addView(img, lp);
+            loadTrimmed(img, url, ART_PX, b -> {
+                lp.height = dp(Math.round(w * b.getHeight() / (float) b.getWidth()));
+                img.setLayoutParams(lp);
+            });
+            wordsLp = new LinearLayout.LayoutParams(0, -2, 1);
+            wordsLp.setMarginStart(dp(ItemPage.GAP_BETWEEN_GROUPS_DP));
+            row.addView(words, wordsLp);
+            headerBox.addView(row);
+            return;
+        }
+        int[] size = ItemPage.artSize(fullDp, hit == null ? 0 : hit.getWidth(), hit == null ? 0 : hit.getHeight());
         android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
-        frame.setBackground(DaylightTheme.round(t.surface, dp(ItemPage.ART_RADIUS_DP)));
-        frame.setClipToOutline(true);
         frame.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(img, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        float done = ItemPage.progress(resume, duration, watched);
-        View track = null, fill = null;
+        View fill = null;
         if (done > 0) {
-            track = new View(this);
+            View track = new View(this);
             track.setBackgroundColor(DaylightTheme.withAlpha(0xffffffff, 0x4d));
             frame.addView(track, new android.widget.FrameLayout.LayoutParams(-1, dp(ItemPage.PROGRESS_DP), Gravity.BOTTOM));
             fill = new View(this);
             fill.setBackgroundColor(t.primary);
             frame.addView(fill, new android.widget.FrameLayout.LayoutParams(Math.round(dp(size[0]) * done), dp(ItemPage.PROGRESS_DP), Gravity.BOTTOM | Gravity.START));
         }
+        // Edge to edge: out through the page's side margin; a picture narrower than the page (a capped poster) is centred.
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(size[0]), dp(size[1]));
-        frame.setLayoutParams(lp);
+        lp.setMarginStart(-bleed);
+        lp.setMarginEnd(-bleed);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        headerBox.addView(frame, lp);
         final View progressFill = fill;
-        final float progressDone = done;
-        img.setTag(url);
-        if (hit != null) { img.setImageBitmap(hit); applyAccent(url.equals(accentUrl) ? coverAccent : accentOf(hit), url); }
-        else if (url.isEmpty()) applyAccent(dev.daylightstation.daylight.shellkit.CoverColor.NONE, "");
-        else covers.execute(() -> {
-            Bitmap b = dev.daylightstation.daylight.shellkit.PlaylistArtwork.load(url, ART_PX);
-            int a = b == null ? dev.daylightstation.daylight.shellkit.CoverColor.NONE : accentOf(b);
+        loadTrimmed(img, url, ART_PX, b -> {
+            // The picture's own shape, once known: never letterboxed.
+            int[] real = ItemPage.artSize(fullDp, b.getWidth(), b.getHeight());
+            if (dp(real[0]) == lp.width && dp(real[1]) == lp.height) return;
+            lp.width = dp(real[0]);
+            lp.height = dp(real[1]);
+            frame.setLayoutParams(lp);
+            if (progressFill != null) progressFill.getLayoutParams().width = Math.round(lp.width * done);
+        });
+        wordsLp.topMargin = dp(ItemPage.GAP_BETWEEN_GROUPS_DP);
+        headerBox.addView(words, wordsLp);
+    }
+
+    /** Pictures with any baked-in frame cut away (FrameTrim), by URL: a redraw of the page uses the same one at once. */
+    private static final android.util.LruCache<String, Bitmap> TRIMMED = new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) { return Math.max(1, value.getAllocationByteCount()); }
+    };
+
+    /**
+     * {@code url}'s picture into {@code into} (scaled to fill: CENTER_CROP), with a frame baked into it cut
+     * away (FrameTrim); {@code shaped} hears the picture as drawn, to size its box to the picture's own shape.
+     * The page's colour comes from the hero's picture.
+     */
+    private void loadTrimmed(ImageView into, String url, int px, java.util.function.Consumer<Bitmap> shaped) {
+        into.setTag(url);
+        boolean heroPicture = px == ART_PX;
+        if (url == null || url.isEmpty()) { into.setImageDrawable(null); if (heroPicture) applyAccent(dev.daylightstation.daylight.shellkit.CoverColor.NONE, ""); return; }
+        Bitmap hit = TRIMMED.get(url);
+        if (hit != null) {
+            into.setImageBitmap(hit);
+            if (shaped != null) shaped.accept(hit);
+            if (heroPicture) applyAccent(url.equals(accentUrl) ? coverAccent : accentOf(hit), url);
+            return;
+        }
+        covers.execute(() -> {
+            Bitmap raw = dev.daylightstation.daylight.shellkit.PlaylistArtwork.load(url, px);
+            Bitmap b = raw == null ? null : trimmed(raw);
+            if (b != null) TRIMMED.put(url, b);
+            int a = b == null || !heroPicture ? dev.daylightstation.daylight.shellkit.CoverColor.NONE : accentOf(b);
             main.post(() -> {
-                if (isDestroyed() || !url.equals(img.getTag())) return;
+                if (isDestroyed() || !url.equals(into.getTag())) return;
                 if (b != null) {
-                    img.setImageBitmap(b);
-                    // The picture's own shape, once known (a poster, a 4:3 still): never letterboxed.
-                    int[] real = ItemPage.artSize(contentDp, b.getWidth(), b.getHeight());
-                    if (dp(real[0]) != lp.width || dp(real[1]) != lp.height) {
-                        lp.width = dp(real[0]);
-                        lp.height = dp(real[1]);
-                        frame.setLayoutParams(lp);
-                        if (progressFill != null) progressFill.getLayoutParams().width = Math.round(lp.width * progressDone);
-                    }
+                    into.setImageBitmap(b);
+                    if (shaped != null) shaped.accept(b);
                 }
-                applyAccent(a, url);
+                if (heroPicture) applyAccent(a, url);
             });
         });
-        return frame;
+    }
+
+    /** {@code b} with a frame baked into it cut away (FrameTrim, read on a 160 × 90 copy), else {@code b}. */
+    static Bitmap trimmed(Bitmap b) {
+        final int w = 160, h = 90;
+        Bitmap small = Bitmap.createScaledBitmap(b, w, h, true);
+        int[] px = new int[w * h];
+        small.getPixels(px, 0, w, 0, 0, w, h);
+        int[] box = FrameTrim.inner(px, w, h);
+        if (box == null) return b;
+        int[] r = FrameTrim.scale(box, w, h, b.getWidth(), b.getHeight());
+        return Bitmap.createBitmap(b, r[0], r[1], r[2], r[3]);
     }
 
     /** The artwork's longest side to ask for: a phone's full width at 3×. */
@@ -1856,18 +1951,15 @@ public final class BrowseActivity extends Activity {
         open(this, "level", ShowContext.page(seasonId), "season", seasonTitle, course, "");
     }
 
+
     /**
-     * The one primary, full width and 52 dp tall, saying what it does ("Resume at 14:20", "Play", "Play
-     * again", "Open player") with the course's speed under it when not 1×; then Play on…, a 52 dp square.
+     * The one primary, full width and 52 dp tall, saying exactly what it plays ({@code label}, the speed
+     * under it when not 1×), and beside it Play on…, a 52 dp outlined square.
      */
-    private View itemActions(boolean watched, long resume) {
+    private View actionRow(int glyphRes, String labelWords, String speedWords, String spoken, Runnable run, boolean withPlayOn) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
-        String target = inPlayerTarget();
-        inPlayerShown = target;
-        ItemPage.Button spec = ItemPage.primary(!target.isEmpty(), watched, resume, leafRate, title);
-
         int fill = DetailLook.videoPlayFill(t.primary, t.background);
         int ink = DetailLook.playGlyph(fill);
         LinearLayout primary = new LinearLayout(this);
@@ -1876,29 +1968,28 @@ public final class BrowseActivity extends Activity {
         primary.setPadding(dp(16), 0, dp(16), 0);
         primary.setTag("item.primary");
         ImageView glyph = new ImageView(this);
-        glyph.setImageResource(spec.does == ItemPage.Primary.OPEN_PLAYER ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open
-                : spec.does == ItemPage.Primary.PLAY_AGAIN ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay : R.drawable.daylight_np_play);
+        glyph.setImageResource(glyphRes);
         glyph.setImageTintList(ColorStateList.valueOf(ink));
         glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         primary.addView(glyph, new LinearLayout.LayoutParams(dp(20), dp(20)));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(dp(8), 0, 0, 0);
-        TextView label = sp(t.text(this, spec.label, Type.BODY, ink, true), ItemPage.SECONDARY_SP);
+        TextView label = sp(t.text(this, labelWords, Type.BODY, ink, true), ItemPage.SECONDARY_SP);
         label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(label);
-        if (!spec.speed.isEmpty()) {
-            TextView speed = sp(t.text(this, spec.speed, Type.LABEL, onFillMuted(fill, ink), false), ItemPage.LABEL_SP);
+        if (!speedWords.isEmpty()) {
+            TextView speed = sp(t.text(this, speedWords, Type.LABEL, onFillMuted(fill, ink), false), ItemPage.LABEL_SP);
             speed.setMaxLines(1);
             words.addView(speed);
         }
         primary.addView(words, new LinearLayout.LayoutParams(-2, -2));
-        primary.setContentDescription(spec.spoken);
-        primary.setOnClickListener(v -> primaryAction(spec.does, target));
+        primary.setContentDescription(spoken);
+        primary.setOnClickListener(v -> run.run());
         UiTelemetry.tag(primary, "browse.primary");
         row.addView(primary, new LinearLayout.LayoutParams(0, dp(ItemPage.PRIMARY_DP), 1));
-
-        if (leafSet != null && leafSet.has(MediaKind.Action.PLAY_ON)) {
+        if (withPlayOn) {
             ImageButton on = iconButton(R.drawable.daylight_np_cast, "Play on…");
             on.setImageTintList(ColorStateList.valueOf(t.ink));
             android.graphics.drawable.GradientDrawable box = DaylightTheme.round(0x00000000, dp(ItemPage.PRIMARY_DP / 2));
@@ -1994,9 +2085,10 @@ public final class BrowseActivity extends Activity {
         });
     }
 
+
     /**
      * "In this course": two episodes before this one, this one ("Now viewing", not a link), five after
-     * (ItemPage.window), then See all. Each row 64 dp: a 16:9 thumb, "12. Title", its length or state.
+     * (ItemPage.window), then See all. Each row as the season page's (episodeRow).
      */
     private View courseList(SeriesLine series, String seasonId) {
         List<String> ids = new ArrayList<>();
@@ -2010,7 +2102,7 @@ public final class BrowseActivity extends Activity {
         heading.setAccessibilityHeading(true);
         heading.setPadding(0, 0, 0, dp(4));
         box.addView(heading);
-        for (int i = w.from; i < w.to; i++) box.addView(courseRow(courseRows.get(i), i == w.current));
+        for (int i = w.from; i < w.to; i++) box.addView(episodeRow(courseRows.get(i), i == w.current, 0, i != w.current));
         JSONObject block = about == null ? null : about.optJSONObject("series");
         JSONObject ep = block == null ? null : block.optJSONObject("episode");
         int count = Math.max(courseRows.size(), ep == null ? 0 : ep.optInt("of", 0));
@@ -2024,66 +2116,175 @@ public final class BrowseActivity extends Activity {
         return box;
     }
 
-    private View courseRow(JSONObject n, boolean current) {
+    /**
+     * An episode's row, here and on its season's page: the still filling its 16:9 slot flush with the margin
+     * (4 dp corners, the place along its foot), "12. Title" in two lines, its length, "18 min left" or
+     * "Watched", and a check when watched; 64 dp at least. {@code marked}: this page's own episode ("Now
+     * viewing", not a link) or the season's begun one (its state in the accent). {@code startPad}: px from
+     * the row's edge to the still (the season's list reaches into the margin by its own inset).
+     */
+    private View episodeRow(JSONObject n, boolean marked, int startPad, boolean opens) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(ItemPage.ROW_DP));
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+        row.setPaddingRelative(startPad, dp(4), startPad, dp(4));
+        android.widget.FrameLayout still = new android.widget.FrameLayout(this);
+        still.setBackground(DaylightTheme.round(t.surface, dp(ItemPage.THUMB_RADIUS_DP)));
+        still.setClipToOutline(true);
+        still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setBackground(DaylightTheme.round(t.surface, dp(ItemPage.THUMB_RADIUS_DP)));
-        thumb.setClipToOutline(true);
-        thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(thumb, new LinearLayout.LayoutParams(dp(ItemPage.THUMB_W_DP), dp(ItemPage.THUMB_H_DP)));
-        loadCover(thumb, n.optString("artUrl", ""), 288);
+        still.addView(thumb, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        boolean watched = n.optBoolean("watched");
+        long dur = n.optLong("durationSec", 0), resume = n.optLong("resumeSec", 0);
+        float done = ItemPage.progress(resume, dur, watched);
+        if (done > 0) {
+            View track = new View(this);
+            track.setBackgroundColor(DaylightTheme.withAlpha(0xffffffff, 0x4d));
+            still.addView(track, new android.widget.FrameLayout.LayoutParams(-1, dp(ItemPage.THUMB_PROGRESS_DP), Gravity.BOTTOM));
+            View fill = new View(this);
+            fill.setBackgroundColor(t.primary);
+            still.addView(fill, new android.widget.FrameLayout.LayoutParams(Math.round(dp(ItemPage.THUMB_W_DP) * done), dp(ItemPage.THUMB_PROGRESS_DP), Gravity.BOTTOM | Gravity.START));
+        }
+        row.addView(still, new LinearLayout.LayoutParams(dp(ItemPage.THUMB_W_DP), dp(ItemPage.THUMB_H_DP)));
+        loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(dp(12), 0, 0, 0);
+        words.setPadding(dp(12), 0, dp(8), 0);
         String name = ItemPage.rowTitle(ItemPage.episodeOf(n), n.optString("title", "Untitled"));
-        TextView title1 = sp(t.text(this, name, Type.BODY, t.ink, current), ItemPage.SECONDARY_SP);
+        TextView title1 = sp(t.text(this, name, Type.BODY, t.ink, marked), ItemPage.SECONDARY_SP);
         title1.setMaxLines(2);
         title1.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(title1);
-        boolean watched = n.optBoolean("watched");
-        String state = current ? "Now viewing" : ItemPage.rowState(n.optLong("durationSec", 0), n.optLong("resumeSec", 0), watched);
-        if (!state.isEmpty()) {
-            TextView second = sp(t.text(this, state, Type.LABEL, current ? t.primary : t.inkMuted, current), current ? ItemPage.LABEL_SP : ItemPage.META_SP);
-            second.setMaxLines(1);
-            words.addView(second);
+        String state = ItemPage.rowState(dur, resume, watched);
+        String second = marked && !opens ? "Now viewing" : state;
+        if (!second.isEmpty()) {
+            TextView line = sp(t.text(this, second, Type.LABEL, marked ? t.primary : t.inkMuted, marked), marked && !opens ? ItemPage.LABEL_SP : ItemPage.META_SP);
+            line.setMaxLines(1);
+            words.addView(line);
         }
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        if (current) {
-            // This page's own episode: marked, not a link.
-            row.setBackground(DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)));
-            row.setContentDescription("Now viewing: " + name);
-        } else {
-            row.setBackground(t.pressable(null));
-            row.setContentDescription(name + (state.isEmpty() ? "" : ", " + state));
-            row.setOnClickListener(v -> { action("open_course_episode"); openDetail(n, "episode", null); });
-            UiTelemetry.tag(row, "browse.course_row");
+        if (watched) {
+            ImageView check = new ImageView(this);
+            check.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check);
+            check.setImageTintList(ColorStateList.valueOf(t.inkMuted));
+            check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(check, new LinearLayout.LayoutParams(dp(20), dp(20)));
         }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMarginStart(-dp(8));
-        lp.setMarginEnd(-dp(8));
-        row.setLayoutParams(lp);
+        if (marked) row.setBackground(opens ? t.pressable(DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)))
+                : DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)));
+        else row.setBackground(t.pressable(null));
+        row.setTag(R.id.daylight_browse_row_id, n.optString("id"));
+        if (opens) {
+            row.setContentDescription(name + (state.isEmpty() ? "" : ", " + state));
+            row.setOnClickListener(v -> { action("open_episode"); openDetail(n, "episode", null); });
+            attachMenu(row, MediaKind.videoRowMenu("episode"), n);
+            UiTelemetry.tag(row, "browse.episode_row");
+        } else {
+            row.setContentDescription("Now viewing: " + name);
+        }
         return row;
     }
 
-    /** Asks home, once per item, the speed it remembers for the item's course (the playback settings layer). */
-    private void askRate() {
-        final String cid = contentIdOf(parent);
-        if (cid.isEmpty() || cid.equals(rateFor)) return;
+    /** Asks home, once per item, the speed it remembers for {@code cid}'s course (the playback settings layer). */
+    private void askRate(String cid) {
+        if (cid == null || cid.isEmpty() || cid.equals(rateFor)) return;
         rateFor = cid;
         leafRate = -1f;
+        final String page = parent;
         io.execute(() -> {
             ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(cid, "", "", true, true));
             main.post(() -> {
-                if (isFinishing() || isDestroyed() || !cid.equals(contentIdOf(parent)) || a == null) return;
+                if (isFinishing() || isDestroyed() || !page.equals(parent) || !cid.equals(rateFor) || a == null) return;
                 if (Math.abs(a.rate - leafRate) < 0.001f) return;
                 leafRate = a.rate;
                 fillHeader();
             });
         });
+    }
+
+    // ── a season's or a show's page (the same frame) ───────────────────────
+
+    /** The begun episode a season's button resumes (its row is marked), "" for none. */
+    private String seasonFocus = "";
+
+    /** The episodes of a season's page, in order (its rows that play). */
+    private List<JSONObject> episodeRows() {
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject r : rows) if (r.optString("id").startsWith("p:") && "episode".equals(r.optString("kind"))) out.add(r);
+        return out;
+    }
+
+    /** The season's button over its rows now, and the episode it resumes (seasonFocus). */
+    private ItemPage.SeasonButton seasonButton() {
+        List<JSONObject> eps = episodeRows();
+        List<ItemPage.Episode> list = new ArrayList<>();
+        for (JSONObject r : eps) list.add(ItemPage.Episode.of(r));
+        ItemPage.SeasonButton b = ItemPage.seasonPrimary(list, leafRate);
+        seasonFocus = b.index >= 0 && b.label.startsWith("Resume") ? eps.get(b.index).optString("id") : "";
+        return b;
+    }
+
+    /**
+     * A season's or a show's page in the episode page's frame: the bar is Back, the show muted, ⋮ (Shuffle
+     * play on… for a show or a numbered season; a course is never shuffled). A landscape backdrop runs edge
+     * to edge under the bar, else the poster sits at the start with the title and facts beside it. Then one
+     * primary that says what it plays, Play on… beside it, and the description; the rows follow.
+     */
+    private void seasonHeader() {
+        int inset = dp(ItemPage.insetDp(WindowClass.of(this).marginDp()));
+        headerBox.setPaddingRelative(inset, 0, inset, dp(ItemPage.GAP_IN_GROUP_DP));
+        boolean season = "season".equals(kind);
+        boolean course = season && ItemPage.isCourse(title);
+        leafSet = new MediaKind.ActionSet(MediaKind.Action.PLAY, java.util.Collections.singletonList(MediaKind.Action.PLAY_ON),
+                course ? java.util.Collections.emptyList() : java.util.Collections.singletonList(MediaKind.Action.SHUFFLE_ON));
+        showBarMore(!leafSet.overflow.isEmpty());
+        if (barCourse != null) barCourse.setText(season ? (about != null && !about.optString("show", "").isEmpty() ? about.optString("show") : subtitle) : "");
+
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView name = sp(t.text(this, title, Type.TITLE, t.ink, true), ItemPage.TITLE_SP);
+        name.setMaxLines(ItemPage.TITLE_LINES);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(0, 0, 0, dp(ItemPage.GAP_IN_GROUP_DP));
+        name.setAccessibilityHeading(true);
+        words.addView(name);
+        String facts;
+        if (season) {
+            List<JSONObject> eps = episodeRows();
+            long total = 0;
+            int watched = 0;
+            for (JSONObject r : eps) { total += Math.max(0, r.optLong("durationSec", 0)); if (r.optBoolean("watched")) watched++; }
+            int count = Math.max(eps.size(), about == null ? 0 : about.optInt("children", 0));
+            facts = ItemPage.seasonFacts(count, total, watched);
+        } else {
+            facts = VideoHeader.byLine(kind, subtitle, about, childRows());
+        }
+        TextView factsLine = sp(t.text(this, facts.isEmpty() ? " " : facts, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+        factsLine.setMaxLines(2);
+        factsLine.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(factsLine);
+
+        String backdrop = about == null ? "" : about.optString("backdrop", "");
+        String poster = about != null && art.isEmpty() ? about.optString("art", "") : art;
+        hero(backdrop.isEmpty() ? poster : backdrop, backdrop.isEmpty(), 0f, words);
+
+        if (season) {
+            ItemPage.SeasonButton b = seasonButton();
+            List<JSONObject> eps = episodeRows();
+            final JSONObject target = b.index >= 0 ? eps.get(b.index) : null;
+            int glyph = b.fromStart ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay : R.drawable.daylight_np_play;
+            headerBox.addView(actionRow(glyph, b.label, b.speed, b.spoken, () -> {
+                if (target == null) { play(self(), false, title, subtitle, art); return; }
+                // The episode the button names, inside its season (the queue goes on from it); Start over from 0.
+                play(target.optString("id"), false, target.optString("title"), title, target.optString("artUrl", art), null, b.fromStart ? 0 : -1);
+            }, true));
+            if (!eps.isEmpty()) askRate(contentIdOf(eps.get(0).optString("id")));
+        } else {
+            headerBox.addView(actionRow(R.drawable.daylight_np_play, "Play", "", "Play " + title, () -> play(self(), false, title, subtitle, art), true));
+        }
+        View summary = itemSummary();
+        if (summary != null) headerBox.addView(summary);
     }
 
     /** Right of a collection's cover: its by-line, a book's progress, the primary, then the icons and ⋮. */
@@ -2476,6 +2677,13 @@ public final class BrowseActivity extends Activity {
                 .item(!portrait.isEmpty() && (person || art.isEmpty()) ? portrait : art, dev.daylightstation.daylight.shellkit.CoverGlyph.of(kind), title, by, "");
         for (MediaKind.Action a : actions) {
             switch (a) {
+                case SHUFFLE_ON: {
+                    // A show or a numbered season, shuffled on a screen (never on this phone; a course never).
+                    boolean scoped = !onTarget.isEmpty();
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_shuffle, scoped ? "Shuffle play on " + onTargetName : "Shuffle play on…",
+                            () -> { if (scoped) play(self(), true, title, subtitle, art); else shuffleOn(self(), title, subtitle, art); });
+                    break;
+                }
                 case PLAY_FROM_START: sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay, "Play from the start", this::playFromStart); break;
                 case MARK_FINISHED:
                     if (video()) {
@@ -2723,6 +2931,12 @@ public final class BrowseActivity extends Activity {
 
     /** @param searchGroup the search group the row is in, or null on a level */
     private View row(JSONObject n, String searchGroup) {
+        // A season's episodes: the episode page's rows ("11. Title", the still filling its slot, the place along it).
+        if (n.optBoolean("video") && "season".equals(kind) && "episode".equals(n.optString("kind")) && n.optString("id").startsWith("p:")) {
+            View r = episodeRow(n, seasonFocus.equals(n.optString("id")), dp(ListItem.FLAT_INSET_DP + ItemPage.insetDp(WindowClass.of(this).marginDp())), true);
+            r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            return r;
+        }
         if (n.optBoolean("video") && !n.optString("id").startsWith("m:")) return videoRow(n);
         if ("section".equals(n.optString("kind"))) return sectionHeading(n);
         if (searchGroup == null && textBook() && n.optString("id").startsWith("p:")) return chapterCell(n);
@@ -3051,7 +3265,8 @@ public final class BrowseActivity extends Activity {
         String id = n.optString("id");
         Intent i = new Intent(this, BrowseActivity.class).putExtra("mode", "level").putExtra("parent", id).putExtra("kind", k)
                 .putExtra("title", n.optString("title")).putExtra("subtitle", n.optString("byline", n.optString("subtitle", ""))).putExtra("art", n.optString("artUrl", ""))
-                .putExtra(EXTRA_ROW_WATCHED, n.optBoolean("watched")).putExtra(EXTRA_ROW_RESUME, n.optLong("resumeSec", 0));
+                .putExtra(EXTRA_ROW_WATCHED, n.optBoolean("watched")).putExtra(EXTRA_ROW_RESUME, n.optLong("resumeSec", 0))
+                .putExtra(EXTRA_ROW_WATCHED_AT, n.optString("watchedAt", ""));
         List<JSONObject> from = searchGroup != null ? searchGroups.get(searchGroup) : rows;
         String childDefault = searchGroup != null ? k : childKind(kind, id);
         // A film's or show's page does not page through its neighbours (a swipe is for books and albums).
