@@ -526,6 +526,12 @@ public final class BrowseActivity extends Activity {
             if (c.getTag(R.id.daylight_browse_row_id) != null) { first = c; break; }
         }
         if (first != null) parts.put("first row", first);
+        View armedRow = null;
+        for (int i = 0; armedId != null && results != null && i < results.getChildCount(); i++) {
+            View c = results.getChildAt(i);
+            if (armedId.equals(c.getTag(R.id.daylight_browse_row_id))) { armedRow = c; break; }
+        }
+        if (armedRow != null && armedRow != first) parts.put("armed row", armedRow);
         for (java.util.Map.Entry<String, View> e : parts.entrySet()) {
             View v = e.getValue();
             if (!v.isAttachedToWindow() || !v.isShown()) continue;
@@ -2981,14 +2987,17 @@ public final class BrowseActivity extends Activity {
      * (2026-12-11). The picture fills its slot at its own shape (a still 96 × 54 dp, a season's poster
      * 44 × 66 dp), 4 dp corners; badges 4 dp in, 12 sp white on black at 65 %: the number top-left ("12")
      * and the length or state bottom-right ("32 min", "5 min left", "✓ 32 min"; a season's "8 ep"); the place
-     * line along its foot. Beside it one text, three lines at most: the title 15 sp ink, then " • " and the
-     * description 13 sp secondary. The row is the picture and 4 dp above and below.
+     * line along its foot. Beside it, top-aligned with the picture, the title 15 sp ink at two lines at most and
+     * the description 13 sp secondary in the lines left (RowWords). Every row is the picture and 4 dp above and
+     * below (ItemPage.rowHeightDp), armed or not, whatever its words (phone 370): arming is the highlight, the
+     * accent bar, the bold title and a › at the end, never a layout change.
      */
     /** @param armable a season's (or a show's) list: a tap arms the row, a hold opens it, the armed row opens in place */
     private View mediaRow(JSONObject n, boolean marked, int startPad, boolean opens, boolean poster, boolean armable) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(poster ? ItemPage.SEASON_ROW_DP : ItemPage.ROW_DP));
+        row.setGravity(Gravity.TOP);
+        int rowH = dp(ItemPage.rowHeightDp(poster));
+        row.setMinimumHeight(rowH);
         row.setPaddingRelative(startPad, dp(ItemPage.ROW_PAD_DP), startPad, dp(ItemPage.ROW_PAD_DP));
         int w = poster ? ItemPage.POSTER_ROW_W_DP : ItemPage.THUMB_W_DP, h = poster ? ItemPage.POSTER_ROW_H_DP : ItemPage.THUMB_H_DP;
         ImageView thumb = new ImageView(this);
@@ -3006,36 +3015,23 @@ public final class BrowseActivity extends Activity {
         if (poster) loadCover(thumb, n.optString("artUrl", ""), 156);
         else loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
         String title = n.optString("title", "Untitled"), summary = n.optString("summary", "");
-        ItemPage.RowText rt = ItemPage.rowText(title, summary);
-        android.text.SpannableString text = new android.text.SpannableString(rt.text);
-        if (rt.text.length() > rt.titleEnd) {
-            int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.background, t.ink, 0.6);
-            text.setSpan(new android.text.style.AbsoluteSizeSpan(ItemPage.META_SP, true), rt.titleEnd, rt.text.length(), 0);
-            text.setSpan(new android.text.style.ForegroundColorSpan(secondary), rt.titleEnd, rt.text.length(), 0);
-        }
-        TextView words = sp(t.text(this, text, Type.BODY, t.ink, marked), ItemPage.SECONDARY_SP);
+        int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.background, t.ink, 0.6);
+        TextView titleView = sp(t.text(this, title.trim(), Type.BODY, t.ink, marked), ItemPage.SECONDARY_SP);
+        TextView about = sp(t.text(this, summary.trim().replaceAll("\\s+", " "), Type.LABEL, secondary, false), ItemPage.META_SP);
         boolean open = armable && marked;
-        // The armed row opens in place: its whole description, then Details ›.
-        if (!open) {
-            words.setMaxLines(ItemPage.ROW_LINES);
-            words.setEllipsize(TextUtils.TruncateAt.END);
-        }
-        words.setIncludeFontPadding(false);
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
+        RowWords textCol = new RowWords(this, titleView, about, rowH - 2 * dp(ItemPage.ROW_PAD_DP));
         textCol.setPaddingRelative(dp(12), 0, dp(8), 0);
-        textCol.addView(words);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, rowH - 2 * dp(ItemPage.ROW_PAD_DP), 1));
         if (open) {
-            TextView details = sp(t.text(this, ItemPage.detailsLink(poster), Type.LABEL, t.ink, true), ItemPage.META_SP);
-            details.setMinHeight(dp(ItemPage.TARGET_DP));
-            details.setGravity(Gravity.CENTER_VERTICAL);
-            details.setBackground(t.pressable(null));
-            details.setOnClickListener(v -> { action(poster ? "open_season" : "open_episode"); openDetail(n, poster ? "season" : "episode", null); });
-            UiTelemetry.tag(details, "browse.row_details");
-            textCol.addView(details, new LinearLayout.LayoutParams(-2, -2));
+            // The armed row's › at its end, inside the same height: it opens the page (as a hold does).
+            TextView go = sp(t.text(this, ItemPage.OPEN_GLYPH, Type.TITLE, t.ink, false), ItemPage.SECONDARY_SP + 5);
+            go.setGravity(Gravity.CENTER);
+            go.setBackground(t.pressable(null));
+            go.setContentDescription(poster ? "Open season" : "Details");
+            go.setOnClickListener(v -> { action(poster ? "open_season" : "open_episode"); openDetail(n, poster ? "season" : "episode", null); });
+            UiTelemetry.tag(go, "browse.row_details");
+            row.addView(go, new LinearLayout.LayoutParams(dp(40), rowH - 2 * dp(ItemPage.ROW_PAD_DP)));
         }
-        // Centred on the picture: its length or state and its number are the picture's badges.
-        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1));
         if (open) {
             // Armed: the accent at 12 % and a 2 dp accent bar on its start edge.
             android.graphics.drawable.LayerDrawable armedLook = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
@@ -3218,7 +3214,7 @@ public final class BrowseActivity extends Activity {
         armedId = id;
         action("arm");
         if (focusLayout != null) stopFocus("armed");
-        android.transition.TransitionManager.beginDelayedTransition(results, new android.transition.AutoTransition().setDuration(150));
+        // Arming is no layout change (rows are one height, phone 370): the highlight moves, nothing animates open.
         if ("season".equals(kind)) seasonButton(); else showArmed();
         keyed.show(new ArrayList<>(rows));
         fillHeader();

@@ -3449,13 +3449,19 @@ One screen, `BrowseActivity` (not exported), in three modes:
     the first episode). On a 411 × 915 dp phone at least 3 rows show (`listViewportDp`).
   - **Rows** (`mediaRow`): the still 96 × 54 dp (a show's season: its poster 44 × 66 dp) with the
     episode number as a top-left 12 sp badge and its length or state ("32 min", "5 min left",
-    "✓ 32 min"; a season: "8 ep", "✓ 8 ep") bottom-right, a 2 dp place line; then one text,
-    "Title • description" (title 15 sp ink, description 13 sp secondary), at most 3 lines. The
+    "✓ 32 min"; a season: "8 ep", "✓ 8 ep") bottom-right, a 2 dp place line. Beside it, top-aligned
+    with the picture, the title (15 sp ink, 2 lines at most) and under it the description (13 sp
+    secondary) in the lines left in the box (`RowWords`, `ItemPage.RowFit`), both ending in an
+    ellipsis. **Every row is one height** (phone 370): the picture and 4 dp above and below
+    (`ItemPage.rowHeightDp`: 62 dp for an episode, 74 dp for a season), armed or not, one word or
+    forty. Lines are cut by count from the box height, and the row never grows. The
     description is the list route's `summary` (`episodeDescription` when that is empty). TalkBack:
     "Episode 12, Title, 5 minutes left. Description".
   - **Arming**: a tap on a row **arms** it (it opens nothing): accent at 12 % with a 2 dp accent
-    bar at its start edge, one row at a time; it opens in place (150 ms) to its whole description
-    and **Details ›** (a show's season: **Open season ›**, 13 sp, 48 dp). The button follows it:
+    bar at its start edge, the bold title, and a **›** at the row's end (40 dp wide, the row's height)
+    that opens the episode's page (a show's season: the season's page), one row at a time. Arming
+    is no layout change: no Details line, no expand animation, so the highlight moves with zero
+    shift. `browse.frame` logs the "armed row" with its height beside the first row. The button follows it:
     "Play 3 · 4 min", "Resume 3 · 2 min left", "Play again 3" (from 0) (`ItemPage.armed`); on a
     show "Play <season>". A long-press opens the row's page. On open the armed row is the
     button's own (resume, else the next not watched, else the first); arming is not kept past the

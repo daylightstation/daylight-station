@@ -449,15 +449,45 @@ public class ItemPageTest {
         assertEquals(0.25f, p.inProgressShare(), 0.001f);
     }
 
-    // ── a row: title • description, badges ──
+    // ── a row: a fixed box, the title then its description, cut by lines ──
 
-    @Test public void aRowsTextIsTheTitleThenItsDescription() {
-        ItemPage.RowText r = ItemPage.rowText("The Goal", "An  introductory\nsession.");
-        assertEquals("The Goal \u2022 An introductory session.", r.text);
-        assertEquals(8, r.titleEnd);
-        assertEquals("The Goal", ItemPage.rowText("The Goal", "").text);
-        assertEquals(3, ItemPage.ROW_LINES);
-        assertTrue("three 15 sp lines fit the still", 3 * ItemPage.ROW_TEXT_LINE_DP <= ItemPage.THUMB_H_DP);
+    /**
+     * phone 370: every row is the picture's height and its padding, armed or not, whatever its words. The title takes
+     * two lines at most; the description fills the lines left in the box. Nothing grows the row.
+     */
+    @Test public void aRowIsOneHeightWhateverItsWordsOrArming() {
+        assertEquals(54 + 2 * 4, ItemPage.rowHeightDp(false));
+        assertEquals(66 + 2 * 4, ItemPage.rowHeightDp(true));
+        for (boolean poster : new boolean[] { false, true }) {
+            for (int titleLines : new int[] { 1, 2, 6 }) {
+                ItemPage.RowFit f = ItemPage.RowFit.of(poster, titleLines, 18, 16);
+                assertEquals("one word or forty: the row's height", ItemPage.rowHeightDp(poster), f.heightDp);
+                assertTrue(f.titleLines <= 2);
+                assertTrue("the words stay inside the box",
+                        f.titleLines * 18 + f.descriptionLines * 16 <= ItemPage.rowHeightDp(poster) - 2 * ItemPage.ROW_PAD_DP);
+            }
+        }
+        ItemPage.RowFit one = ItemPage.RowFit.of(false, 1, 18, 16);
+        assertEquals(1, one.titleLines);
+        assertEquals("a one-line title leaves two description lines", 2, one.descriptionLines);
+        ItemPage.RowFit forty = ItemPage.RowFit.of(false, 6, 18, 16);
+        assertEquals(2, forty.titleLines);
+        assertEquals(1, forty.descriptionLines);
+        assertEquals("a season's taller box", 3, ItemPage.RowFit.of(true, 1, 18, 16).descriptionLines);
+        assertEquals(0, ItemPage.descriptionLines(30, 36, 16));
+        assertEquals(0, ItemPage.descriptionLines(54, 18, 0));
+    }
+
+    /** The armed row is the same row: no Details line, no lines let loose; a › at its end opens it. */
+    @Test public void armingIsNoLayoutChange() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/BrowseActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        int at = src.indexOf("private View mediaRow(");
+        String row = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue(row.contains("ItemPage.rowHeightDp(poster)"));
+        assertFalse("no Details line under the armed row", row.contains("detailsLink"));
+        assertFalse("no row grows when armed", row.contains("if (!open)"));
+        assertEquals("›", ItemPage.OPEN_GLYPH);
     }
 
     @Test public void talkBackReadsTheNumberTitleStateAndDescription() {
@@ -500,8 +530,6 @@ public class ItemPageTest {
 
     @Test public void aShowsButtonNamesTheArmedSeason() {
         assertEquals("Play How to Talk to Kids", ItemPage.seasonOfShow("How to Talk to Kids").headLong);
-        assertEquals("Open season \u203A", ItemPage.detailsLink(true));
-        assertEquals("Details \u203A", ItemPage.detailsLink(false));
     }
 
     @Test public void backReadsWhereItGoes() {
