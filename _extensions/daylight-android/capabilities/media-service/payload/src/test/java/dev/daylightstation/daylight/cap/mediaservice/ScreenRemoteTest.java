@@ -331,7 +331,7 @@ public class ScreenRemoteTest {
         remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1")
                 .put("startSeconds", 61).put("replace", true).put("moveId", id));
         assertEquals("GET https://home.example/api/v1/device/tablet/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
-                + "&startSeconds=61&clearRest=true&moveId=" + id, calls.get(0));
+                + "&startSeconds=61&clearRest=true&moveId=" + id + "&moveFromName=Phone", calls.get(0));
         remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause").put("moveId", id));
         String call = calls.get(1);
         assertTrue(call, call.startsWith("POST https://home.example/api/v1/device/office-tv/session/transport "));
@@ -340,6 +340,69 @@ public class ScreenRemoteTest {
         assertFalse("no move, no id", calls.get(2).contains("moveId"));
         remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1"));
         assertFalse(calls.get(3).contains("moveId"));
+    }
+
+    /** move.mjs: the target's load names the source and carries the item's title and picture (a path on home). */
+    @Test public void aMovesLoadNamesItsSourceAndItsItem() throws Exception {
+        String id = "3f2a6c1e-8b4d-4e2a-9c1f-0a1b2c3d4e5f";
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1").put("moveId", id)
+                .put("moveFrom", "office-tv").put("moveFromName", "Office Screen").put("title", "Lecture 12 & more")
+                .put("thumbnail", "https://home.example/api/v1/display/plex/1"));
+        assertEquals("GET https://home.example/api/v1/device/tablet/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
+                + "&moveId=" + id + "&moveFrom=office-tv&moveFromName=Office+Screen&title=Lecture+12+%26+more"
+                + "&thumbnail=%2Fapi%2Fv1%2Fdisplay%2Fplex%2F1", calls.get(0));
+        // From this phone: no moveFrom sent, so the payload names it (its device id and its remote name).
+        ScreenRemote self = new ScreenRemote(http, path -> "https://home.example" + path, () -> "KC's Phone", () -> "cmd-2").withSelf(() -> "phone");
+        self.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1").put("moveId", id));
+        assertTrue(calls.get(1), calls.get(1).endsWith("&moveId=" + id + "&moveFrom=phone&moveFromName=KC%27s+Phone"));
+    }
+
+    /** A bad name, id, title or picture is dropped alone (the contract's rule); the move and the command go on. */
+    @Test public void aMovesBadKeysAreDroppedAlone() throws Exception {
+        String id = "3f2a6c1e-8b4d-4e2a-9c1f-0a1b2c3d4e5f";
+        StringBuilder longName = new StringBuilder();
+        for (int i = 0; i < 81; i++) longName.append('x');
+        StringBuilder longTitle = new StringBuilder();
+        for (int i = 0; i < 250; i++) longTitle.append('t');
+        for (String thumb : new String[] { "file:///sdcard/a.jpg", "https://evil.example/api/v1/x.png", "//evil.example/api/x",
+                "/api/v1/a b.png", "content://media/1", "/elsewhere/x.png" }) {
+            calls.clear();
+            remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1").put("moveId", id)
+                    .put("moveFrom", "../etc").put("moveFromName", longName.toString()).put("title", longTitle.toString()).put("thumbnail", thumb));
+            String call = calls.get(0);
+            assertTrue(call, call.contains("&moveId=" + id));
+            assertFalse(thumb, call.contains("thumbnail="));
+            assertFalse(call.contains("moveFrom="));
+            assertFalse(call.contains("moveFromName="));
+            assertTrue("a long title is cut to 200", call.contains("&title=" + longTitle.substring(0, 200)) && !call.contains(longTitle.substring(0, 201)));
+        }
+        calls.clear();
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1").put("moveId", id)
+                .put("moveFromName", "Office\nScreen").put("title", "a\u0000b"));
+        assertFalse(calls.get(0).contains("moveFromName="));
+        assertFalse(calls.get(0).contains("title="));
+    }
+
+    /** move.mjs: the source's pause says where the item goes (moveTo, moveToName); bad ones are dropped alone. */
+    @Test public void aMovesPauseNamesItsTarget() throws Exception {
+        String id = "3f2a6c1e-8b4d-4e2a-9c1f-0a1b2c3d4e5f";
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause")
+                .put("moveId", id).put("moveTo", "tablet").put("moveToName", "Tablet"));
+        String call = calls.get(0);
+        JSONObject sent = new JSONObject(call.substring(call.indexOf('{')));
+        assertEquals(id, sent.getString("moveId"));
+        assertEquals("tablet", sent.getString("moveTo"));
+        assertEquals("Tablet", sent.getString("moveToName"));
+        assertFalse("a pause names no source", sent.has("moveFrom"));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause")
+                .put("moveId", id).put("moveTo", "Bad Id").put("moveToName", "T\tab"));
+        JSONObject bad = new JSONObject(calls.get(1).substring(calls.get(1).indexOf('{')));
+        assertEquals(id, bad.getString("moveId"));
+        assertFalse(bad.has("moveTo"));
+        assertFalse(bad.has("moveToName"));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause")
+                .put("moveTo", "tablet"));
+        assertFalse("no moveId: no move keys", calls.get(2).contains("moveTo"));
     }
 
     @Test(expected = IllegalArgumentException.class)

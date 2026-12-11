@@ -162,7 +162,8 @@ public final class MediaServiceCapability implements Capability {
         // Media calls (resolve, browse, progress) give up quickly both ways; the inbox's long poll
         // and the screen remote keep the ordinary read timeout.
         if (api == null) api = new BackendMediaApi(backend, BackendHttp.fast(clientDevice, CONNECT_MS, READ_MS_MEDIA));
-        if (screens == null) screens = new ScreenRemote(http, backend::url, () -> (String) core.settings().get(REMOTE_NAME));
+        if (screens == null) screens = new ScreenRemote(http, backend::url, () -> (String) core.settings().get(REMOTE_NAME))
+                .withSelf(core::deviceId);
         if (intake == null) intake = new IntakeRemote(http, backend::url);
         if (clock == null) clock = System::currentTimeMillis;
         // The tabs a car shows: "Label=target;Label=target", a target being recent,

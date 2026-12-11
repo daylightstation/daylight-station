@@ -391,8 +391,8 @@ final class ScreenRemote {
                 }
                 path = "/transport";
                 body.put("origin", origin());
-                String move = moveId(request);
-                if (!move.isEmpty()) body.put("moveId", move);
+                // A Move's pause of its source: its id and where it goes (shared/contracts/media/move.mjs).
+                for (java.util.Map.Entry<String, String> k : moveKeys(request, "moveTo", "moveToName").entrySet()) body.put(k.getKey(), k.getValue());
                 break;
             }
             case "queue": {
@@ -484,6 +484,82 @@ final class ScreenRemote {
         return id;
     }
 
+    /** move.mjs's NAME_MAX: a device id or a display name longer than this is dropped. */
+    static final int MOVE_NAME_MAX = 80;
+    /** An item's title on a Move's load: at most this long, cut, never refused. */
+    static final int MOVE_TITLE_MAX = 200;
+    /** A thumbnail is a path on home ("/api/v1/…"), at most this long. */
+    static final int MOVE_THUMB_MAX = 500;
+
+    /** This phone as a Move's source: its device id (null: not known), set by the capability. */
+    private Supplier<String> self = () -> null;
+
+    ScreenRemote withSelf(Supplier<String> deviceId) {
+        self = deviceId == null ? () -> null : deviceId;
+        return this;
+    }
+
+    /**
+     * A Move's keys of a request, in order, validated (shared/contracts/media/move.mjs, pickMoveParams): no moveId,
+     * none at all; a malformed moveId is refused (a bug here); any other key that is not usable is dropped alone, as
+     * the contract drops it, and the command still runs. {@code moveFrom} / {@code moveFromName} left out are this
+     * phone (its device id and the name a screen's notes use). Keys: moveFrom and moveTo (a device id), moveFromName
+     * and moveToName (at most 80 characters, no control characters), title (cut at 200), thumbnail (a path on home,
+     * or home's own URL made a path; anything else is dropped: a local file or another host never leaves).
+     */
+    java.util.LinkedHashMap<String, String> moveKeys(JSONObject request, String... keys) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        String id = moveId(request);
+        if (id.isEmpty()) return out;
+        out.put("moveId", id);
+        for (String key : keys) {
+            String v = request.optString(key, "").trim();
+            if (v.isEmpty() && key.equals("moveFrom")) v = nz(self.get()).trim();
+            if (v.isEmpty() && key.equals("moveFromName") && !request.has("moveFrom")) v = nz(name.get()).trim();
+            String ok;
+            switch (key) {
+                case "moveFrom": case "moveTo":
+                    ok = v.length() <= MOVE_NAME_MAX && (ID.matcher(v).matches() || BROWSER.matcher(v).matches()) ? v : "";
+                    break;
+                case "moveFromName": case "moveToName":
+                    ok = v.length() <= MOVE_NAME_MAX && plain(v) ? v : "";
+                    break;
+                case "title":
+                    ok = plain(v) ? (v.length() > MOVE_TITLE_MAX ? v.substring(0, MOVE_TITLE_MAX).trim() : v) : "";
+                    break;
+                case "thumbnail":
+                    ok = homePath(v);
+                    break;
+                default:
+                    throw new IllegalArgumentException(key);
+            }
+            if (!ok.isEmpty()) out.put(key, ok);
+        }
+        return out;
+    }
+
+    /** No control characters (a name or title goes on a card as text). */
+    private static boolean plain(String v) {
+        for (int i = 0; i < v.length(); i++) if (Character.isISOControl(v.charAt(i))) return false;
+        return true;
+    }
+
+    /** A thumbnail as a path on home: "/api/v1/…", or home's own URL with its origin cut; "" for anything else. */
+    private String homePath(String v) {
+        if (v.isEmpty()) return "";
+        String root;
+        try { root = url.apply("/"); } catch (RuntimeException noBackend) { root = null; }
+        if (root != null && root.endsWith("/") && root.length() > 1 && v.startsWith(root)) v = v.substring(root.length() - 1);
+        if (!v.startsWith("/api/") || v.length() > MOVE_THUMB_MAX) return "";
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c <= ' ' || c == '#' || c == '\\' || c > '~') return "";
+        }
+        return v;
+    }
+
+    private static String nz(String s) { return s == null ? "" : s; }
+
     /** A content id the load route takes: a source, a colon, then the source's own id. */
     static final Pattern CONTENT = Pattern.compile("[a-z][a-z0-9_-]{0,31}:[^\\s?&#]{1,200}");
 
@@ -519,8 +595,9 @@ final class ScreenRemote {
         // the item's queue from /queue and replaces its own), never puts the moved item in front of it.
         if (request.optBoolean("replace", false)) q.append("&clearRest=true");
         // A Move's id: the target's screen logs the same id as this phone and the source (the backend passes it on).
-        String move = moveId(request);
-        if (!move.isEmpty()) q.append("&moveId=").append(move);
+        // With its source and the item's title and picture, so the target's card has them at once (move.mjs).
+        for (java.util.Map.Entry<String, String> k : moveKeys(request, "moveFrom", "moveFromName", "title", "thumbnail").entrySet())
+            q.append('&').append(k.getKey()).append('=').append(java.net.URLEncoder.encode(k.getValue(), "UTF-8"));
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));

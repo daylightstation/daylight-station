@@ -5526,6 +5526,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** As above, for a Move ({@code moveId}, MoveState): the id rides the load, and the Move takes the answer. */
     private void startOnScreen(String[] load, boolean shuffle, String title, String art, boolean longForm,
                                long atMs, float rate, boolean paused, String moveId) {
+        startOnScreen(load, shuffle, title, art, longForm, atMs, rate, paused, moveId, "", "");
+    }
+
+    /** As above, with the Move's source ({@code moveFrom}, {@code moveFromName}: a screen's id and name) on the load. */
+    private void startOnScreen(String[] load, boolean shuffle, String title, String art, boolean longForm,
+                               long atMs, float rate, boolean paused, String moveId, String moveFrom, String moveFromName) {
         final String device = target, name = targetName;
         final Starting mine = new Starting(device, "", title, "", art, SystemClock.elapsedRealtime());
         mine.longForm = longForm;
@@ -5553,7 +5559,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 }
                 JSONObject request = ScreenCommands.load(device, sent[0], sent[1], shuffle, sent[2]);
                 if (atMs >= 0) request = ScreenCommands.handedOff(request, atMs, rate, paused);
-                request = ScreenCommands.withMove(request, moveId);
+                request = ScreenCommands.moveLoad(request, moveId, moveFrom, moveFromName, title, art);
                 if (!moveId.isEmpty()) {
                     // Try again sends this very load again, with the same id.
                     final JSONObject built = request;
@@ -6293,11 +6299,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 String from = target, fromName = targetName;
                 String moveId = MoveState.newId();
                 note("move.tap", "moveId", moveId, "act", "relay", "from", from, "to", id);
-                pauseScreen(from, moveId);
+                pauseScreen(from, moveId, id, label);
                 // The view goes to the target at once, in this same turn: the header never shows the source again.
                 switchTo(id, label, snapshot);
                 beginMove(moveId, from, fromName, id, label, TextIds.leafCanonical(content), at, duration, paused);
-                startOnScreen(new String[] { "play", content, "" }, false, title, art, longItem, at, rate, paused, moveId);
+                startOnScreen(new String[] { "play", content, "" }, false, title, art, longItem, at, rate, paused, moveId, from, fromName);
                 holdForMove();
                 return;
             }
@@ -6306,12 +6312,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** A Move's source paused, with the Move's id on the pause; move.source-paused says whether the screen took it. */
-    private void pauseScreen(String device, String moveId) {
+    private void pauseScreen(String device, String moveId, String toId, String toName) {
         io.execute(() -> {
             boolean ok = false;
             String code = "";
             try {
-                JSONObject reply = new JSONObject(media.screenCommand(ScreenCommands.playWhenReady(device, false, moveId), PlayBudget.SCREEN_MS));
+                JSONObject reply = new JSONObject(media.screenCommand(ScreenCommands.movePause(device, moveId, toId, toName), PlayBudget.SCREEN_MS));
                 ok = reply.optBoolean("accepted", false);
                 code = reply.optString("code", "");
             } catch (Exception failed) {

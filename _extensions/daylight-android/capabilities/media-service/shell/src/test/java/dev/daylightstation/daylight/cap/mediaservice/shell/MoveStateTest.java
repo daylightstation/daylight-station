@@ -163,10 +163,32 @@ public class MoveStateTest {
         // Both moves carry it in the activity: the hand-off (QueueVerbs) and the relay (startOnScreen + pauseScreen).
         String src = activity();
         assertTrue(src.contains("QueueVerbs.handOff(this, id, media, justItem, moveId,"));
-        assertTrue(src.contains("pauseScreen(from, moveId);"));
-        assertTrue(src.contains("request = ScreenCommands.withMove(request, moveId);"));
+        assertTrue(src.contains("pauseScreen(from, moveId, id, label);"));
+        assertTrue(src.contains("request = ScreenCommands.moveLoad(request, moveId, moveFrom, moveFromName, title, art);"));
+        assertTrue(src.contains("ScreenCommands.movePause(device, moveId, toId, toName)"));
         String verbs = new String(Files.readAllBytes(Paths.get(SRC + "QueueVerbs.java")), StandardCharsets.UTF_8);
-        assertTrue(verbs.contains("ScreenCommands.withMove(ScreenCommands.handedOff("));
+        assertTrue(verbs.contains("ScreenCommands.moveLoad(ScreenCommands.handedOff("));
+    }
+
+    /** move.mjs's keys: the source and the item's title and picture on the load; the target on the pause. */
+    @Test public void theMoveKeysOfEachCommand() throws Exception {
+        String id = MoveState.newId();
+        JSONObject load = ScreenCommands.moveLoad(ScreenCommands.load("tablet", "play", "plex:1", false), id,
+                "office-tv", "Office", "Lecture 12", "https://home.example/api/v1/display/plex/1");
+        assertEquals(id, load.getString("moveId"));
+        assertEquals("office-tv", load.getString("moveFrom"));
+        assertEquals("Office", load.getString("moveFromName"));
+        assertEquals("Lecture 12", load.getString("title"));
+        assertEquals("https://home.example/api/v1/display/plex/1", load.getString("thumbnail"));
+        JSONObject fromPhone = ScreenCommands.moveLoad(ScreenCommands.load("tablet", "play", "plex:1", false), id, "", "", "", "");
+        assertFalse("this phone: the payload names it", fromPhone.has("moveFrom"));
+        assertFalse(fromPhone.has("title"));
+        assertFalse("no Move: nothing of one", ScreenCommands.moveLoad(ScreenCommands.load("t", "play", "plex:1", false), "", "a", "b", "c", "d").has("moveFrom"));
+        JSONObject pause = ScreenCommands.movePause("office-tv", id, "tablet", "Tablet");
+        assertEquals("pause", pause.getString("action"));
+        assertEquals(id, pause.getString("moveId"));
+        assertEquals("tablet", pause.getString("moveTo"));
+        assertEquals("Tablet", pause.getString("moveToName"));
     }
 
     /** Idle and moving lay out the same: the bar is no row and only turns VISIBLE / INVISIBLE; the line is the reserved one. */
@@ -192,7 +214,7 @@ public class MoveStateTest {
     /** After a Move tap the view is the target's at once, in the same turn: never the old device's header. */
     @Test public void nowPlayingNeverShowsTheSourcesHeaderAfterAMoveTap() throws Exception {
         String src = activity();
-        String body = between(src, "private void move(DeviceSurface.Act act,", "private void pauseScreen(String device, String moveId)");
+        String body = between(src, "private void move(DeviceSurface.Act act,", "private void pauseScreen(String device, String moveId, String toId, String toName)");
         for (String act : new String[] { "case HAND_OFF:", "case RELAY:" }) {
             String c = between(body, act, "return;\n            }");
             int view = c.indexOf("switchTo(id, label, snapshot);");
