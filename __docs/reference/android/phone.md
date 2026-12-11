@@ -1345,7 +1345,11 @@ so the timeline and the transport stay in the same thumb zone when playback move
   path), and the chip then measures the screen against it.
 - **The bottom row.** Four even controls in the same place on both: **Queue**, **Speed**,
   **Quality**, **⋮**. Quality reads Auto, a fixed rung ("480p"), Audio only, or amber
-  "480p ↓" after an automatic step down, and opens the quality sheet (`QualityChip`). A screen
+  "480p ↓" after an automatic step down, and opens the quality sheet (`QualityChip`). When the step
+  down happens, a short bar over the transport says **Auto switched to 480p** with **Keep 720p**
+  for 6 s (`StepDownPrompt`, once per step, not for a step older than 6 s when Now playing
+  opens; the queue snackbar's bar). Keep is the sheet's Keep row (`ContextQuality.ACTION_CHOOSE`
+  `keep`), which the sheet goes on offering after the bar has gone. A screen
   does not report its quality, so there it reads **Auto** and is not pressable (TalkBack: "Office
   Screen doesn't report it"). A book has no Quality chip (Queue, Speed, ⋮). Music keeps its icon
   row (queue, lyrics, shuffle, ⋮, repeat).

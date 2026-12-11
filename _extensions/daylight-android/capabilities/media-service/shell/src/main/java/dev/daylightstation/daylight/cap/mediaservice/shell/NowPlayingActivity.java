@@ -1134,6 +1134,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void renderQualityBadge() {
         if (qualityBadge == null) return;
         renderQualityChip();
+        promptStepDown();
         // The chip row's Quality chip says it there; the badge beside the times is for the icon row only.
         String text = chipMode ? "" : qualityBadgeText();
         if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
@@ -5498,6 +5499,37 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         sheet.show();
     }
 
+    /** Once per automatic step down: "Auto switched to 480p" with Keep 720p, for 6 s (StepDownPrompt). */
+    private final StepDownPrompt stepDownPrompt = new StepDownPrompt();
+
+    /** This phone's video stepped down a moment ago: the short message over the transport, its Keep the sheet's. */
+    private void promptStepDown() {
+        MediaController c = controller;
+        if (c == null || remote() || !isVideo()) return;
+        ContextQuality q = DaylightMediaService.qualityNow();
+        MediaItem item = c.getCurrentMediaItem();
+        if (q == null || item == null) return;
+        java.util.List<Long> steps = q.stepsAt();
+        long ago = steps.isEmpty() ? Long.MAX_VALUE : SystemClock.elapsedRealtime() - steps.get(steps.size() - 1);
+        String to = ContextQuality.qualityId(q.playing());
+        StepDownPrompt.Shown shown = stepDownPrompt.check(item.mediaId, q.steppedDown(), steps.size(), ago,
+                to == null ? "" : to, q.keepLabelQuality());
+        if (shown == null) return;
+        note("player.quality-stepped", "to", to, "keep", q.keepLabelQuality());
+        QueueSnackbar.show(this, shown.words, shown.action, "quality.keep", () -> sendQuality(QualityRows.KEEP));
+    }
+
+    /** A quality choice for this phone's session (ContextQuality.ACTION_CHOOSE): a rung, Auto, Audio only, or Keep. */
+    private void sendQuality(String id) {
+        Bundle args = new Bundle();
+        args.putString(ContextQuality.ARG_QUALITY, id);
+        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
+        MediaController now = controller;
+        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
+        note("player.quality", "quality", id);
+        main.postDelayed(this::render, 300);
+    }
+
     /**
      * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
      * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
@@ -5514,15 +5546,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
             final String id = row.id;
             sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
-                    row.label, row.checked ? "Chosen" : row.detail, () -> {
-                        Bundle args = new Bundle();
-                        args.putString(ContextQuality.ARG_QUALITY, id);
-                        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
-                        MediaController now = controller;
-                        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
-                        note("player.quality", "quality", id);
-                        main.postDelayed(this::render, 300);
-                    });
+                    row.label, row.checked ? "Chosen" : row.detail, () -> sendQuality(id));
         }
         sheet.show();
     }
