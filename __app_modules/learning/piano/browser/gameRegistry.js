@@ -107,6 +107,9 @@ const GAME_REGISTRY = {
   'tiles-2048': {
     label: '2048', icon: 'game-2048', status: 'released', family: 'bound-action',
     exerciseGate: true,
+    // Shows the day's clocks and its own low-time warning (GameBudgetContext),
+    // so the host's warning chip would only cover its score row.
+    showsGameBudget: true,
     component: () => importWithReload(() => import('./Piano2048/Piano2048.jsx')),
     hook: () => importWithReload(() => import('./Piano2048/use2048Game.js')),
     layout: 'replace',

@@ -19,6 +19,10 @@ export default function ParentAreaGate({ area = 'games', children }) {
   const navigate = useNavigate();
   const locked = Boolean(unlocks) && unlocks.ready && unlocks.gamesLocked(currentUser) && !unlocks.isUnlocked(area);
   const askedFor = useRef(null);
+  // Leaving the area (Lock goes home, another route) takes its pad away with it.
+  const dismissRef = useRef(null);
+  dismissRef.current = unlocks?.dismissUnlock;
+  useEffect(() => () => dismissRef.current?.(area), [area]);
   useEffect(() => {
     if (!locked) { askedFor.current = null; return; }
     if (askedFor.current === currentUser) return;

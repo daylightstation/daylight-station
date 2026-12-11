@@ -143,15 +143,60 @@ describe('earned budget credits', () => {
   });
 });
 
-describe('balanceFor — misconfiguration must be loud, never silently unlimited', () => {
-  it('throws when the learner has no override and dailyMinutes is missing', () => {
-    const cfg = { deviceDailyMinutes: 120, users: {} };
-    expect(() => balanceFor(emptyDay('2026-08-27'), cfg, 'kid_b')).toThrow('dailyMinutes');
+describe('balanceFor — null is no limit, the rule can be switched off, a typo stays loud', () => {
+  const spent = (seconds, learner = 'kid_a') => {
+    const day = emptyDay('2026-08-27');
+    day.learners[learner] = { totalSeconds: seconds };
+    day.device.totalSeconds = seconds + 100;
+    return day;
+  };
+
+  it('a missing or null dailyMinutes is no limit for the child, and the time is still counted', () => {
+    for (const cfg of [{ enabled: true, deviceDailyMinutes: 120 }, { enabled: true, dailyMinutes: null, deviceDailyMinutes: 120 }]) {
+      const b = balanceFor(spent(600), cfg, 'kid_a');
+      expect(b).toMatchObject({
+        learnerLimited: false, learnerSecondsLeft: null, deviceSecondsLeft: 120 * 60 - 700,
+        secondsLeft: 120 * 60 - 700, learnerSecondsToday: 600, deviceSecondsToday: 700, limited: true,
+      });
+    }
   });
 
-  it('throws when deviceDailyMinutes is missing', () => {
-    const cfg = { dailyMinutes: 45, users: {} };
-    expect(() => balanceFor(emptyDay('2026-08-27'), cfg, 'kid_b')).toThrow('deviceDailyMinutes');
+  it('a missing or null deviceDailyMinutes is no device cap', () => {
+    const b = balanceFor(spent(600), { enabled: true, dailyMinutes: 45, deviceDailyMinutes: null }, 'kid_a');
+    expect(b).toMatchObject({ deviceLimited: false, deviceSecondsLeft: null, secondsLeft: 45 * 60 - 600, limited: true });
+  });
+
+  it('nothing set is no limit at all, and still says what was played today', () => {
+    expect(balanceFor(spent(600), { enabled: true }, 'kid_a')).toEqual({
+      limited: false, learnerLimited: false, deviceLimited: false,
+      learnerSecondsLeft: null, deviceSecondsLeft: null, secondsLeft: null,
+      learnerSecondsToday: 600, deviceSecondsToday: 700,
+    });
+  });
+
+  it('enabled:false (or no gameLimit block) switches the rule off for everyone', () => {
+    const cfg = { enabled: false, dailyMinutes: 45, deviceDailyMinutes: 120 };
+    expect(balanceFor(spent(9000), cfg, 'kid_a')).toMatchObject({ limited: false, secondsLeft: null, learnerSecondsToday: 9000 });
+    expect(balanceFor(spent(9000), {}, 'kid_a')).toMatchObject({ limited: false, secondsLeft: null });
+  });
+
+  it('a child can be taken off the rule, or given no limit, while the others keep theirs', () => {
+    const cfg = {
+      enabled: true, dailyMinutes: 45, deviceDailyMinutes: 120,
+      users: { parent: { enabled: false }, teen: { dailyMinutes: null }, kid_a: { dailyMinutes: 30 } },
+    };
+    expect(balanceFor(spent(9000, 'parent'), cfg, 'parent')).toMatchObject({ limited: false, secondsLeft: null });
+    // Unlimited for the child, but the device cap still stands for them.
+    expect(balanceFor(spent(600, 'teen'), cfg, 'teen')).toMatchObject({ learnerLimited: false, deviceLimited: true, secondsLeft: 120 * 60 - 700 });
+    expect(balanceFor(spent(600), cfg, 'kid_a').learnerSecondsLeft).toBe(30 * 60 - 600);
+    expect(balanceFor(spent(600, 'kid_b'), cfg, 'kid_b').learnerSecondsLeft).toBe(45 * 60 - 600);
+  });
+
+  it('a value that is set but not a positive number is still a loud config error', () => {
+    expect(() => balanceFor(emptyDay('2026-08-27'), { enabled: true, dailyMinutes: -5 }, 'kid_b')).toThrow('dailyMinutes');
+    expect(() => balanceFor(emptyDay('2026-08-27'), { enabled: true, dailyMinutes: '45' }, 'kid_b')).toThrow('dailyMinutes');
+    expect(() => balanceFor(emptyDay('2026-08-27'), { enabled: true, deviceDailyMinutes: 0 }, 'kid_b')).toThrow('deviceDailyMinutes');
+    expect(() => balanceFor(emptyDay('2026-08-27'), { enabled: true, users: { kid_b: { dailyMinutes: 'x' } } }, 'kid_b')).toThrow('dailyMinutes');
   });
 });
 

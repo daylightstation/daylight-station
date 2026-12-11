@@ -4,6 +4,7 @@ import { ApprovalSteps } from '../../services/ApprovalSteps.mjs';
 import { RequestLocks } from '../../services/RequestLocks.mjs';
 import { RaiseApprovalRequest } from '../RaiseApprovalRequest.mjs';
 import { DecideApprovalRequest } from '../DecideApprovalRequest.mjs';
+import { WithdrawApprovalRequest } from '../WithdrawApprovalRequest.mjs';
 import { EscalateApprovalRequests } from '../EscalateApprovalRequests.mjs';
 import { ExpireApprovalRequests } from '../ExpireApprovalRequests.mjs';
 import { PublishDailyBaselines } from '../PublishDailyBaselines.mjs';
@@ -57,6 +58,7 @@ export function buildWorkflow({ overrides = {}, document = null, devices = null,
     clock, store, config, cards, dismissed, announced, published, audit, steps,
     raise: new RaiseApprovalRequest({ store, config, grants, ids, steps, locks }),
     decide: new DecideApprovalRequest({ store, config, steps, locks }),
+    withdraw: new WithdrawApprovalRequest({ store, config, steps, locks }),
     escalate: new EscalateApprovalRequests({ store, config, steps, locks }),
     expire: new ExpireApprovalRequests({ store, config, steps, locks }),
     baselines: new PublishDailyBaselines({ store, config, grants, steps }),

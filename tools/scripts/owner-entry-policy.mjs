@@ -100,6 +100,8 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__capabilities/content-catalog/server/application/proxy/ports/ILibraryMediaBootstrapGateway.mjs': 'application',
   '__capabilities/content-catalog/server/application/proxy/ports/ILibraryMediaStreamGateway.mjs': 'application',
   '__capabilities/content-catalog/server/application/proxy/ports/IProxyAssetCache.mjs': 'application',
+  '__capabilities/content-catalog/server/application/proxy/ports/IReleasedStreamSessions.mjs': 'application',
+  '__capabilities/content-catalog/server/api/stream.mjs': 'api',
   '__capabilities/content-catalog/server/application/proxy/ports/IProxyMediaRepository.mjs': 'application',
   '__capabilities/content-catalog/server/application/proxy/ports/IDynamicStreamGateway.mjs': 'application',
   '__capabilities/content-catalog/server/application/proxy/ports/ICompositeImageSource.mjs': 'application',

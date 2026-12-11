@@ -3,40 +3,24 @@ import { chessRuleModule } from "../../../../../__capabilities/gaming/portable/r
 import { createCheckpointedLocalAuthority, isResumableSession } from "../../../../../__capabilities/gaming/browser/platform/authority/createCheckpointedLocalAuthority.js";
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { fetchResumableGame } from './chessApi.js';
-import { chooseResumeSource, replayArchivedGame } from './chessResume.js';
+import { replayArchivedGame } from './chessResume.js';
+import {
+  askResumeServer, chooseResumeSource, RESUME_MAX_IDLE_MS, SERVER_ASK_TIMEOUT_MS,
+} from '../game-platform/runtime/resumeChoice.js';
 
 const ACTOR = 'piano-player';
 
 /**
- * How long an unfinished game stays resumable after its last move.
- *
- * The saved session is a reload's safety net — the tablet reloads itself many
- * times a day — not a save slot. It lives in ONE screen's localStorage, so a
- * game left on the office display waits there, invisible from the tablet,
- * until the same player next opens chess on that screen. On 2026-09-27 that
- * was a month: a child who had just left a game on the tablet was handed a
- * different, 30-day-old board, already filed as abandoned, with 739 hours on
- * the clock. Six hours covers an afternoon away; it does not cover tomorrow.
- */
-export const RESUME_MAX_IDLE_MS = 6 * 60 * 60 * 1000;
-
-/**
  * THE SERVER IS THE SOURCE OF TRUTH FOR AN UNFINISHED GAME; this checkpoint is
- * a fast path. On 2026-10-09 the six-hour rule below discarded the only copy
- * of a won position (`chess.resume.stale-discarded {idleMs:45776902}`). The
- * rule now decides only whether the LOCAL checkpoint is used, and only gives
- * way to a server copy that is confirmed to exist — see `chooseResumeSource`.
+ * a fast path. On 2026-10-09 the six-hour rule (`RESUME_MAX_IDLE_MS`, shared in
+ * `resumeChoice.js`) discarded the only copy of a won position
+ * (`chess.resume.stale-discarded {idleMs:45776902}`). The rule now decides only
+ * whether the LOCAL checkpoint is used, and only gives way to a server copy
+ * that is confirmed to exist — see `chooseResumeSource`.
  */
-const SERVER_ASK_TIMEOUT_MS = 3000;
+export { RESUME_MAX_IDLE_MS };
 
-function askServer(fetchResumable, userId) {
-  let timer;
-  const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve({ outcome: 'timeout' }), SERVER_ASK_TIMEOUT_MS); });
-  const ask = Promise.resolve().then(() => fetchResumable(userId))
-    .then((body) => (body ? { outcome: 'answered', body } : { outcome: 'error' }))
-    .catch(() => ({ outcome: 'error' }));
-  return Promise.race([ask, deadline]).finally(() => clearTimeout(timer));
-}
+const askServer = (fetchResumable, userId) => askResumeServer(fetchResumable, userId, SERVER_ASK_TIMEOUT_MS);
 
 let cachedLogger;
 function logger() {

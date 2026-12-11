@@ -202,3 +202,108 @@ test('a solo game has no ladder and no opponent to move', async () => {
 test('dispose tolerates a game with no opponent gateway', () => {
   soloContainer().container.dispose();
 });
+
+// --- Resumable solo games: the server's copy of an unfinished game ---
+// Same slot rules as chess (games/chess/portable/resumeSlot.mjs).
+
+function resumableContainer({ config = {}, now = new Date('2026-12-10T12:00:00Z') } = {}) {
+  const slots = new Map();
+  const archives = [];
+  const clock = { now };
+  const container = new PianoGamesContainer({
+    repository: {
+      saveRecord: async () => true,
+      saveArchive: async (_gameId, segment, record) => { archives.push({ segment, record }); return true; },
+      readConfig: async () => config,
+      readResumeSlot: async (gameId, userId) => slots.get(`${gameId}:${userId}`) ?? null,
+      writeResumeSlot: async (gameId, userId, slot) => { slots.set(`${gameId}:${userId}`, slot); return true; },
+    },
+    boardGameDayService: { record: () => ({ completedGames: 1, counted: true }) },
+    games: { 'tiles-2048': { solo: true, resumable: true }, plain: { solo: true } },
+    now: () => clock.now,
+  });
+  return { container, slots, archives, clock };
+}
+
+const progress = (overrides = {}) => ({
+  game_id: 'run-1', user_id: 'kid', moves: ['left', 'up'], ended_by: 'in_progress', completed: false,
+  ended_at: '2026-12-10T11:59:00Z', board: Array(16).fill(0), score: 4, ...overrides,
+});
+
+test('a progress save is what the next launch resumes, per player', async () => {
+  const { container } = resumableContainer();
+  assert.deepEqual(await container.saveProgress('tiles-2048', progress()), { applied: true, state: 'open' });
+  await container.saveProgress('tiles-2048', progress({ game_id: 'run-2', user_id: 'other', moves: ['down'] }));
+  const mine = await container.resumable('tiles-2048', 'kid');
+  assert.equal(mine.window_days, 3);
+  assert.equal(mine.game.gameId, 'run-1');
+  assert.deepEqual(mine.game.record.moves, ['left', 'up']);
+  assert.equal((await container.resumable('tiles-2048', 'other')).game.gameId, 'run-2');
+  assert.equal((await container.resumable('tiles-2048', 'nobody')).game, null);
+});
+
+test('a guest progress save is not kept', async () => {
+  const { container, slots } = resumableContainer();
+  assert.deepEqual(await container.saveProgress('tiles-2048', progress({ user_id: null })), { applied: false, reason: 'guest' });
+  assert.equal(slots.size, 0);
+});
+
+test('a game that is not resumable has no resume slot', async () => {
+  const { container } = resumableContainer();
+  await assert.rejects(container.saveProgress('plain', progress()), { code: 'resume_unavailable' });
+  await assert.rejects(container.resumable('plain', 'kid'), { code: 'resume_unavailable' });
+});
+
+test('a finished game, once recorded, is never resumed — and still counts as before', async () => {
+  const { container } = resumableContainer();
+  await container.saveProgress('tiles-2048', progress());
+  const result = await container.recordGame('tiles-2048', 'kid', {
+    game_id: 'run-1', completed: true, result: 'loss', moves: ['left', 'up', 'down'],
+  });
+  assert.equal(result.saved, true);
+  assert.deepEqual(result.boardGameDay, { completedGames: 1, counted: true });
+  assert.equal((await container.resumable('tiles-2048', 'kid')).game, null);
+  // A late progress save for the same game must not reopen it.
+  await container.saveProgress('tiles-2048', progress({ moves: ['left', 'up', 'down'] }));
+  assert.equal((await container.resumable('tiles-2048', 'kid')).game, null);
+});
+
+test('an ended (resigned) game is archived and closed, never resumed', async () => {
+  const { container, archives } = resumableContainer();
+  await container.saveProgress('tiles-2048', progress());
+  await container.archiveGame('tiles-2048', 'kid', progress({ ended_by: 'resigned', score: 4, best_tile: 4 }));
+  assert.equal(archives.length, 1);
+  assert.equal(archives[0].record.best_tile, 4);
+  assert.equal((await container.resumable('tiles-2048', 'kid')).game, null);
+});
+
+test('the resume window is the chess one: resume_max_days, default 3', async () => {
+  const { container, clock } = resumableContainer();
+  await container.saveProgress('tiles-2048', progress());
+  clock.now = new Date('2026-12-13T11:00:00Z');
+  assert.equal((await container.resumable('tiles-2048', 'kid')).game.gameId, 'run-1');
+  clock.now = new Date('2026-12-13T13:00:00Z');
+  assert.equal((await container.resumable('tiles-2048', 'kid')).game, null);
+  const custom = resumableContainer({ config: { resume_max_days: 7 } });
+  await custom.container.saveProgress('tiles-2048', progress());
+  custom.clock.now = new Date('2026-12-16T11:00:00Z');
+  assert.equal((await custom.container.resumable('tiles-2048', 'kid')).window_days, 7);
+  assert.equal((await custom.container.resumable('tiles-2048', 'kid')).game.gameId, 'run-1');
+});
+
+test('a slot write that fails never fails the record or the archive', async () => {
+  const { container } = resumableContainer();
+  const failing = new PianoGamesContainer({
+    repository: {
+      saveRecord: async () => true,
+      saveArchive: async () => true,
+      readConfig: async () => ({}),
+      readResumeSlot: async () => { throw new Error('disk'); },
+      writeResumeSlot: async () => true,
+    },
+    games: { 'tiles-2048': { solo: true, resumable: true } },
+  });
+  assert.equal((await failing.recordGame('tiles-2048', 'kid', { game_id: 'x', completed: true, result: 'win', moves: ['up'] })).saved, true);
+  assert.equal(await failing.archiveGame('tiles-2048', 'kid', progress({ ended_by: 'resigned' })), true);
+  assert.ok(container);
+});

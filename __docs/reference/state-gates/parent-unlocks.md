@@ -44,14 +44,31 @@ the selected profile.
 - **The phone** names the parent. The kiosk asks a chosen parent (`approverId`); the approvals
   request's subject is that parent, so only they can decide it, with the device-trust biometric
   key, on a phone they enrolled. The request records the kiosk, the selected user and the areas,
-  works once and expires with the approval.
+  works once and expires with the approval (10 minutes), whether or not the kiosk's pad is still
+  open: approving later unlocks that kiosk for the user who asked, and the kiosk picks it up from
+  its status. A phone approval also clears the code lockout.
+- **The phone is never blocked**: not by the code lockout (that stops digits only), not by an
+  outstanding request, not by one that ran out. There is one outstanding ask per parent per
+  kiosk. The same ask again is the same request. A pending ask is never re-bound: a different
+  user or area withdraws it (approvals `withdraw`, the card is dismissed) and raises a new one,
+  at most every 15 s, so switching users cannot spam a phone.
+- **The card names who and what**: the request's item is "Unlock Games for Sam on the piano"
+  or "Lift the curfew for Sam on the piano", and a self-approved card shows exactly that.
+- **A lockout asks the phones by itself** (a wrong code alone does not): every parent with an
+  enrolled phone gets the approval, under the same rules, so a parent need not walk to the piano.
+- **A code already used** in its 30 s step is answered `used` ("wait for the next code") and
+  counts toward no lockout.
+- **The hour cap**: renewing never passes an hour from the last proof; a fresh code or phone
+  approval starts a new hour. Two minutes before the cap the kiosk shows "Unlocked time ends in
+  m:ss" with "Keep unlocked" (the pad again). Locks are logged as what they are:
+  `piano.parent-unlock.{idle,cap,expired}-lock`.
 
 A parent is a household member whose profile has `type: owner` or a `parent`/`guardian` role.
 
 | Call | Answers |
 |---|---|
-| `GET /api/v1/state-gates/parent-unlock` | `{parents, configured, idleMs, lockedOutUntil, phones: {parentId: ready\|setup\|none}}` |
-| `POST /api/v1/state-gates/parent-unlock {subjectId, deviceId, areas, code}` | `{ok: true, validUntil, areas}`, `{ok: false, reason: wrong\|locked, lockedOutUntil?}`; 403 `NOT_A_MEMBER`, `NOT_A_PARENT` (`games` for a non-parent); 503 `PARENT_CODE_UNAVAILABLE` |
+| `GET /api/v1/state-gates/parent-unlock?deviceId=` | `{parents, configured, idleMs, lockedOutUntil, lockedOutForMs, phones: {parentId: ready\|setup\|none}}`, and with `deviceId` that kiosk's `unlock` (`{subjectId, areas, validUntil, validForMs}` or null) and outstanding `asks` (`[{approverId, expiresAt, enrol}]`). The kiosk follows this as the one truth, every 3 s while its pad is open, every 15 s otherwise |
+| `POST /api/v1/state-gates/parent-unlock {subjectId, deviceId, areas, code}` | `{ok: true, validUntil, areas, capUntil, capForMs}`, `{ok: false, reason: wrong\|used\|locked, lockedOutUntil?, lockedOutForMs?}`; 403 `NOT_A_MEMBER`, `NOT_A_PARENT` (`games` for a non-parent); 503 `PARENT_CODE_UNAVAILABLE` |
 | `POST .../parent-unlock/renew {deviceId}` | Extends the kiosk's unlock; `{ok: false, reason: expired}` otherwise |
 | `POST .../parent-unlock/lock {deviceId, subjectId?, areas?, reason?}` | Publishes `false` for everything open (and what the kiosk names, for a server that restarted) |
 | `POST .../parent-unlock/phone {subjectId, deviceId, areas, approverId, enrol?}` | `{ok: true, requestId, expiresAt}` or `{ok: false, reason: not-enrolled\|already-open\|limit}`; enrol without a right code on that kiosk in the last 2 minutes is 403 `CODE_FIRST` |
@@ -62,12 +79,17 @@ Logs: `state-gates.parent-unlock.{opened, wrong, refused-locked, not-configured,
 ## The phone
 
 Approvals type `parent.presence` in `household/state-gates/approvals.yml`: `approvers: subject`,
-`tier: high` (the biometric key), `grant: handoff`, entitlement `piano.parent-unlock`. The
+`tier: high` (the biometric key), `grant: handoff`, entitlement `piano.parent-unlock`,
+`expires_after: PT10M`, one open request per parent (the default `open_per_subject: 1`). The
 backend hands a verified decision to `ParentUnlocks.phoneApproved`, which checks the request is
 its own, pending, in time, for that kiosk, decided by the asked parent with the biometric key on
 an enrolled phone and key. Enrolments live in `household/state/state-gates/parent-phones.yml`;
-a parent enrols by turning on "Set up my phone" on the pad, entering the code, and approving the
-request that follows on their phone. Without the approvals type no phone is offered.
+right after a right code the pad offers "Set up <parent>'s phone" (one tap) for each parent with a
+capable phone not yet enrolled, and the parent approves the request that follows on their phone.
+The pad shows it through: waiting, "Phone set up" (status re-read) or "Set-up did not finish"
+with Try again; Continue is always there.
+Until one is enrolled the pad says plainly that phone unlock needs setup. Without the approvals
+type no phone is offered.
 
 ## The kiosk
 

@@ -26,6 +26,7 @@ import { GAME_ACHIEVEMENT_RECORDED_EVENT } from '../../../../../../../__capabili
 import GameGate from './GameGate.jsx';
 import { gateAppliesTo, gateConfigForLearner } from './gateScope.js';
 import MatchGateContext from './MatchGateContext.js';
+import GameBudgetContext from './GameBudgetContext.js';
 import { gameSubRouteTarget } from './gameSubRoute.js';
 import usePianoChallengeProfile from '../../../ask/usePianoChallengeProfile.js';
 import { creditPianoChallengeGameTime } from '../../../ask/pianoChallengeEarnedTime.js';
@@ -231,6 +232,8 @@ const BUDGET_LOCK_COPY = {
   },
 };
 
+const METER_REPORTING = new Set(['playing', 'warning', 'idle-paused', 'depleted', 'device-depleted']);
+
 function BudgetLock({ kind }) {
   const { heading, body } = BUDGET_LOCK_COPY[kind];
   return (
@@ -377,8 +380,17 @@ function AuthorizedGameHost({ earlyPass = null }) {
   // 'warning') all fall through to the normal game render below; only an
   // affirmative depletion answer swaps the game for a lock panel.
   const meter = useGameBudgetMeter({
-    learnerId, deviceId, active: config.gameLimit?.enabled === true && !gatePending,
+    // Every match is counted, limit or not: "time today" must be right with no
+    // limit configured (gameLimit.enabled now only decides whether a limit is
+    // ENFORCED — the server answers `limited`). Never while the challenge stands.
+    learnerId, deviceId, active: Boolean(learnerId) && !gatePending,
   });
+  // The day's clocks for the game, once the meter has an answer — never a
+  // made-up "0:00 left" while it is still opening, off, or failed open.
+  const gameBudget = useMemo(() => (!METER_REPORTING.has(meter.state) ? null : {
+    limited: meter.limited, secondsLeft: meter.secondsLeft, todaySeconds: meter.todaySeconds,
+    warn: meter.warn, idleAfterSeconds: meter.idleAfterSeconds,
+  }), [meter.idleAfterSeconds, meter.limited, meter.secondsLeft, meter.state, meter.todaySeconds, meter.warn]);
 
   /**
    * A game reached a match boundary and is asking what happens there.
@@ -519,7 +531,7 @@ function AuthorizedGameHost({ earlyPass = null }) {
     <div className="piano-game-fullscreen">
       {/* Non-blocking: the child keeps playing while low on time. Sits above
           the game but never intercepts input — a countdown, not a wall. */}
-      {meter.warn && (
+      {meter.warn && !entry?.showsGameBudget && (
         <div className="piano-games__budget-warning" role="status">
           {Math.ceil(meter.secondsLeft / 60)} min of game time left
         </div>
@@ -543,21 +555,23 @@ function AuthorizedGameHost({ earlyPass = null }) {
               else (the office screen has no provider) read null and restart
               themselves exactly as they always have. */}
           <MatchGateContext.Provider value={matchGate}>
-            <GameMountWitness gameId={gameId} matchId={matchId} learnerId={learnerId} logger={logger} onMount={onGameMount} />
-            <entry.LazyComponent
-              key={matchId}
-              activeNotes={activeNotes}
-              noteHistory={noteHistory}
-              gameConfig={config.games?.[gameId]}
-              addressingPolicy={addressingPolicy}
-              subRoute={subRoute ?? null}
-              onSubRoute={goSubRoute}
-              currentUser={currentUser}
-              playerName={playerName}
-              onDeactivate={exit}
-              onNoteOn={pressNote}
-              onNoteOff={releaseNote}
-            />
+            <GameBudgetContext.Provider value={gameBudget}>
+              <GameMountWitness gameId={gameId} matchId={matchId} learnerId={learnerId} logger={logger} onMount={onGameMount} />
+              <entry.LazyComponent
+                key={matchId}
+                activeNotes={activeNotes}
+                noteHistory={noteHistory}
+                gameConfig={config.games?.[gameId]}
+                addressingPolicy={addressingPolicy}
+                subRoute={subRoute ?? null}
+                onSubRoute={goSubRoute}
+                currentUser={currentUser}
+                playerName={playerName}
+                onDeactivate={exit}
+                onNoteOn={pressNote}
+                onNoteOff={releaseNote}
+              />
+            </GameBudgetContext.Provider>
           </MatchGateContext.Provider>
         </Suspense>
       </GameBoundary>

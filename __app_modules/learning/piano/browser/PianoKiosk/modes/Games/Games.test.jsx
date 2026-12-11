@@ -23,7 +23,7 @@ const gameBudgetMeter = vi.hoisted(() => vi.fn());
 // one. `probe-game` is an ordinary component registered alongside the real
 // registry (getGameIds is untouched, so the picker is exactly as it was) that
 // counts its own mounts and exposes the context it was handed.
-const probe = vi.hoisted(() => ({ mounts: 0, armed: null, sawContext: false, crash: false, save: null }));
+const probe = vi.hoisted(() => ({ mounts: 0, armed: null, sawContext: false, crash: false, save: null, budget: undefined }));
 const gateProps = vi.hoisted(() => ({ last: null, mounts: 0 }));
 const gatePassResult = vi.hoisted(() => ({ value: { score: 1 } }));
 const log = vi.hoisted(() => {
@@ -57,8 +57,10 @@ vi.mock('../../../gameRegistry.js', async (importOriginal) => {
   const actual = await importOriginal();
   const { useContext, useEffect, useState } = await import('react');
   const { default: MatchGateContext } = await import('./MatchGateContext.js');
+  const { default: GameBudgetContext } = await import('./GameBudgetContext.js');
   function ProbeGame({ onDeactivate }) {
     const matchGate = useContext(MatchGateContext);
+    probe.budget = useContext(GameBudgetContext);
     const [crashed, setCrashed] = useState(false);
     probe.sawContext = matchGate !== null && matchGate !== undefined;
     probe.armed = matchGate?.armed ?? null;
@@ -218,6 +220,7 @@ beforeEach(() => {
   gameBudget.state = 'off';
   gameBudget.secondsLeft = 0;
   gameBudget.warn = false;
+  for (const key of ['limited', 'todaySeconds', 'idleAfterSeconds']) delete gameBudget[key];
   gameBudgetMeter.mockImplementation(() => gameBudget);
   probe.mounts = 0;
   log.lines.length = 0;
@@ -492,14 +495,37 @@ describe('Games mode — budget gate (gate 3, below the school lock)', () => {
     }));
   });
 
-  it('does not meter (active:false) when gameLimit is absent from config', () => {
+  // Counting is not the limit: "time today" must be right with no limit set,
+  // so every match meters; gameLimit.enabled only decides whether a limit is
+  // enforced, and that is the server's answer (`limited`).
+  it('meters every match when gameLimit is absent — counted, not limited', () => {
     renderGames('/games/tetris', 'learner1', testConfig);
-    expect(gameBudgetMeter).toHaveBeenCalledWith(expect.objectContaining({ active: false }));
+    expect(gameBudgetMeter).toHaveBeenCalledWith(expect.objectContaining({ active: true, learnerId: 'learner1' }));
   });
 
-  it('does not meter (active:false) when gameLimit.enabled is explicitly false', () => {
+  it('meters every match when gameLimit.enabled is false', () => {
     renderGames('/games/tetris', 'learner1', { ...testConfig, gameLimit: { enabled: false } });
-    expect(gameBudgetMeter).toHaveBeenCalledWith(expect.objectContaining({ active: false }));
+    expect(gameBudgetMeter).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
+  });
+
+  it('leaves the low-time warning to a game that shows the day\'s clocks itself — no chip over its row', () => {
+    Object.assign(gameBudget, { state: 'warning', warn: true, secondsLeft: 125, limited: true, todaySeconds: 600 });
+    renderGames('/games/tiles-2048', 'learner1', testConfig);
+    expect(screen.queryByText('3 min of game time left')).toBeNull();
+  });
+
+  it('hands the game the day\'s clocks: no limit, today\'s total, the presence rule', () => {
+    Object.assign(gameBudget, { state: 'playing', limited: false, secondsLeft: Number.MAX_SAFE_INTEGER, todaySeconds: 1830, idleAfterSeconds: 90 });
+    renderGames('/games/probe-game', 'learner1', testConfig);
+    expect(probe.budget).toEqual({
+      limited: false, secondsLeft: Number.MAX_SAFE_INTEGER, todaySeconds: 1830, warn: false, idleAfterSeconds: 90,
+    });
+  });
+
+  it.each(['opening', 'off', 'unavailable'])('hands the game no day clocks while the meter is %s', (state) => {
+    gameBudget.state = state;
+    renderGames('/games/probe-game', 'learner1', testConfig);
+    expect(probe.budget).toBeNull();
   });
 
   it('stamps the device the meter is told about with THIS kiosk, not a shared literal', () => {

@@ -64,3 +64,46 @@ test('translates the shared dialogue contract without renaming transcript fields
   assert.deepEqual(captured, { gameId: 'connect-four', value: { ...body, userId: 'kid' } });
   assert.equal(response.body.quip, 'Your turn.');
 });
+
+test('saves an unfinished game for resume, and says when a guest is not kept', async () => {
+  const saved = [];
+  const app = appFor({
+    saveProgress: async (gameId, record) => { saved.push({ gameId, record }); return { applied: true, state: 'open' }; },
+  });
+  const ok = await request(app).post('/api/v1/piano-games/tiles-2048/progress')
+    .send({ game_id: 'run-1', user_id: 'kid', moves: ['left'] });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(ok.body, { saved: true, reason: null });
+  assert.equal(saved[0].gameId, 'tiles-2048');
+  const guest = await request(app).post('/api/v1/piano-games/tiles-2048/progress').send({ game_id: 'g', moves: ['up'] });
+  assert.equal(guest.status, 202);
+  assert.deepEqual(guest.body, { saved: false, reason: 'guest' });
+  const empty = await request(app).post('/api/v1/piano-games/tiles-2048/progress').send({ game_id: 'g', user_id: 'kid', moves: [] });
+  assert.equal(empty.status, 400);
+  const unsafe = await request(app).post('/api/v1/piano-games/tiles-2048/progress').send({ game_id: 'g', user_id: '../x', moves: ['up'] });
+  assert.equal(unsafe.status, 400);
+  assert.equal(saved.length, 1);
+});
+
+test('serves the resumable game in the chess shape, or none', async () => {
+  const app = appFor({
+    resumable: async (_gameId, userId) => ({
+      window_days: 3,
+      game: userId === 'kid' ? { gameId: 'run-1', pinned: false, ageMs: 5, record: { moves: ['left'] } } : null,
+    }),
+  });
+  const mine = await request(app).get('/api/v1/piano-games/tiles-2048/users/kid/resumable');
+  assert.equal(mine.status, 200);
+  assert.deepEqual(mine.body, { window_days: 3, game: { game_id: 'run-1', pinned: false, age_ms: 5, record: { moves: ['left'] } } });
+  const none = await request(app).get('/api/v1/piano-games/tiles-2048/users/other/resumable');
+  assert.deepEqual(none.body, { window_days: 3, game: null });
+});
+
+test('a game without resume answers 501 on the resume routes', async () => {
+  const unavailable = async () => { throw Object.assign(new Error('resume_unavailable'), { code: 'resume_unavailable' }); };
+  const app = appFor({ saveProgress: unavailable, resumable: unavailable });
+  const save = await request(app).post('/api/v1/piano-games/connect-four/progress').send({ game_id: 'g', user_id: 'kid', moves: [1] });
+  assert.equal(save.status, 501);
+  const read = await request(app).get('/api/v1/piano-games/connect-four/users/kid/resumable');
+  assert.equal(read.status, 501);
+});
