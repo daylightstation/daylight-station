@@ -1445,22 +1445,44 @@ public final class BrowseActivity extends Activity {
 
     private String speedKey() { return LongForm.speedKey(null, title); }
 
+    /** The speed chosen in this page's sheet, shown until the page is opened again (home is told off the main thread). */
+    private Float chosenSpeed;
+
+    /** The book's speed: chosen here, else home's last answer for it (SpeedCache), else this phone's memory from before. */
     private float bookSpeed() {
+        if (chosenSpeed != null) return chosenSpeed;
+        Float home = SpeedCache.get(this).get(speedKey());
+        if (home != null) return LongForm.clampSpeed(home);
         SharedPreferences p = speeds();
         float fallback = p.getFloat(LongForm.DEFAULT_KEY, 1f);
         return LongForm.clampSpeed(p.getFloat("speed:" + speedKey(), fallback));
     }
 
     /**
-     * The book's speed in the speed sheet (D19), the same memory Now playing uses for it
-     * ("speed:" + its key) and the long-form default. Applies as it moves; the Speed label
-     * redraws when the sheet closes.
+     * The book's speed in the speed sheet (D19). It applies to this book's collection only: when the
+     * sheet closes the last speed is posted to home's settings layer as the choice for the book (its
+     * first part names it, the key home plays it by), and kept on this phone only when home did not
+     * save it (ContextSpeed.record).
      */
     private void chooseSpeed(View anchor) {
-        SpeedSheet.show(this, anchor, bookSpeed(), SpeedSteps.Scope.BOOK, s -> {
-            speeds().edit().putFloat("speed:" + speedKey(), s).putFloat(LongForm.DEFAULT_KEY, s).apply();
+        final float before = bookSpeed();
+        SpeedSheet.show(this, anchor, before, SpeedSteps.Scope.BOOK, s -> {
+            chosenSpeed = LongForm.clampSpeed(s);
             action("speed");
-        }).onClose(this::fillHeader);
+        }).onClose(() -> {
+            Float s = chosenSpeed;
+            if (s != null && Math.abs(s - before) >= 0.001f) postSpeed(s);
+            fillHeader();
+        });
+    }
+
+    private void postSpeed(float s) {
+        String first = "";
+        for (JSONObject r : rows) if (r.optString("id").startsWith("p:")) { first = contentIdOf(r.optString("id")); break; }
+        final ContextSpeed.Item book = new ContextSpeed.Item(first, "", speedKey(), true, false);
+        final android.content.Context app = getApplicationContext();
+        final SharedPreferences local = speeds();
+        io.execute(() -> ContextSpeed.record(book, s, new PayloadSettings(media), SpeedCache.get(app), new PrefsSpeedMemory(local)));
     }
 
     /** The place the row or page for the first of {@code ids} holds, for a revert. */

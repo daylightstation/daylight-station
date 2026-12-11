@@ -1,12 +1,12 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
-import android.content.SharedPreferences;
 import android.util.Log;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.function.LongSupplier;
@@ -15,14 +15,18 @@ import java.util.function.LongSupplier;
  * The phone session's rules for long items, kept in the session so Now playing, the
  * notification and the car all get them:
  * <ul>
- * <li>a long item plays at the listener's long-form speed (remembered); music always at 1x,
- *     whoever asks otherwise;</li>
+ * <li>each item plays at the speed home's playback settings layer gives it (ContextSpeed: the
+ *     last answer for its collection at once, then home's answer; a speed chosen here is posted
+ *     to home once it rests, or when the speed sheet closes). With no answer from home, the speed
+ *     memory on this phone decides, as before. Music stays at its decided speed (1x unless home
+ *     says otherwise), whoever asks;</li>
  * <li>resuming a long item after a pause steps back a little (LongForm.resumeRewindMs); a
  *     seek while paused, or a new item, cancels that, and so does a start that already stepped
  *     back from home's place for that pause (ResumeStepBack: one step back per resume).</li>
  * </ul>
  */
 final class LongFormPolicy implements Player.Listener {
+    /** The speeds remembered on this phone before the layer (PrefsSpeedMemory), and the talk stages (TextPrefs). */
     static final String PREFS = "daylight.playback";
     private static final String TAG = "Daylight-Media";
 
@@ -30,50 +34,46 @@ final class LongFormPolicy implements Player.Listener {
     private final BooleanSupplier longForm;
     /** The item playing is a video: its own speed memory, and it seeks (resume rewind) without being long-form audio. */
     private final BooleanSupplier video;
-    private final SharedPreferences prefs;
     private final Supplier<String> speedKey;
-    private final LongForm.SpeedMemory memory;
+    private final ContextSpeed speed;
     private final LongSupplier clock;
     /** The session's start step backs (ResumeStepBack): a pause before one has had its step back. */
     private final ResumeStepBack.Ledger stepBacks;
     private long pausedAt;
-    private boolean applying;
-    /** The speed this policy set last: its own change, heard back later, is not a choice. */
-    private float applied = 1f;
 
-    LongFormPolicy(Player player, BooleanSupplier longForm, BooleanSupplier video, Supplier<String> speedKey, SharedPreferences prefs, LongSupplier clock) {
-        this(player, longForm, video, speedKey, prefs, clock, null);
-    }
-
-    LongFormPolicy(Player player, BooleanSupplier longForm, BooleanSupplier video, Supplier<String> speedKey, SharedPreferences prefs,
-                   LongSupplier clock, ResumeStepBack.Ledger stepBacks) {
+    LongFormPolicy(Player player, BooleanSupplier longForm, BooleanSupplier video, Supplier<String> speedKey,
+                   ContextSpeed.SettingsSource settings, ContextSpeed.Cache cache, ContextSpeed.Local local,
+                   Executor speedWork, Executor main, ContextSpeed.Delay delay, LongSupplier clock, ResumeStepBack.Ledger stepBacks) {
         this.player = player;
         this.stepBacks = stepBacks;
         this.longForm = longForm;
         this.video = video;
         this.speedKey = speedKey;
-        this.prefs = prefs;
         this.clock = clock;
-        this.memory = new LongForm.SpeedMemory() {
-            @Override public float get(String key, float fallback) { return prefs.getFloat(key, fallback); }
-            @Override public void put(String key, float speed) { prefs.edit().putFloat(key, speed).apply(); }
-        };
+        this.speed = new ContextSpeed(settings, cache, local, new ContextSpeed.Speed() {
+            @Override public float current() { return player.getPlaybackParameters().speed; }
+            @Override public void set(float rate) {
+                player.setPlaybackSpeed(rate);
+                Log.i(TAG, "speed " + LongForm.speedLabel(rate));
+            }
+        }, speedWork, main, delay, LocalSpeedMigration.PROCESS_STOPPED);
     }
+
+    /** The speed sheet closed (ContextSpeed.ACTION_SETTLE), or the session is ending: a waiting choice is posted now. */
+    void settleChoice() { speed.settleChoice(); }
 
     /** The speed this item should play at now. */
-    void apply() {
-        float want = video.getAsBoolean() ? LongForm.speedForVideo(videoKey(), memory)
-                : LongForm.speedFor(longForm.getAsBoolean(), speedKey.get(), memory);
-        if (Math.abs(player.getPlaybackParameters().speed - want) < 0.001f) return;
-        applying = true;
-        applied = want;
-        try { player.setPlaybackSpeed(want); } finally { applying = false; }
-        Log.i(TAG, "speed " + LongForm.speedLabel(want) + (want == 1f ? "" : " (long-form)"));
-    }
+    void apply() { speed.onItem(item()); }
 
-    private String videoKey() {
+    /** The item playing as the speed policy sees it; null when nothing is. */
+    private ContextSpeed.Item item() {
+        MediaItem m = player.getCurrentMediaItem();
+        if (m == null) return null;
+        boolean v = video.getAsBoolean();
         String k = speedKey.get();
-        return k.isEmpty() ? "" : "video:" + k;
+        // A play request's tree id ("c:plex:1") is not the item: home is asked once the content id arrives.
+        String contentId = NowPlayingActivity.isRequest(m.mediaId) ? "" : m.mediaId;
+        return new ContextSpeed.Item(contentId, NodeItems.listId(m), v && !k.isEmpty() ? "video:" + k : k, longForm.getAsBoolean(), v);
     }
 
     @Override public void onMediaItemTransition(MediaItem item, int reason) {
@@ -84,17 +84,8 @@ final class LongFormPolicy implements Player.Listener {
     @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline, int reason) { apply(); }
 
     @Override public void onPlaybackParametersChanged(PlaybackParameters p) {
-        // Media3 tells listeners later, so the flag alone does not catch the policy's own change.
-        if (applying || Math.abs(p.speed - applied) < 0.001f) return;
-        applied = p.speed;
-        if (video.getAsBoolean()) {
-            LongForm.rememberVideo(videoKey(), p.speed, memory);
-        } else if (longForm.getAsBoolean()) {
-            // Someone chose a speed for a long item: kept for this collection, and the default.
-            LongForm.remember(speedKey.get(), p.speed, memory);
-        } else if (Math.abs(p.speed - 1f) > 0.001f) {
-            apply(); // Music is not sped up.
-        }
+        // Media3 tells listeners later: ContextSpeed tells its own change, and a stale value, from a choice.
+        speed.onSpeedChanged(p.speed);
     }
 
     @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {

@@ -1118,6 +1118,8 @@ public final class MediaServiceCapability implements Capability {
             if ("continue-watching".equals(op)) return continueWatching(request);
             if ("media-source-check".equals(op)) return mediaSourceCheck(request);
             if ("plex-session-stop".equals(op)) return plexSessionStop(request);
+            if ("playback-settings".equals(op)) return playbackSettings(request);
+            if ("playback-choice".equals(op)) return playbackChoice(request);
             if ("continue-review".equals(op)) {
                 JSONObject answer = api.continueReview();
                 health.answered();
@@ -2846,6 +2848,42 @@ public final class MediaServiceCapability implements Capability {
         } catch (Exception cannot) {
             return new Outcome(200, Replies.ok().put("state", "unknown"));
         }
+    }
+
+    /**
+     * The playback settings layer's answer for an item: {rate, rateSource, quality, qualitySource, capped,
+     * collectionKey, contentClass, intent}. The network is the link the shell reports ({@code metered}).
+     * A home without the route is 404 and an unreachable one 502 (call's ladder): the shell then keeps
+     * what it has.
+     */
+    private Outcome playbackSettings(JSONObject request) throws Exception {
+        String id = Json.str(request, "contentId");
+        if (!ContentId.valid(id)) return failure(400, "bad_request");
+        String path = PlaybackSettingsApi.query(id, Json.str(request, "intent"),
+                PlaybackSettingsApi.network(request.optBoolean("metered", false)), Json.str(request, "listId"));
+        JSONObject answer = api.playbackSettings(path);
+        health.answered();
+        PlaybackSettingsApi.Resolved r;
+        try { r = PlaybackSettingsApi.parse(answer); }
+        catch (IllegalArgumentException noRate) { return failure(502, "backend_refused"); }
+        JSONObject out = Replies.ok();
+        JSONObject flat = r.toJson();
+        for (java.util.Iterator<String> k = flat.keys(); k.hasNext(); ) { String key = k.next(); out.put(key, flat.get(key)); }
+        return new Outcome(200, out);
+    }
+
+    /**
+     * An explicit choice to remember: {saved, reason}. Home decides whose it is (the device's owner)
+     * and may refuse it (saved false, with home's reason). An emulator not opted in writes nothing.
+     */
+    private Outcome playbackChoice(JSONObject request) throws Exception {
+        if (!writesHousehold()) return failure(403, EMULATOR_READ_ONLY);
+        Float rate = request.has("rate") ? (float) request.optDouble("rate", Double.NaN) : null;
+        JSONObject body = PlaybackSettingsApi.choiceBody(Json.str(request, "contentId"), Json.str(request, "intent"),
+                Json.str(request, "listId"), Json.first(Json.str(request, "scope"), "collection"), rate, Json.str(request, "quality"));
+        JSONObject answer = api.playbackChoice(body);
+        health.answered();
+        return new Outcome(200, Replies.ok().put("saved", answer.optBoolean("saved", false)).put("reason", answer.optString("reason", "")));
     }
 
     /** Ends a Plex HLS transcode session this phone started (the web does the same when a video is left). */

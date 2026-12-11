@@ -513,6 +513,119 @@ renderer variables changed together, so that observation does not establish
 that resolution alone, native playback alone, or range requests alone caused
 the improvement.
 
+## Playback context
+
+Playback rate, quality and auto-adjust can also come from context: what the
+item is (its content class and collection) and what the viewer is doing (the
+intent). A player asks for the settings of an item before it plays it, and
+reports a choice only when the viewer makes one. The household policy is the
+`playback_context` key of `household/player/config.yml`, beside
+`adaptive_quality`. It is read on every request, so `/system/reload` and admin
+edits apply without a restart. A bad value is logged as
+`playback.settings.config_invalid` and skipped.
+
+```yaml
+playback_context:
+  intents:                  # `default` always exists, even when not listed
+    study: {}
+    listen: { quality: audio }
+    drive: { quality: audio, auto_adjust: down }
+    watch-together: { playback_rate: 1, quality: auto }
+  classes:                  # spoken | screen | home-video | music
+    libraries:
+      plex/<section id>_<section name>: spoken
+    collections: {}         # "<content id>": home-video
+  defaults:                 # household defaults, below a person's choices
+    libraries: {}           # plex/<id>_<name>: { playback_rate: 1.25 }
+    collections: {}
+  ceilings:                 # caps quality when the player reports a network
+    metered: "480"
+    devices: {}             # "<X-Daylight-Device id>": { metered: "720" }
+```
+
+Values: `playback_rate` 0.5 to 3; `quality` `auto` or a rung (`2160`, `1440`,
+`1080`, `720`, `480`, `360`, `240`, `audio`); `auto_adjust` `off`, `down` or
+`both`. A library id is the progress namespace the item's provider gives it
+(`plex/3_lectures` for Plex section 3 named Lectures; the demo config uses that
+id, and a real household's section numbers differ). A collection id is the
+list the item was played from (`list:<id>`), an episode's show, a track's album,
+or the item's parent. An item with no class label is `music` when it is a
+track, album or artist, otherwise `screen`. The example in
+`__docs/configuration/demo/data/household/player/config.example.yml` is complete.
+
+**Resolution order.** Each setting is resolved on its own; the first level with
+a value wins, and the result names its source:
+
+1. `explicit`: a value the request itself carries.
+2. `remembered`: the person's choice for this collection under this intent.
+3. `intent`: the intent's household default.
+4. `rememberedDefault`: the person's choice for this collection under `default`.
+5. `collection`: the household default for the collection.
+6. `library`: the household default for the library.
+7. `personClass`: the person's default for the content class ("for all lectures").
+8. `class`: built in. Rate `1`; quality `audio` for music, else `auto`; auto-adjust `down`.
+
+A ceiling then lowers quality, never raises it, and the result says
+`capped: true` with the `requested` value. A device ceiling wins over the
+network one.
+
+**Who is watching.** A signed-in person, else the `owner` of a local device:
+the device in `household/hardware/devices.yml` named by the `X-Daylight-Device`
+header (`fleet:phone` finds `phone`), and only when the request arrives on the
+house network (`req.isLocal`, which `networkTrustResolver` sets from the socket
+peer). The header is self-reported and the phone sends no device credential on
+these routes, so the header alone never names a person from anywhere else; the
+same rule `screenIdentityResolver` applies to screens. A User-Agent is not a
+device identity, and a declared screen is not a person. With no person, settings
+resolve from the household levels and nothing is remembered: a phone off the
+house network (cellular with no VPN) gets config and class defaults, and plays
+from its own cached rates.
+
+Known limits:
+
+- `req.isLocal` is true for any caller whose socket peer is private, which
+  includes everything the reverse proxy forwards (see
+  `__docs/reference/core/network-exposure.md`, "Screens on the house network").
+  The proxy's own perimeter is what keeps the internet off these routes.
+- A device credential (the phone's inbox token, as the device-trust and
+  location routes check it) is not accepted here yet. Accepting it would let a
+  phone off the house network be its owner.
+
+**Routes.**
+
+```text
+GET  /api/v1/playback-settings?contentId=<source:id>&intent=&network=&listId=
+     -> { context: { collectionKey, contentClass, intent, libraryId, resolved, intentKnown },
+          settings: { playbackRate, quality, autoAdjust } }   (each { value, source }; quality adds requested, capped)
+POST /api/v1/playback-settings/choice
+     { contentId, intent?, listId?, scope?: collection|class, choice: { playbackRate?, quality?, autoAdjust? } }
+     -> { saved: true, context, scope, values } | { saved: false, reason: no-person|item-unresolved|unknown-intent }
+```
+
+Neither answer names the person. A malformed `contentId`, value, scope or
+empty choice is HTTP 400, and so is a `listId` that is not a string of at most
+128 characters from `A-Z a-z 0-9 . _ : / -`. An intent
+that is not configured resolves as `default` (`intentKnown: false`), and a
+collection choice under it is not saved, so it cannot overwrite the default
+memory.
+
+**Only explicit choices write.** Players call `/choice` when the viewer picks a
+speed or quality. Automatic changes (step-down, a ceiling, a resume clamp) never
+do. Choices are stored per person in
+`household/playback/preferences/<person>.yml`:
+
+```yaml
+collections:
+  "plex:643800":
+    default: { playbackRate: 2 }
+    drive: { quality: "240" }
+classDefaults:
+  spoken: { playbackRate: 1.5 }
+```
+
+A file that does not parse is never overwritten: resolving treats it as empty
+and logs `playback.settings.preferences_unreadable`, and saving fails.
+
 ## Implementation and verification
 
 The shared contract is `shared/contracts/media/playbackQuality.mjs`. Device and

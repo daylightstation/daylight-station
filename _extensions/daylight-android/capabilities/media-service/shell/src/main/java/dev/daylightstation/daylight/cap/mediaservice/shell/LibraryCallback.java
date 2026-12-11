@@ -181,12 +181,15 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         for (String action : CarControls.ACTIONS) commands.add(new SessionCommand(action, Bundle.EMPTY));
         commands.add(new SessionCommand(SleepTimer.ACTION, Bundle.EMPTY));
         commands.add(new SessionCommand(TalkStage.ACTION_PICTURE, Bundle.EMPTY));
+        commands.add(new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY));
         return commands.build();
     }
 
     /** Who last said a talk's picture is wanted (Now playing), and where the wish goes (the service's video track). */
     private MediaSession.ControllerInfo pictureFrom;
     java.util.function.Consumer<Boolean> pictureWanted = on -> { };
+    /** Now playing's speed sheet closed: the session posts the speed chosen in it now (ContextSpeed.ACTION_SETTLE). */
+    Runnable speedSettled = () -> { };
 
     @Override
     public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller,
@@ -196,6 +199,10 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
             boolean on = arguments.getBoolean(TalkStage.ARG_ON, false);
             pictureFrom = on ? controller : null;
             pictureWanted.accept(on);
+            return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+        }
+        if (ContextSpeed.ACTION_SETTLE.equals(command.customAction)) {
+            speedSettled.run();
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
         }
         if (SleepTimer.ACTION.equals(command.customAction)) {

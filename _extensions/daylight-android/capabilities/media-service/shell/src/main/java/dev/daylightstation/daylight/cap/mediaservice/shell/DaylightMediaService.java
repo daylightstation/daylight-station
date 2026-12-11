@@ -337,6 +337,8 @@ public class DaylightMediaService extends MediaLibraryService {
     private Boolean carLongForm;
     private PlaybackEvents events;
     private ExecutorService io;
+    /** ContextSpeed's own single thread (LongFormPolicy): home's speed answers and choices, in order. */
+    private ExecutorService speedWork;
 
     /**
      * An item of a YouTube playlist share has been reached: ask home to play it, which creates its job and the next item's
@@ -498,6 +500,13 @@ public class DaylightMediaService extends MediaLibraryService {
             t.setDaemon(true);
             return t;
         });
+        // The speed policy's own thread: home's answers and the listener's choices in the order made,
+        // never queued behind (or reordered by) the shared io pool.
+        speedWork = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "Daylight-media-speed");
+            t.setDaemon(true);
+            return t;
+        });
         media = new PayloadMedia();
         radio = new DrivingRadio(new DrivingRadioSettings(this), media);
 
@@ -566,15 +575,19 @@ public class DaylightMediaService extends MediaLibraryService {
             } catch (Exception keepLast) { /* the last default stays */ }
         });
 
-        // Long items: the listener's speed (music stays 1x) and a short step back on resume.
+        // Each item's speed from home's playback settings layer, and a short step back on resume.
         longFormPolicy = new LongFormPolicy(player, this::longForm, () -> NodeItems.isVideo(player.getCurrentMediaItem()), () -> {
                     MediaItem item = player.getCurrentMediaItem();
                     if (item == null) return "";
                     CharSequence album = item.mediaMetadata.albumTitle;
                     return LongForm.speedKey(NodeItems.listId(item), album == null ? null : album.toString());
                 },
-                getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE), SystemClock::elapsedRealtime,
-                stepBacks);
+                new PayloadSettings(media), SpeedCache.get(this), new PrefsSpeedMemory(getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)),
+                r -> {
+                    ExecutorService one = speedWork;
+                    try { if (one != null) one.execute(r); } catch (java.util.concurrent.RejectedExecutionException stopping) { /* the service is going */ }
+                }, widgetUpdates::post, (ms, r) -> widgetUpdates.postDelayed(r, ms),
+                SystemClock::elapsedRealtime, stepBacks);
         player.addListener(longFormPolicy);
         // Kept automatically while you listen (spec §3.10): see AutoKeeper.
         player.addListener(new AutoKeeper(this, player));
@@ -842,6 +855,8 @@ public class DaylightMediaService extends MediaLibraryService {
         callback.sleep.setFadeSink(v -> { fadeVolume = v; applyVolume(); });
         // onCustomCommand is on the main thread: the wish is applied before anything after it (a prepare) runs.
         callback.pictureWanted = on -> { pictureWanted = on; applyVideoTrack("wish"); };
+        // Now playing's speed sheet closed: its last speed is posted now rather than after the quiet period.
+        callback.speedSettled = () -> { if (longFormPolicy != null) longFormPolicy.settleChoice(); };
         // "At the end of this": ExoPlayer pauses at the item's end, before the next one makes a sound.
         callback.sleep.setPauseAtEndSink(on -> { if (player != null) player.setPauseAtEndOfMediaItems(on); });
         MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, sessionPlayer, callback);
@@ -1176,6 +1191,9 @@ public class DaylightMediaService extends MediaLibraryService {
         CarControls.onSkip = null;
         if (session != null) { session.release(); session = null; }
         if (player != null) { player.release(); player = null; }
+        // A choice still waiting for the quiet period is posted before the speed thread stops taking work.
+        if (longFormPolicy != null) longFormPolicy.settleChoice();
+        if (speedWork != null) { speedWork.shutdown(); speedWork = null; }
         if (io != null) { stopPlexSessions(plexSessions.all()); io.shutdown(); io = null; }
         foreground = false;
         Log.i(TAG, "media service destroyed");

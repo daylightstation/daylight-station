@@ -1,0 +1,43 @@
+# Player runtime config (GET /api/v1/config/player).
+# Reference: __docs/reference/player/playback-quality.md
+#   adaptive_quality: "Automatic step-down", "Risk memory"
+#   playback_context: "Playback context"
+
+adaptive_quality:
+  enabled: true
+  displays: []          # empty = every display
+  floor: "480"
+  risk_memory:
+    scope: display
+
+# Playback settings by context: which rate, quality and auto-adjust apply to an
+# item, by what the viewer is doing (intent) and what the item is (class).
+# Read on every request; a bad value is logged and skipped, never thrown.
+playback_context:
+  # Intents a player may ask for. `default` always exists, even when not listed.
+  # Values: playback_rate 0.5-3, quality auto|2160|1440|1080|720|480|360|240|audio,
+  # auto_adjust off|down|both.
+  intents:
+    study: {}
+    listen: { quality: audio }
+    drive: { quality: audio, auto_adjust: down }
+    workout: {}
+    watch-together: { playback_rate: 1, quality: auto }
+    wind-down: {}
+  # Content class labels: spoken, screen, home-video, music. Unlabelled items are
+  # music when the item is a track/album/artist, else screen.
+  # Library ids are progress namespaces (`plex/<section id>_<section name>`);
+  # collection ids are content ids (a show, a course's season, `list:<list id>`).
+  classes:
+    libraries:
+      plex/3_lectures: spoken
+    collections: {}
+  # Household defaults, below anything a person chose.
+  defaults:
+    libraries: {}       # e.g. plex/3_lectures: { playback_rate: 1.25 }
+    collections: {}
+  # Quality ceilings by network, when the player reports one (`network=` on the
+  # settings request). Per-device ceilings key on the X-Daylight-Device id.
+  ceilings:
+    metered: "480"
+    devices: {}         # e.g. "fleet:tablet": { metered: "720" }
