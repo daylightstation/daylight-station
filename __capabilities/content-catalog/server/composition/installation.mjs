@@ -215,35 +215,47 @@ export function registerRemoteCatalogSources(registry, config, httpClient) {
 
 }
 
+/** A flat-file source's manifest check; a failing read never stops startup. */
+function checkManifestsOnce(adapter, logger) {
+  try {
+    adapter.checkManifests?.();
+  } catch (error) {
+    logger?.warn?.('content.manifest.check_failed', { source: adapter.source, error: error?.message });
+  }
+}
+
 export function registerTextCatalogSources(registry, config, mediaProgressMemory, logger = null) {
   // Register SingalongAdapter for participatory sing-along content (hymns, primary songs)
+  // Each collection manifest's kind and terms are checked once, here at startup
+  // (content.manifest.invalid), so a typo shows in the log store, not as a wrong word.
+  const manifestLogger = logger?.child?.({ module: 'content-manifests' }) ?? logger;
   if (config.singalong?.dataPath && config.singalong?.mediaPath) {
-    registry.register(
-      new SingalongAdapter({
-        dataPath: config.singalong.dataPath,
-        mediaPath: config.singalong.mediaPath,
-        mediaProgressMemory,
-        storagePaths: config.storagePaths
-      }),
-      { category: singalongManifest.capability, provider: singalongManifest.provider }
-    );
+    const singalong = new SingalongAdapter({
+      dataPath: config.singalong.dataPath,
+      mediaPath: config.singalong.mediaPath,
+      mediaProgressMemory,
+      storagePaths: config.storagePaths,
+      logger: manifestLogger,
+    });
+    checkManifestsOnce(singalong, manifestLogger);
+    registry.register(singalong, { category: singalongManifest.capability, provider: singalongManifest.provider });
   }
 
   // Register ReadalongAdapter for follow-along readalong content (scripture, talks, poetry)
   if (config.readalong?.dataPath && config.readalong?.mediaPath) {
-    registry.register(
-      new ReadalongAdapter({
-        dataPath: config.readalong.dataPath,
-        mediaPath: config.readalong.mediaPath,
-        mediaPathMap: config.readalong.mediaPathMap || null,
-        mediaProgressMemory,
-        storagePaths: config.storagePaths,
-        // readalong:talks/<id> is the talk:<id> item (spec B7). Looked up per call, so the
-        // order local-content is registered in does not matter.
-        resolveTalk: (localId) => registry.get('local-content')?.getItem(`talk:${localId}`) ?? null
-      }),
-      { category: readalongManifest.capability, provider: readalongManifest.provider }
-    );
+    const readalong = new ReadalongAdapter({
+      dataPath: config.readalong.dataPath,
+      mediaPath: config.readalong.mediaPath,
+      mediaPathMap: config.readalong.mediaPathMap || null,
+      mediaProgressMemory,
+      storagePaths: config.storagePaths,
+      logger: manifestLogger,
+      // readalong:talks/<id> is the talk:<id> item (spec B7). Looked up per call, so the
+      // order local-content is registered in does not matter.
+      resolveTalk: (localId) => registry.get('local-content')?.getItem(`talk:${localId}`) ?? null
+    });
+    checkManifestsOnce(readalong, manifestLogger);
+    registry.register(readalong, { category: readalongManifest.capability, provider: readalongManifest.provider });
   }
 
   // Register the text: source last (plan P12): the phone's Read along library, built

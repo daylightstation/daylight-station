@@ -19,6 +19,11 @@ import { textMetadata } from "../../../domain/text/textMetadata.mjs";
 import { stanzaBlocks } from "../../../domain/text/textBlocks.mjs";
 import { foldWords, nameMatches } from "../../../domain/text/nameMatch.mjs";
 import { mapBounded } from "../../boundedMap.mjs";
+import { manifestMediaFacts, reportManifestProblems } from "../../../domain/media/manifestMedia.mjs";
+import { buildRelations, treeNode, credit } from "../../../domain/media/mediaRelations.mjs";
+
+/** How long a collection's song count is reused (an item's "Song 3 of 40"). */
+const COLLECTION_SIZE_TTL_MS = 60 * 1000;
 
 /** Reads a media file's length in seconds (0 when it cannot be read). */
 async function probeMediaSeconds(file) {
@@ -78,8 +83,11 @@ export class SingalongAdapter {
    * @param {string} config.mediaPath - Path to media files
    * @param {Object} [config.mediaProgressMemory] - Media progress memory instance
    */
-  constructor({ dataPath, mediaPath, mediaProgressMemory, storagePaths, probeDuration }) {
+  constructor({ dataPath, mediaPath, mediaProgressMemory, storagePaths, probeDuration, logger = null }) {
     this.dataPath = dataPath;
+    this.logger = logger;
+    /** collection → { at, count } */
+    this._collectionSizes = new Map();
     this.mediaPath = mediaPath;
     this.mediaProgressMemory = mediaProgressMemory || null;
     this.storagePaths = storagePaths || {};
@@ -171,6 +179,20 @@ export class SingalongAdapter {
     const style = { ...this._getDefaultStyle(), ...manifest?.style };
     const contentType = manifest?.contentType || 'stanzas';
 
+    // What the collection says it is (its manifest's kind and terms), the song's place in
+    // it, and who wrote it when the song's YAML says.
+    const media = manifestMediaFacts(manifest);
+    const collectionTitle = this._collectionTitle(collection);
+    const relations = buildRelations({
+      tree: [treeNode('parent', 'collection', { id: `singalong:${collection}`, title: collectionTitle })],
+      credits: [
+        credit('maker', 'Composer', typeof metadata.composer === 'string' ? metadata.composer : null),
+        credit('author', 'Author', typeof metadata.lyricist === 'string' ? metadata.lyricist
+          : (typeof metadata.author === 'string' ? metadata.author : null)),
+      ],
+    });
+    const itemCount = this._collectionSize(collection);
+
     return new PlayableItem({
       id: `singalong:${localId}`,
       source: 'singalong',
@@ -198,9 +220,45 @@ export class SingalongAdapter {
         // be overwritten by collection-specific YAML fields.
         number: /^\d+$/.test(itemId) ? parseInt(itemId) : (metadata.number ?? null),
         // textKind for a hymn (spec 4.1, B4); Primary and sacred songs carry none.
-        ...textMetadata(`singalong:${localId}`, metadata, metadata.title)
+        ...textMetadata(`singalong:${localId}`, metadata, metadata.title),
+        ...media,
+        ...(itemCount ? { itemCount } : {}),
+        relations,
+        artShape: 'square',
       }
     });
+  }
+
+  /** A collection's display title ("Hymns", "Primary Songs", else the folder in Title Case). */
+  _collectionTitle(name) {
+    return SINGALONG_COLLECTION_TITLES[name] ?? (name.charAt(0).toUpperCase() + name.slice(1));
+  }
+
+  /** How many songs a collection holds (numbered YAML files), reused briefly. */
+  _collectionSize(collection) {
+    const kept = this._collectionSizes.get(collection);
+    if (kept && Date.now() - kept.at < COLLECTION_SIZE_TTL_MS) return kept.count;
+    const count = listYamlFiles(path.join(this.dataPath, collection)).filter((f) => /^0*\d+/.test(f)).length;
+    this._collectionSizes.set(collection, { at: Date.now(), count });
+    return count;
+  }
+
+  /** The media facts of a collection container: its manifest's kind and terms. */
+  collectionMedia(collection) {
+    return { ...manifestMediaFacts(this._loadManifest(collection)), artShape: 'square' };
+  }
+
+  /**
+   * The startup check: each collection manifest's `kind` and `terms`, logged once
+   * (`content.manifest.invalid`, with the file and value) when one is not valid.
+   * @returns {number} problems logged
+   */
+  checkManifests() {
+    const manifests = listDirs(this.dataPath).map((collection) => ({
+      file: path.join(this.dataPath, collection, 'manifest.yml'),
+      manifest: this._loadManifest(collection),
+    }));
+    return reportManifestProblems(manifests, this.logger);
   }
 
   /**
@@ -321,10 +379,10 @@ export class SingalongAdapter {
           source: 'singalong',
           // Folder keys are lowercase ("hymn", "primary") — present them as
           // pluralized Title Case ("Hymns", "Primary Songs" via the map).
-          title: SINGALONG_COLLECTION_TITLES[name]
-            ?? (name.charAt(0).toUpperCase() + name.slice(1)),
+          title: this._collectionTitle(name),
           thumbnail: this._collectionThumbnail(name),
-          itemType: 'container'
+          itemType: 'container',
+          metadata: this.collectionMedia(name),
         }))
       };
     }
@@ -352,6 +410,8 @@ export class SingalongAdapter {
         category: 'singalong',
         collection,
         itemType: 'container',
+        title: this._collectionTitle(collection),
+        metadata: this.collectionMedia(collection),
         items
       };
     }

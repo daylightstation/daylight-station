@@ -6,6 +6,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TextCollectionAdapter } from './TextCollectionAdapter.mjs';
 
+/** Rows without their media facts (asserted in their own tests below). */
+const withoutMedia = (rows) => rows.map(({ metadata, ...row }) => row);
+
 const CONF = 'ldsgc/ldsgc202510';
 
 function playable(id, { title = id, duration = 0, metadata = {} } = {}) {
@@ -112,7 +115,7 @@ describe('a conference', () => {
       id: 'text:talk/ldsgc/ldsgc202510', title: 'October 2025', kind: 'series', total: 2,
       parents: [{ id: 'text:talk/ldsgc', title: 'General Conference' }],
     });
-    expect(list.items).toEqual([
+    expect(withoutMedia(list.items)).toEqual([
       { id: `talk:${CONF}/12`, title: 'Blessed Are the Peacemakers', line2: 'Elder Gary E. Stevenson · 13 min', kind: 'talk',
         playable: true, browsable: false, durationSec: 796, listId: 'text:talk/ldsgc/ldsgc202510', session: 'Saturday Morning' },
       { id: `talk:${CONF}/13`, title: 'Second', line2: 'Sister A · 10 min', kind: 'talk',
@@ -167,7 +170,7 @@ describe('scripture', () => {
       id: 'text:scripture/bom/alma', title: 'Alma', kind: 'book', total: 3,
       parents: [{ id: 'text:scripture', title: 'Scripture' }, { id: 'text:scripture/bom', title: 'Book of Mormon' }],
     });
-    expect(list.items).toEqual([
+    expect(withoutMedia(list.items)).toEqual([
       { id: 'readalong:scripture/bom/sebom/33578', title: 'Alma 1', line2: '', kind: 'scripture', playable: true, browsable: false,
         listId: 'text:scripture/bom/alma', chapter: 1, progress: 1 },
       { id: 'readalong:scripture/bom/sebom/34541', title: 'Alma 32', line2: '11 min', kind: 'scripture', playable: true, browsable: false,
@@ -188,7 +191,7 @@ describe('hymns and poems', () => {
   it('hymns by number, alone (no list, not a container)', async () => {
     const list = await adapter.getList('text:hymn');
     expect(list).toMatchObject({ id: 'text:hymn', title: 'Hymns', kind: 'collection', total: 2 });
-    expect(list.items).toEqual([
+    expect(withoutMedia(list.items)).toEqual([
       { id: 'singalong:hymn/2', title: 'The Spirit of God', line2: '', kind: 'hymn', playable: true, browsable: false, number: 2 },
       { id: 'singalong:hymn/5', title: 'High on the Mountain Top', line2: '', kind: 'hymn', playable: true, browsable: false, number: 5 },
     ]);
@@ -537,5 +540,17 @@ describe('a poem collection\'s picture', () => {
     const root = await adapter.getList('text:poem');
     expect('thumbnail' in root.items[0]).toBe(false);
     expect('thumbnail' in (await adapter.getItem('text:poem/remedy'))).toBe(false);
+  });
+});
+
+describe('media facts on the rows (media kinds spec)', () => {
+  it('a conference\'s talks carry their place; a book\'s chapters their number; hymns theirs', async () => {
+    const a = adapter;
+    const talks = (await a.getList('text:talk/ldsgc/ldsgc202510')).items;
+    expect(talks.map((r) => [r.metadata.itemIndex, r.metadata.itemCount])).toEqual([[1, 2], [2, 2]]);
+    const chapters = (await a.getList('text:scripture/bom/alma')).items;
+    expect(chapters[0].metadata).toMatchObject({ itemIndex: 1 });
+    const hymns = (await a.getList('text:hymn')).items;
+    expect(hymns.every((r) => r.metadata.itemIndex === r.number)).toBe(true);
   });
 });
