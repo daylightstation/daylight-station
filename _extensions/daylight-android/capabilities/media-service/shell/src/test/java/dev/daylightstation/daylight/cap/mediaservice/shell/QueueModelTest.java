@@ -40,6 +40,24 @@ public class QueueModelTest {
         @Override public void repeatOne(boolean on) { repeatOne = on; }
         int swaps;
         @Override public void swap(int index, String item, long pos) { swaps++; items.set(index, item); position = pos; }
+        int refreshes;
+        @Override public void refresh(int index, String item) { refreshes++; items.set(index, item); }
+    }
+
+    /** Spec S4: an item left behind takes a fresh stream session in place; nothing plays or moves. */
+    @Test public void anItemNotPlayingTakesAnotherFormInPlace() {
+        Player p = new Player();
+        QueueModel<String> m = new QueueModel<>(s -> s.split("#")[0], s -> false, s -> false, new Random(7));
+        m.attach(p);
+        m.replace(java.util.Arrays.asList("a#1", "b#1", "c#1"), 0, -1, 0, "A", "c:a", null, false);
+        assertTrue(m.replaceAt(1, "b#2"));
+        assertEquals(java.util.Arrays.asList("a#1", "b#2", "c#1"), p.items);
+        assertEquals(1, p.refreshes);
+        assertEquals(0, p.current);
+        assertFalse("the item playing is swapped, not refreshed", m.replaceAt(0, "a#2"));
+        assertFalse("another item", m.replaceAt(2, "x#1"));
+        assertFalse(m.replaceAt(9, "c#2"));
+        assertEquals(1, p.refreshes);
     }
 
     private Player player;

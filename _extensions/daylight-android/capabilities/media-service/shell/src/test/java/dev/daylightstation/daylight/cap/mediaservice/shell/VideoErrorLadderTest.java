@@ -25,6 +25,15 @@ public class VideoErrorLadderTest {
         assertEquals("Fixing this video… · 0:07", again.notice);
     }
 
+    /** Spec S4: a released stream session answers 410; the item is asked for again at once, with a new session. */
+    @Test public void aReleasedStreamIsMintedAgainAtOnce() {
+        VideoErrorLadder.Decision d = ladder.onError(BAD_STATUS, 410, -1);
+        assertEquals(VideoErrorLadder.Action.REMINT, d.action);
+        assertEquals(0, d.delayMs);
+        assertFalse(d.check);
+        assertEquals(VideoErrorLadder.Action.GIVE_UP, new VideoErrorLadder(() -> now).onError(BAD_STATUS, 404, -1).action);
+    }
+
     @Test public void aMissingRetryAfterIsFiveSeconds() {
         assertEquals(5_000, ladder.onError(BAD_STATUS, 503, 0).delayMs);
     }

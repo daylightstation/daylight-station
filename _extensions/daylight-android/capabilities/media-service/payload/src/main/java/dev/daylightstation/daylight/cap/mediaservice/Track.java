@@ -225,6 +225,8 @@ final class Track {
         if (!shareJob.isEmpty()) o.put("shareJob", shareJob);
         if (lastPlayedAtMs > 0) o.put("lastPlayedAtMs", lastPlayedAtMs);
         if (series != null) o.put("series", series);
+        // A neutral stream request: the shell names a stream session on it and releases it on leave (spec S4).
+        if (StreamUrls.isStreamRequest(url)) o.put("streamRequest", true);
         return o;
     }
 }

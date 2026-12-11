@@ -1119,7 +1119,7 @@ public final class MediaServiceCapability implements Capability {
             }
             if ("continue-watching".equals(op)) return continueWatching(request);
             if ("media-source-check".equals(op)) return mediaSourceCheck(request);
-            if ("plex-session-stop".equals(op)) return plexSessionStop(request);
+            if ("stream-release".equals(op)) return streamRelease(request);
             if ("playback-settings".equals(op)) return playbackSettings(request);
             if ("playback-choice".equals(op)) return playbackChoice(request);
             if ("continue-review".equals(op)) {
@@ -2890,11 +2890,20 @@ public final class MediaServiceCapability implements Capability {
         return new Outcome(200, Replies.ok().put("saved", answer.optBoolean("saved", false)).put("reason", answer.optString("reason", "")));
     }
 
-    /** Ends a Plex HLS transcode session this phone started (the web does the same when a video is left). */
-    private Outcome plexSessionStop(JSONObject request) throws Exception {
-        String uuid = Json.str(request, "session");
-        if (!uuid.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) return failure(400, "bad_request");
-        try { api.stopPlexSession(uuid); } catch (Exception bestEffort) { /* the server's own timeout ends it */ }
+    /** A stream session id as the neutral stream route takes it (streamRequestOf): 8 to 64 of A-Z a-z 0-9 -. */
+    static boolean isStreamSessionId(String id) {
+        return id != null && id.matches("[A-Za-z0-9-]{8,64}");
+    }
+
+    /**
+     * The shell left an item: its stream session is released (spec S4). Best effort: a release home
+     * never heard ends at the source's own timeout, and the phone never plays that session again.
+     */
+    private Outcome streamRelease(JSONObject request) throws Exception {
+        String id = Json.str(request, "streamSession");
+        String contentId = Json.str(request, "contentId");
+        if (!isStreamSessionId(id) || (!contentId.isEmpty() && !ContentId.valid(contentId))) return failure(400, "bad_request");
+        try { api.releaseStream(id, contentId); } catch (Exception bestEffort) { /* the source's own timeout ends it */ }
         return new Outcome(200, Replies.ok());
     }
 

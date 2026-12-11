@@ -1564,12 +1564,18 @@ public class MediaServiceCapabilityTest {
         assertEquals(400, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")).status);
     }
 
-    @Test public void aPlexTranscodeSessionIsStoppedOnlyByItsUuid() throws Exception {
-        String uuid = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
-        assertTrue(cap.call(new JSONObject().put("op", "plex-session-stop").put("session", uuid)).body.getBoolean("ok"));
-        assertEquals(java.util.Arrays.asList(uuid), api.stopped);
-        assertEquals(400, cap.call(new JSONObject().put("op", "plex-session-stop").put("session", "../x")).status);
-        assertEquals(1, api.stopped.size());
+    @Test public void aStreamSessionIsReleasedByItsIdAndItem() throws Exception {
+        String id = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
+        assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", id).put("contentId", "plex:41")).body.getBoolean("ok"));
+        assertEquals(java.util.Arrays.asList(id + " plex:41"), api.released);
+        assertEquals(400, cap.call(new JSONObject().put("op", "stream-release").put("streamSession", "../x")).status);
+        assertEquals(1, api.released.size());
+        assertEquals("the old Plex-only op is gone", 400, cap.call(new JSONObject().put("op", "plex-session-stop").put("session", id)).status);
+    }
+
+    @Test public void aReleaseHomeCannotTakeIsStillOk() throws Exception {
+        api.down = true;
+        assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", "0a1b2c3d-4e5f-6789-abcd-ef0123456789")).body.getBoolean("ok"));
     }
 
     @Test public void onAMeteredLinkAVideoIsAskedForAt720AndHls() throws Exception {

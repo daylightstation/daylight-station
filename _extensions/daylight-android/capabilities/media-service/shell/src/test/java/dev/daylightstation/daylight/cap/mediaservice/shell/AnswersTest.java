@@ -90,6 +90,22 @@ public class AnswersTest {
         assertFalse(NodeItems.extrasOf(answer.tracks.get(1)).containsKey(ShareRef.EXTRA_JOB));
     }
 
+    /** Spec S4: a neutral stream request names a stream session of its own; a direct file names none. */
+    @Test public void aStreamRequestNamesItsStreamSessionOnTheItem() throws Exception {
+        TrackAnswer answer = TrackAnswer.parse("{\"ok\":true,\"tracks\":["
+                + "{\"id\":\"plex:41\",\"url\":\"https://home.example/api/v1/stream/plex:41?session=p\",\"streamRequest\":true},"
+                + "{\"id\":\"files:a.mp3\",\"url\":\"https://home.example/api/v1/proxy/media/stream/a.mp3\"}]}");
+        TrackAnswer.Track stream = answer.tracks.get(0), file = answer.tracks.get(1);
+        assertTrue(stream.streamRequest);
+        assertEquals("https://home.example/api/v1/stream/plex:41?session=p&streamSession=s-1", NodeItems.playUrl(stream, "s-1"));
+        java.util.Map<String, Object> x = NodeItems.extrasOf(stream, "s-1");
+        assertEquals("s-1", x.get(StreamSessions.EXTRA));
+        assertEquals("https://home.example/api/v1/stream/plex:41?session=p", x.get(StreamSessions.EXTRA_REQUEST));
+        assertFalse(file.streamRequest);
+        assertEquals(file.url, NodeItems.playUrl(file, "s-2"));
+        assertFalse(NodeItems.extrasOf(file, "s-2").containsKey(StreamSessions.EXTRA));
+    }
+
     @Test public void aTrackWithoutAWebStreamIsLeftOutAndTheStartIsKeptInRange() throws Exception {
         TrackAnswer answer = TrackAnswer.parse("{\"ok\":true,\"startIndex\":7,\"startPositionMs\":-5,\"tracks\":["
                 + "{\"id\":\"plex:11\",\"url\":\"file:///sdcard/a.mp3\",\"title\":\"One\"},"

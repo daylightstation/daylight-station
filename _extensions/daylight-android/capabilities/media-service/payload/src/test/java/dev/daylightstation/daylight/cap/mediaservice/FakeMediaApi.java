@@ -117,10 +117,10 @@ class FakeMediaApi implements MediaApi {
         checked.add(contentId);
         return new JSONObject(checkAnswer);
     }
-    final List<String> stopped = Collections.synchronizedList(new ArrayList<String>());
-    @Override public void stopPlexSession(String uuid) throws Exception {
+    final List<String> released = Collections.synchronizedList(new ArrayList<String>());
+    @Override public void releaseStream(String streamSessionId, String contentId) throws Exception {
         if (down) throw new IOException("no route to host");
-        stopped.add(uuid);
+        released.add(streamSessionId + " " + contentId);
     }
     volatile int carryStatus;
     /** Run while a carry-on answer is being fetched (a hide that lands mid-read). */

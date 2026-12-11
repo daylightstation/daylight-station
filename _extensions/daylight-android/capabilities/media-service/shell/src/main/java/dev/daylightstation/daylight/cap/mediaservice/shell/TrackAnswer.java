@@ -40,6 +40,8 @@ final class TrackAnswer {
         long lastPlayedAtMs;
         /** An episode's place in its series (the payload's "series" block, as JSON text: {@link SeriesLine}); "" for none. */
         String series = "";
+        /** A neutral stream request (the payload's "streamRequest"): it names a stream session (StreamSessions, spec S4). */
+        boolean streamRequest;
 
         Track(String id, String url, String title, String artist, String album, String artUrl, String listId, long durationMs) {
             this.id = id;
@@ -92,6 +94,7 @@ final class TrackAnswer {
             track.lastPlayedAtMs = Math.max(0, t.optLong("lastPlayedAtMs", 0));
             SeriesLine series = SeriesLine.parse(t.optJSONObject("series"));
             track.series = series == null ? "" : series.json();
+            track.streamRequest = t.optBoolean("streamRequest", false);
             out.add(track);
         }
         if (out.isEmpty()) throw new BrowseAnswer.Failed("nothing to play");

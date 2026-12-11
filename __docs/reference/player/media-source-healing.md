@@ -70,6 +70,17 @@ retryable: true}`, not 404, so a player or the phone's downloader retries instea
 calling the track gone. A real miss (`metadata-missing`, `non-playable-type`, …) is
 still 404.
 
+**410 is not 503: a released stream session (spec S4, 2026-12-10).** A player
+that leaves an item releases its stream session (`POST /api/v1/stream/release`;
+Plex's transcode is stopped by the `session=` the mint named). Any later fetch
+for that session (`/video|music/:/transcode/universal/session/<id>/…`) answers
+**410** `{reason: 'stream-session-released'}` at once from
+`PlexProxyAdapter.answerWithoutUpstream`, with no upstream request and no
+retries, and the mint answers 410 for a released `streamSession` too. The phone
+treats a 410 as "ask again with a new stream session now" (`REMINT`), never as a
+repair wait. A 404 for a session that was not released keeps the retry-then-503
+path above. Releases are kept in memory for 10 minutes (500 keys).
+
 ### 2. Backend — `POST /api/v1/media-source/check`
 
 | Piece | File |

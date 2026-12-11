@@ -50,6 +50,15 @@ public class QueueMapperTest {
         assertEquals("https://kiosk.example/api/v1/stream/plex:41?session=daylight-phone", t.url);
     }
 
+    @Test public void aStreamRequestSaysSoToTheShellAndADirectFileDoesNot() throws Exception {
+        Track stream = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\","
+                + "\"mediaUrl\":\"/api/v1/stream/plex:41\"}"), backend, "daylight-phone");
+        assertTrue(stream.toJson().getBoolean("streamRequest"));
+        Track file = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"files:a.mp3\",\"title\":\"A\",\"mediaType\":\"audio\","
+                + "\"mediaUrl\":\"/api/v1/proxy/media/stream/a.mp3\"}"), backend, "s");
+        assertFalse(file.toJson().has("streamRequest"));
+    }
+
     @Test public void readsTheQualitiesHomeAnnounced() throws Exception {
         Track t = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"mediaType\":\"hls_video\","
                 + "\"mediaUrl\":\"/api/v1/stream/plex:41\",\"qualityOptions\":[{\"id\":\"auto\"},{\"id\":\"720\",\"format\":\"hls\"},"

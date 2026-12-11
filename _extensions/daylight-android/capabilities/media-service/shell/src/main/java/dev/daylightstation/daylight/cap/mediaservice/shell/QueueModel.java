@@ -47,6 +47,8 @@ final class QueueModel<T> {
         void repeatOne(boolean on);
         /** The item at {@code index} (the one playing) is the same item in another form, played on at {@code positionMs}. */
         void swap(int index, T item, long positionMs);
+        /** The item at {@code index} (not the one playing) is the same item in another form; nothing plays or moves. */
+        void refresh(int index, T item);
     }
 
     static final class Entry<T> {
@@ -518,8 +520,28 @@ final class QueueModel<T> {
      * is another item.
      */
     boolean replaceNow(T item, long positionMs) {
-        Entry<T> cur = nowEntry();
-        if (cur == null || item == null || !cur.id.equals(idOf.apply(item))) return false;
+        if (now < 0 || !setForm(now, item)) return false;
+        sink.swap(now, item, Math.max(0, positionMs));
+        changed();
+        return true;
+    }
+
+    /**
+     * The item at {@code index} (not the one playing), in another form (a fresh stream session after its
+     * old one was released, spec S4): the same id and the same place; nothing plays or moves. False (and
+     * nothing changed) when {@code index} is the item playing, out of range, or another item.
+     */
+    boolean replaceAt(int index, T item) {
+        if (index == now || index < 0 || index >= list.size() || !setForm(index, item)) return false;
+        sink.refresh(index, item);
+        changed();
+        return true;
+    }
+
+    /** The entry at {@code index} holds {@code item} (the same id) in every region and the source order. */
+    private boolean setForm(int index, T item) {
+        Entry<T> cur = list.get(index);
+        if (item == null || !cur.id.equals(idOf.apply(item))) return false;
         Entry<T> e = new Entry<>(cur.uid, item, cur.id, cur.longForm, cur.region);
         e.was = cur.was;
         e.next = cur.next;
@@ -527,10 +549,8 @@ final class QueueModel<T> {
         e.generation = cur.generation;
         e.group = cur.group;
         e.groupLabel = cur.groupLabel;
-        list.set(now, e);
+        list.set(index, e);
         if (cur.order >= 0 && cur.order < sourceAll.size() && cur.id.equals(idOf.apply(sourceAll.get(cur.order)))) sourceAll.set(cur.order, item);
-        sink.swap(now, item, Math.max(0, positionMs));
-        changed();
         return true;
     }
 
@@ -882,5 +902,6 @@ final class QueueModel<T> {
         @Override public void seek(int index) { }
         @Override public void repeatOne(boolean on) { }
         @Override public void swap(int index, T item, long positionMs) { }
+        @Override public void refresh(int index, T item) { }
     }
 }

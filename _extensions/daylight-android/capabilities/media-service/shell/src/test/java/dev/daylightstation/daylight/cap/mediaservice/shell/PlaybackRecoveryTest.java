@@ -30,11 +30,21 @@ public class PlaybackRecoveryTest {
         assertTrue(PlaybackRecovery.isNetwork(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 401));
     }
 
+    /** Spec S4: a 410 for a released stream session is a fresh stream, never a skip. */
+    @Test public void aReleasedStreamSessionIsMintedAgain() {
+        assertEquals(PlaybackRecovery.Action.REMINT,
+                r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 410, false, true, true, true));
+        assertEquals(PlaybackRecovery.Action.REMINT,
+                r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 410, false, false, false, true));
+        assertEquals("not a skip", 0, r.skips());
+        assertEquals("", PlaybackRecovery.statusNow());
+    }
+
     @Test public void anItemHomeDoesNotHaveIsSkipped() {
         assertEquals(PlaybackRecovery.Action.SKIP,
                 r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 404, false, true, true));
-        assertEquals(PlaybackRecovery.Action.SKIP,
-                r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 410, false, true, true));
+        assertEquals("a 410 for an item with no stream session is the item's",
+                PlaybackRecovery.Action.SKIP, r.onError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 410, false, true, true, false));
         assertEquals("This item won't play", PlaybackRecovery.statusNow());
     }
 

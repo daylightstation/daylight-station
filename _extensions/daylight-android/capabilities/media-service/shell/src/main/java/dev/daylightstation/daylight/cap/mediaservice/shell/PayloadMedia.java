@@ -143,9 +143,10 @@ final class PayloadMedia {
         return port.call(request.toString(), waitMs);
     }
 
-    /** Ends a Plex HLS transcode session this phone started. */
-    String plexSessionStop(String uuid, long waitMs) throws Exception {
-        return port.call(new JSONObject().put("op", "plex-session-stop").put("session", uuid).toString(), waitMs);
+    /** Releases a stream session the player left (spec S4): home ends the stream and answers 410 for it. */
+    String streamRelease(String streamSession, String contentId, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "stream-release").put("streamSession", streamSession)
+                .put("contentId", contentId == null ? "" : contentId).toString(), waitMs);
     }
 
     /** A track's album and artist as library pages: {parents:{album?, artist?}}. */

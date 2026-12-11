@@ -143,6 +143,43 @@ final class NodeItems {
         return declared > 0 ? declared : playerDurationMs;
     }
 
+    /** The address the player opens: a stream request names its stream session {@code sessionId} (spec S4). Pure. */
+    static String playUrl(TrackAnswer.Track t, String sessionId) {
+        return t.streamRequest ? StreamSessions.urlFor(t.url, sessionId) : t.url;
+    }
+
+    /** As {@link #extrasOf(TrackAnswer.Track)}, plus a stream request's session and its request. Pure. */
+    static java.util.Map<String, Object> extrasOf(TrackAnswer.Track t, String sessionId) {
+        java.util.Map<String, Object> x = extrasOf(t);
+        if (t.streamRequest) {
+            x.put(StreamSessions.EXTRA, sessionId);
+            x.put(StreamSessions.EXTRA_REQUEST, t.url);
+        }
+        return x;
+    }
+
+    /** The item's stream session (spec S4), or "" when it names none. */
+    static String streamSession(MediaItem item) {
+        if (item == null || item.mediaMetadata.extras == null) return "";
+        String id = item.mediaMetadata.extras.getString(StreamSessions.EXTRA);
+        return id == null ? "" : id;
+    }
+
+    /**
+     * The same item naming a new stream session, so the player builds a new source and home mints a fresh
+     * stream (after the old session was released, spec S4); null when the item names no session.
+     */
+    static MediaItem withFreshStreamSession(MediaItem item) {
+        if (streamSession(item).isEmpty()) return null;
+        String request = item.mediaMetadata.extras.getString(StreamSessions.EXTRA_REQUEST);
+        if (request == null || request.isEmpty()) return null;
+        String id = StreamSessions.newId();
+        Bundle extras = new Bundle(item.mediaMetadata.extras);
+        extras.putString(StreamSessions.EXTRA, id);
+        return item.buildUpon().setUri(StreamSessions.urlFor(request, id))
+                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build();
+    }
+
     /** A track's metadata extras (String, Long or Boolean values), in the order they are put. Pure. */
     static java.util.Map<String, Object> extrasOf(TrackAnswer.Track t) {
         java.util.Map<String, Object> x = new java.util.LinkedHashMap<>();
@@ -164,7 +201,8 @@ final class NodeItems {
         List<MediaItem> out = new ArrayList<>();
         for (TrackAnswer.Track t : tracks) {
             Bundle extras = new Bundle();
-            for (java.util.Map.Entry<String, Object> e : extrasOf(t).entrySet()) {
+            String sessionId = StreamSessions.newId();
+            for (java.util.Map.Entry<String, Object> e : extrasOf(t, sessionId).entrySet()) {
                 Object v = e.getValue();
                 if (v instanceof String) extras.putString(e.getKey(), (String) v);
                 else if (v instanceof Long) extras.putLong(e.getKey(), (Long) v);
@@ -185,7 +223,7 @@ final class NodeItems {
             // The cache key is the content id, not the URL (whose session may differ): a track
             // kept on this phone is found in the download cache however it was resolved.
             // A talk's mp4 has a key of its own (TalkStage.cacheKey): its rendition, what Keep downloads, keeps the content id's.
-            MediaItem.Builder item = new MediaItem.Builder().setMediaId(t.id).setUri(t.url).setCustomCacheKey(TalkStage.cacheKey(KeepStore.playKey(t.id), t.picture))
+            MediaItem.Builder item = new MediaItem.Builder().setMediaId(t.id).setUri(playUrl(t, sessionId)).setCustomCacheKey(TalkStage.cacheKey(KeepStore.playKey(t.id), t.picture))
                     .setMediaMetadata(meta.build());
             // Plex HLS has no extension on its URL: the player needs to be told.
             String mime = VideoFields.mimeFor(t);
