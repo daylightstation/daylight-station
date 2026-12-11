@@ -91,6 +91,11 @@ function container(id, title, line2, kind) {
   return { id, title, line2, kind, playable: false, browsable: true };
 }
 
+/** The row with `thumbnail` when there is one; no field otherwise. */
+function withThumbnail(row, thumbnail) {
+  return thumbnail ? { ...row, thumbnail } : row;
+}
+
 /** `<vol>/<verseId>` for a scripture progress key in any of its forms (textIds). */
 const scriptureKey = scriptureProgressKey;
 
@@ -195,7 +200,10 @@ export class TextCollectionAdapter {
   async getItem(id) {
     const level = await this.#level(this.#localId(id));
     if (!level) return null;
-    return { id: level.id, source: 'text', title: level.title, itemType: 'container', type: level.kind };
+    return {
+      id: level.id, source: 'text', title: level.title, itemType: 'container', type: level.kind,
+      ...(level.thumbnail ? { thumbnail: level.thumbnail } : {}),
+    };
   }
 
   /**
@@ -214,6 +222,7 @@ export class TextCollectionAdapter {
       itemType: 'container',
       title: level.title,
       kind: level.kind,
+      ...(level.thumbnail ? { thumbnail: level.thumbnail } : {}),
       parents: level.parents,
       items,
       total: items.length,
@@ -671,9 +680,12 @@ export class TextCollectionAdapter {
     if (typeof readalong?.poemCollections !== 'function' || rest.length > 1) return null;
     const root = { id: 'text:poem', title: ROOT_TITLES.poem };
     if (rest.length === 0) {
-      const rows = readalong.poemCollections()
+      const rows = await Promise.all(readalong.poemCollections()
         .filter(c => c.count > 0)
-        .map(c => container(`text:poem/${c.collection}`, titleCase(c.collection), plural(c.count, 'poem', 'poems'), 'series'));
+        .map(async (c) => withThumbnail(
+          container(`text:poem/${c.collection}`, titleCase(c.collection), plural(c.count, 'poem', 'poems'), 'series'),
+          await this.#poemCollectionThumbnail(readalong, c.collection),
+        )));
       if (!rows.length) {
         // A household with no poetry folder has no poems: absent, not failed.
         if (readalong.hasCollection?.('poetry') === false) return null;
@@ -698,11 +710,19 @@ export class TextCollectionAdapter {
         kind: 'poem',
         listId: id,
         durationSec,
+        ...(item.thumbnail ? { thumbnail: item.thumbnail } : {}),
       }));
       children.push({ adapter: 'readalong', localId: item.id });
     });
     if (!rows.length) throw new EmptyLevel(id);
-    return { id, title: titleCase(collection), kind: 'series', parents: [root], rows, children };
+    const thumbnail = await this.#poemCollectionThumbnail(readalong, collection);
+    return { id, title: titleCase(collection), kind: 'series', ...(thumbnail ? { thumbnail } : {}), parents: [root], rows, children };
+  }
+
+  /** A poem collection's picture (a cover file, else its first track's embedded one), or null. */
+  async #poemCollectionThumbnail(readalong, collection) {
+    if (typeof readalong?.poemCollectionThumbnail !== 'function') return null;
+    try { return (await readalong.poemCollectionThumbnail(collection)) || null; } catch { return null; }
   }
 
   // ---------------------------------------------------------------------------

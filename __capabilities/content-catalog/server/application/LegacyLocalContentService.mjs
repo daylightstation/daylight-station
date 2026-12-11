@@ -132,11 +132,19 @@ export class LegacyLocalContentService {
     return { kind: 'found', value: { buffer: body, mimeType: coverArt?.mimeType || 'image/png' } };
   }
 
-  getCollectionCover(adapterName, collection, subPath) {
+  /**
+   * A collection's cover: a cover file (`{resource}`), else the picture embedded in
+   * the folder's first track (`{buffer, mimeType}`), else not_found.
+   */
+  async getCollectionCover(adapterName, collection, subPath) {
     const result = this.repository.getCollectionCover(adapterName, collection, subPath || undefined);
     if (result.error === 'unsupported') return { kind: 'unsupported' };
-    if (!result.value) return { kind: 'not_found', collection, subPath };
-    return { kind: 'found', value: result.value };
+    if (result.value) return { kind: 'found', value: result.value };
+    let embedded = null;
+    try { embedded = await this.repository.getEmbeddedCollectionCover?.(adapterName, collection, subPath || undefined); }
+    catch (error) { this.logger?.warn?.('local-content.embedded-cover.failed', { adapter: adapterName, collection, subPath, error: error.message }); }
+    if (embedded?.buffer) return { kind: 'found', value: embedded };
+    return { kind: 'not_found', collection, subPath };
   }
 
   getCollectionIcon(adapterName, collection) {

@@ -2131,6 +2131,20 @@ conference and a poem to its collection (search's `listId`, Continue's rows).
 Continue listening folds chapters, talks and poems into these collections (§2.4,
 `GET /household/continue`, **Text collections**).
 
+**Pictures.** A poem collection row (`text:poem`), the `text:poem/<coll>` level itself
+(top-level `thumbnail`, and its `/info` item) and each poem row carry `thumbnail` when the
+collection has a picture; no field otherwise. A readalong collection's picture
+(`ReadalongAdapter._collectionThumbnail`, cached 10 minutes) is, in order: a cover file
+(`cover|poster|show|album|volume.<jpg|jpeg|png|webp>`, else any image) walked up from the
+item's folder; the picture embedded in that folder's first audio file by file number (an
+ID3 APIC / tag picture, read with `music-metadata`; jpeg, png, webp or gif up to 5 MB,
+kept in memory per folder for 10 minutes); the collection's `icon.svg`; else null. The
+first two are served at `GET /api/v1/local-content/collection-cover/readalong/<coll>/<path>`
+(a cover file as a file, an embedded picture as its bytes with its own `Content-Type`;
+`404` when neither). A readalong item whose collection has no resolver (poetry) looks in its
+own folder (`poetry/remedy`), so its queue rows, the queue's top-level `thumbnail` and its
+Continue row carry the same picture.
+
 #### `GET /api/v1/queue/catalog/text-collections?profile=audio-only`
 
 The library's Read along rows: `{items: [{id, title, kind: 'collection', count}]}`, from

@@ -505,3 +505,37 @@ describe('containerOf caching', () => {
     expect(f.readalong.scriptureIndex).toHaveBeenCalledTimes(1);
   });
 });
+
+// Remedy had no picture in the phone's text library (2026-12-11): the collection's
+// picture (a cover file, else its first track's embedded one) rides on its row, its
+// level and its container item.
+describe('a poem collection\'s picture', () => {
+  const PIC = '/api/v1/local-content/collection-cover/readalong/poetry/remedy';
+
+  it('rides on the collection row, the level and the container item', async () => {
+    f.readalong.poemCollectionThumbnail = vi.fn(async (c) => (c === 'remedy' ? PIC : null));
+    const root = await adapter.getList('text:poem');
+    expect(root.items[0]).toMatchObject({ id: 'text:poem/remedy', thumbnail: PIC });
+    const level = await adapter.getList('text:poem/remedy');
+    expect(level.thumbnail).toBe(PIC);
+    expect((await adapter.getItem('text:poem/remedy')).thumbnail).toBe(PIC);
+  });
+
+  it('a poem row carries its item\'s picture', async () => {
+    const getItem = f.readalong.getItem.bind(f.readalong);
+    f.readalong.getItem = async (id) => {
+      const item = await getItem(id);
+      return item && id.endsWith('/01') ? Object.assign(Object.create(Object.getPrototypeOf(item)), item, { thumbnail: PIC }) : item;
+    };
+    const level = await adapter.getList('text:poem/remedy');
+    expect(level.items[0].thumbnail).toBe(PIC);
+    expect('thumbnail' in level.items[1]).toBe(false);
+  });
+
+  it('no picture: no field', async () => {
+    f.readalong.poemCollectionThumbnail = vi.fn(async () => null);
+    const root = await adapter.getList('text:poem');
+    expect('thumbnail' in root.items[0]).toBe(false);
+    expect('thumbnail' in (await adapter.getItem('text:poem/remedy'))).toBe(false);
+  });
+});

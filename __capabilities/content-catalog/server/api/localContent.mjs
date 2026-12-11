@@ -104,13 +104,18 @@ export function createLocalContentRouter({ localContentService, sendFileResource
   }));
 
   const serveCollectionCover = asyncHandler(async (req, res) => {
-    const outcome = localContentService.getCollectionCover(req.params.adapter, req.params.collection, splatPath(req));
+    const outcome = await localContentService.getCollectionCover(req.params.adapter, req.params.collection, splatPath(req));
     if (outcome.kind === 'unsupported') return res.status(404).json({ error: 'Adapter not found or does not support cover images' });
     if (outcome.kind === 'not_found') {
       return res.status(404).json({ error: 'No cover image found', collection: outcome.collection, subPath: outcome.subPath });
     }
-    res.set('Content-Type', outcome.value.resource.mimeType);
     res.set('Cache-Control', 'public, max-age=86400');
+    // No cover file: the picture embedded in the folder's first track, as bytes.
+    if (!outcome.value.resource) {
+      res.set({ 'Content-Type': outcome.value.mimeType, 'Content-Length': outcome.value.buffer.length });
+      return res.send(outcome.value.buffer);
+    }
+    res.set('Content-Type', outcome.value.resource.mimeType);
     return sendFileResource(req, res, outcome.value.resource);
   });
   router.get('/collection-cover/:adapter/:collection/*splat', serveCollectionCover);

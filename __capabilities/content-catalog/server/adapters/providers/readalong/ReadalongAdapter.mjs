@@ -36,6 +36,12 @@ function hasUnsafeSegment(itemPath) {
   return itemPath.split('/').some(seg => seg === '' || seg === '.' || seg === '..');
 }
 
+/** The folder an item sits in within its collection ('remedy' for 'remedy/70'), or undefined. */
+function itemFolder(itemPath) {
+  const dir = itemPath ? path.posix.dirname(String(itemPath)) : '.';
+  return dir && dir !== '.' ? dir : undefined;
+}
+
 /** A collection is one plain folder name: no `..`, no path separator. */
 function isSafeCollection(collection) {
   return Boolean(collection) && !collection.includes('..') && !/[\\/]/.test(collection)
@@ -47,6 +53,14 @@ const SCRIPTURE_INDEX_TTL_MS = 10 * 60 * 1000;
 
 /** How long a collection's thumbnail url is reused before its cover is looked up again. */
 const THUMBNAIL_TTL_MS = 10 * 60 * 1000;
+
+/** Audio a collection folder's first track can be (findMediaFileByPrefix's list). */
+const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.wav', '.flac', '.ogg']);
+/** Picture types an embedded cover may be served as, and its largest size. */
+const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_EMBEDDED_COVER_BYTES = 5 * 1024 * 1024;
+/** Embedded covers kept in memory (one per collection folder). */
+const EMBEDDED_COVER_CACHE_MAX = 64;
 
 /** A dated conference folder (`ldsgc202510`). */
 const CONFERENCE_FOLDER = /^[a-z]+\d{6}$/;
@@ -310,7 +324,7 @@ export class ReadalongAdapter {
         duration = this._durationCache.get(mediaFile);
       } else {
         try {
-          const probedMeta = await parseFile(mediaFile, { duration: true });
+          const probedMeta = await (this._parseFile || parseFile)(mediaFile, { duration: true });
           duration = probedMeta?.format?.duration ? Math.round(probedMeta.format.duration) : 0;
         } catch (err) { /* leave as 0 */ }
         this._durationCache.set(mediaFile, duration);
@@ -342,7 +356,7 @@ export class ReadalongAdapter {
       source: 'readalong',
       title,
       subtitle,
-      thumbnail: this._collectionThumbnail(collection, resolvedMeta?.volume),
+      thumbnail: await this._collectionThumbnail(collection, resolvedMeta?.volume ?? itemFolder(textPath)),
       mediaUrl: `/api/v1/stream/readalong/${collection}/${audioPath}`,
       mediaType: metadata.videoFile ? 'video' : 'audio',
       videoUrl: metadata.videoFile ? `/api/v1/stream/readalong/${collection}/${textPath}/video` : null,
@@ -571,37 +585,91 @@ export class ReadalongAdapter {
   }
 
   /**
-   * Build a thumbnail URL for a collection item.
-   * Prefers cover.jpg (walked up from subPath), falls back to collection icon.
+   * Build a thumbnail URL for a collection item: a cover file walked up from
+   * subPath, else the picture embedded in the folder's first track (both served at
+   * the collection-cover url), else the collection icon, else null.
    *
    * @param {string} collection - Collection name
-   * @param {string} [subPath] - Subpath for cover.jpg walk-up (e.g., 'nt')
-   * @returns {string|null}
+   * @param {string} [subPath] - Subpath for the cover walk-up (e.g. 'nt', 'remedy')
+   * @returns {Promise<string|null>}
    * @private
    */
-  _collectionThumbnail(collection, subPath) {
-    // Looked up once per collection and volume for THUMBNAIL_TTL_MS: the cover walk is
+  async _collectionThumbnail(collection, subPath) {
+    // Looked up once per collection and folder for THUMBNAIL_TTL_MS: the cover walk is
     // up to forty file checks on the media mount, and every chapter of a book asked it.
     if (!this._thumbnailCache) this._thumbnailCache = new Map();
     const key = `${collection}|${subPath || ''}`;
     const hit = this._thumbnailCache.get(key);
     if (hit && Date.now() - hit.at < THUMBNAIL_TTL_MS) return hit.url;
-    const url = this._lookupCollectionThumbnail(collection, subPath);
+    const url = await this._lookupCollectionThumbnail(collection, subPath);
     this._thumbnailCache.set(key, { url, at: Date.now() });
     return url;
   }
 
   /** @private */
-  _lookupCollectionThumbnail(collection, subPath) {
-    // Prefer cover.jpg from media directory
-    const cover = this.resolveCoverImage(collection, subPath);
-    if (cover) {
-      const coverSub = subPath || '';
-      return `/api/v1/local-content/collection-cover/readalong/${collection}${coverSub ? '/' + coverSub : ''}`;
-    }
-    // Fall back to icon.svg from data directory
+  async _lookupCollectionThumbnail(collection, subPath) {
+    const coverUrl = `/api/v1/local-content/collection-cover/readalong/${collection}${subPath ? '/' + subPath : ''}`;
+    // A cover file in the media folder (cover.jpg and the like), walked up.
+    if (this.resolveCoverImage(collection, subPath)) return coverUrl;
+    // The picture embedded in the folder's first track (Remedy's MP3s, 2026-12-11).
+    if (await this.resolveEmbeddedCover(collection, subPath)) return coverUrl;
+    // The collection's icon.svg from the data directory.
     const icon = this.resolveCollectionIcon(collection);
     return icon ? `/api/v1/local-content/collection-icon/readalong/${collection}` : null;
+  }
+
+  /**
+   * The picture embedded in a collection folder's first track (by file number), as
+   * `{buffer, mimeType}`, or null: no such folder, no audio in it, no picture, or one
+   * that is not an image. Kept in memory per folder for THUMBNAIL_TTL_MS, so the
+   * thumbnail lookup and the cover route read the file once.
+   * @param {string} collection - e.g. 'poetry'
+   * @param {string} [subPath] - e.g. 'remedy'
+   * @returns {Promise<{buffer: Buffer, mimeType: string}|null>}
+   */
+  async resolveEmbeddedCover(collection, subPath) {
+    if (!isSafeCollection(collection)) return null;
+    const sub = subPath ? String(subPath) : '';
+    if (sub && hasUnsafeSegment(sub)) return null;
+    if (!this._embeddedCoverCache) this._embeddedCoverCache = new Map();
+    const key = `${collection}|${sub}`;
+    const hit = this._embeddedCoverCache.get(key);
+    if (hit && Date.now() - hit.at < THUMBNAIL_TTL_MS) return hit.value;
+    const value = await this._readEmbeddedCover(collection, sub);
+    if (this._embeddedCoverCache.size >= EMBEDDED_COVER_CACHE_MAX) this._embeddedCoverCache.clear();
+    this._embeddedCoverCache.set(key, { value, at: Date.now() });
+    return value;
+  }
+
+  /** @private */
+  async _readEmbeddedCover(collection, sub) {
+    const base = path.join(this._getMediaBasePath(collection), collection);
+    const dir = sub ? buildContainedPath(base, sub) : base;
+    if (!dir || !dirExists(dir)) return null;
+    const tracks = listEntries(dir)
+      .filter(name => !name.startsWith('.') && AUDIO_EXTS.has(path.extname(name).toLowerCase()))
+      .sort((a, b) => byFileNumber(path.parse(a).name, path.parse(b).name));
+    if (!tracks.length) return null;
+    try {
+      const meta = await (this._parseFile || parseFile)(path.join(dir, tracks[0]), { skipPostHeaders: true });
+      const picture = meta?.common?.picture?.[0];
+      const mimeType = String(picture?.format || '').toLowerCase();
+      if (!picture?.data?.length || !COVER_TYPES.has(mimeType) || picture.data.length > MAX_EMBEDDED_COVER_BYTES) return null;
+      return { buffer: Buffer.from(picture.data), mimeType };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A poem collection's picture (the text library's Poems rows), or null.
+   * @param {string} collection - e.g. 'remedy'
+   * @returns {Promise<string|null>}
+   */
+  async poemCollectionThumbnail(collection) {
+    const clean = String(collection || '');
+    if (!clean || hasUnsafeSegment(clean) || clean.includes('/')) return null;
+    return this._collectionThumbnail('poetry', clean);
   }
 
   /**
@@ -679,13 +747,13 @@ export class ReadalongAdapter {
         source: 'readalong',
         category: 'readalong',
         itemType: 'container',
-        items: collections.map(name => ({
+        items: await Promise.all(collections.map(async name => ({
           id: `readalong:${name}`,
           source: 'readalong',
           title: name,
-          thumbnail: this._collectionThumbnail(name),
+          thumbnail: await this._collectionThumbnail(name),
           itemType: 'container'
-        }))
+        })))
       };
     }
 
@@ -707,7 +775,7 @@ export class ReadalongAdapter {
             id: `readalong:${collection}/${dir}`,
             source: 'readalong',
             title: dir,
-            thumbnail: this._collectionThumbnail(collection, dir),
+            thumbnail: await this._collectionThumbnail(collection, dir),
             itemType: 'container'
           });
         }
@@ -1127,7 +1195,7 @@ export class ReadalongAdapter {
       const books = resolver.searchBooks(query.text, scriptureDataPath, {
         version: preferredVersion, defaults: manifest?.defaults || {},
       });
-      bookRows = books.slice(0, take).map(b => this._bookSearchItem(b, manifest));
+      bookRows = await Promise.all(books.slice(0, take).map(b => this._bookSearchItem(b, manifest)));
     }
     if (bookRows.length >= take) return bookRows;
     const matches = resolver.search(query.text, scriptureDataPath, {
@@ -1155,7 +1223,7 @@ export class ReadalongAdapter {
    * A book search row: the text: source's book container (`text:scripture/<vol>/<book>`),
    * titled with the book, its chapter count and volume title in metadata.
    */
-  _bookSearchItem(book, manifest) {
+  async _bookSearchItem(book, manifest) {
     const volumeTitle = manifest?.volumeTitles?.[book.volume] || null;
     return {
       id: `text:scripture/${book.volume}/${book.book}`,
@@ -1164,7 +1232,7 @@ export class ReadalongAdapter {
       itemType: 'container',
       type: 'book',
       childCount: book.chapters,
-      thumbnail: this._collectionThumbnail('scripture', book.volume),
+      thumbnail: await this._collectionThumbnail('scripture', book.volume),
       metadata: {
         type: 'book',
         textKind: 'scripture',
@@ -1618,7 +1686,7 @@ export class ReadalongAdapter {
       collection,
       title,
       subtitle,
-      thumbnail: this._collectionThumbnail(collection, resolvedMeta?.volume),
+      thumbnail: await this._collectionThumbnail(collection, resolvedMeta?.volume ?? itemFolder(textPath)),
       mediaUrl: `/api/v1/stream/readalong/${collection}/${audioPath}`,
       videoUrl: metadata.videoFile ? `/api/v1/stream/readalong/${collection}/${textPath}/video` : null,
       ambientUrl,
