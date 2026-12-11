@@ -1,6 +1,6 @@
 # Screen Framework
 
-**Last Updated:** 2026-11-29
+**Last Updated:** 2026-12-11
 **Status:** Phase 4 complete (overlays/subscriptions/input wiring)
 **Related:** [Backend Architecture](./backend-architecture.md) | [Configuration](./configuration.md)
 
@@ -369,6 +369,9 @@ Priority rule: a fullscreen overlay with `priority: 'high'` (like Piano from MID
 | `escape` | Defers to a registered escape interceptor (e.g. MenuStack pops its own stack), then dismisses PIP, then walks a configurable escape chain or dismisses the overlay |
 | `home` | Back, level by level, until the screen is at its root view, in one press (see "Home" below) |
 
+A `media:queue-op` `play-now` or a `media:playback` `pause` that carries a move starts
+the move layer first ("Move in progress" below).
+
 The handler receives the screen's `inputType`; ad-hoc scenes use it to decide raw-key defaults (remotes get the full interactive surface, macro-keypad screens default it off to avoid companion-key double-triggers). Hardware Back (popstate) is bridged through the menu-navigation context so a "dumb" fullscreen scene above the menu is dismissed by Back before the hidden menu stack is popped.
 
 ### WebSocket Subscriptions
@@ -465,6 +468,63 @@ A screen whose root layout is an app that holds `escape` for its own levels (a m
 using `useScopedRemoteControls` without an overlay) is "at root" for Home: Home does not
 walk the app's own internal levels.
 
+### Move in progress
+
+A move (the phone's Move: what plays on one screen goes to another) is two commands:
+a transport `pause` on the source and a `play-now` on the target (through
+`GET /device/:id/load` or `POST /session/queue/play-now`). Both may carry the move
+keys of `shared/contracts/media/move.mjs`: `moveId` (one id on every device), and
+`moveFrom`/`moveFromName` on the target's play-now, `moveTo`/`moveToName` on the
+source's pause. The device routes keep these keys; `/load` passes its whole query,
+and a screen woken by URL reads them too (`parseAutoplayParams` `CONFIG_KEYS`).
+The code is `frontend/src/composition/screens/move/` (`moveProgress.js`, a small
+store, and `ScreenMoveProgress.jsx`, the layer `ScreenRenderer` mounts beside
+`ScreenActionHandler`, at z-index 8000 over the overlay slots).
+
+**Receiving.** A `media:queue-op` `play-now` that hands an item over (a `moveId`, or
+a `startSeconds` whose `origin` is another device than this screen; never an Add)
+starts the move in `ScreenActionHandler` before the Player is asked:
+
+- the move card covers the screen in that same commit: the item's thumbnail blurred
+  full-bleed (from the command's `item.thumbnail`/`item.image` or `thumbnail`; with
+  none, the kind's glyph on dark), its title, "Moving from <source>" ("Moving here"
+  with no source), and a thin indeterminate bar;
+- the old programme media (`video`, `audio` and `dash-video` without `data-role`) is
+  muted at once (muted, not paused: a pause would stay as the Player's intent), and
+  the Player swaps the item in the same tick: a one-item hand-off is not resolved
+  first (`isHandoffLeafCommand`, `player/lib/queueStart.js`), so the key changes at
+  once and the old SinglePlayer unmounts and releases its element;
+- the card fades (400 ms) on the new item's first decoded frame: a new media element
+  that is playing (`paused` false, `readyState` ≥ 2) and whose `currentTime` moved
+  between two checks (every 100 ms). After 60 s with no frame the card gives way to
+  the Player's own held or error card (`move.first-frame-timeout`). Home ends it.
+
+Before 2026-12-11 the Player resolved a hand-off before swapping: a `/queue` probe
+(`containerAware`, to find a container) and then `/play` for the same id. For a
+YouTube id each goes through yt-dlp, about 5 s each, so the tablet kept playing its
+fireplace for 10.4 s after the command, then spent another 5 s in SinglePlayer's
+own fetch.
+
+**Sending.** A transport `pause` with a `moveId` that the Player took shows "Playing
+on <target>" over the paused frame (a gradient band at the bottom; the frame stays).
+The screen follows the target's start status on `device-start:<moveTo>`
+(WakeAndLoad puts the dispatch's `moveId` on every progress event, so the status
+names the move). `phase: started` for this move: the screen goes Home exactly as a
+Home press does (`home {reason: 'move'}`, `screen.home`), which closes the player.
+`phase: failed`: the text becomes "Didn’t start on <target>" and the screen stays
+paused. Pressing Play here, closing the player (Back) or Home ends the move on this screen. A status without
+a `moveId` counts only when it is live (not a replay) and about the same item. A
+phone can also release the source itself with an `input` `home`.
+
+**Logs** (component `screen-move`, all with `moveId`): `move.received`,
+`move.old-cleared` (`ms` from receipt until the old media left the page; `remaining`
+if some was still there after 5 s), `move.fetch-done` (`ms`, from the Player's
+`/play` answer, `onMediaInfoFetched`), `move.first-frame` (`ms` from receipt),
+`move.first-frame-timeout`, `move.source-paused`, `move.target-failed`,
+`move.source-released` (`ms` from the pause, `via`), `move.abandoned` (`reason`).
+`commands.queue` / `commands.transport` and the server's
+`device.router.session.queue|transport` lines carry the `moveId` too.
+
 ### Remote volume is the screen master
 
 A screen has one volume: the software master in `ScreenVolumeProvider` (the keypad's
@@ -491,6 +551,7 @@ frontend/src/composition/screens/
 ├── screenConfigPrefetch.js     # Config fetch started at page load (main.jsx)
 ├── actions/
 │   └── ScreenActionHandler.jsx # ActionBus → overlay bridge
+├── move/                       # Move in progress: moveProgress.js store, ScreenMoveProgress.jsx layer
 └── widgets/
     └── builtins.js             # Dashboard widget registrations
 

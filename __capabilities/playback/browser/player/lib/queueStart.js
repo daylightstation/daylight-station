@@ -92,3 +92,15 @@ export function withLoadStart(items, startIndex, { startItem = null, startSecond
   };
   return out;
 }
+
+/**
+ * A play-now that hands off one item from another device: it carries a move id, or
+ * a start position, and names no list position (`startItem`) and no whole-list
+ * replace (`clearRest`). Such an item is the leaf that was playing elsewhere, so it
+ * needs no container probe and no pre-resolve.
+ */
+export function isHandoffLeafCommand(op, payload = {}) {
+  if (op !== 'play-now' || payload.clearRest || payload.startItem) return false;
+  if (typeof payload.moveId === 'string' && payload.moveId) return true;
+  return loadStartOf(payload).startSeconds != null;
+}

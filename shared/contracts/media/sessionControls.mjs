@@ -182,9 +182,11 @@ export function createDefaultSessionControls() {
  */
 export function buildDeviceStartStatus({
   deviceId, dispatchId = null, phase, step = null, stepStatus = null, error = null,
-  contentId = null, lastFailure = null, updatedAt, stale = false,
+  contentId = null, lastFailure = null, updatedAt, stale = false, moveId = null,
 } = {}) {
   return {
+    // Present only for a move (shared/contracts/media/move.mjs).
+    ...(moveId ? { moveId } : {}),
     topic: 'device-start',
     deviceId,
     dispatchId,

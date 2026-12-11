@@ -39,6 +39,9 @@ const CONFIG_KEYS = [
   // at a hand-off. Beside `playbackRate`, the phone's speed, and `paused` (the phone
   // was paused: the screen holds the item paused there) (player/lib/queueStart.js).
   'startSeconds', 'paused',
+  // A move (the phone's Move) to a screen woken by URL: the move card and its log
+  // lines need the id and the source (shared/contracts/media/move.mjs).
+  'moveId', 'moveFrom', 'moveFromName',
   ...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution',
   // The share a load came from (shareJob / sharePlaylist): metadata beside the video's own id.
   ...SHARE_PARAMS,

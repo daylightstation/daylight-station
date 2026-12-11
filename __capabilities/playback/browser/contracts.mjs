@@ -9,3 +9,4 @@ export { guid } from "./player/lib/helpers.js";
 export { createRecoveryIdentity, recoverySessionKey, sameRecoveryTarget } from "./player/lib/recovery/recoveryIdentity.js";
 export { getRecoveryLedger } from "./player/lib/recoveryLedger.js";
 export { toContentSeconds, readContentPosition } from "./player/lib/recovery/contentTimeline.js";
+export { onMediaInfoFetched } from "./player/lib/api.js";

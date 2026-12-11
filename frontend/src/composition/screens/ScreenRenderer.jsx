@@ -18,6 +18,7 @@ import { registerBuiltinWidgets } from './widgets/builtins.js';
 import { getActionBus } from "../../../../__capabilities/screen-host/browser/input.mjs";
 import { createInputManager } from "../../../../__capabilities/screen-host/browser/input.mjs";
 import { ScreenActionHandler } from './actions/ScreenActionHandler.jsx';
+import { ScreenMoveProgress } from './move/ScreenMoveProgress.jsx';
 import { getWidgetRegistry } from "../../../../__capabilities/screen-host/browser/public.mjs";
 import { useScreenSubscriptions } from "../../../../__capabilities/screen-host/browser/subscriptions.mjs";
 import { useScreenCommands } from "../../../../__capabilities/screen-host/browser/commands.mjs";
@@ -572,7 +573,8 @@ export function ScreenRenderer({ screenId: propScreenId }) {
                 <SessionSourceProvider source={sessionSource}>
                 <PipManager config={config.pip}>
                   <ScreenAutoplay routes={config.routes} layout={config.layout} />
-                  <ScreenActionHandler actions={config.actions} inputType={config.input?.type} />
+                  <ScreenActionHandler actions={config.actions} inputType={config.input?.type} deviceId={config.websocket?.guardrails?.device ?? null} />
+                  <ScreenMoveProgress />
                   <ScreenCommandHandler wsConfig={config.websocket} screenId={screenId} controls={sessionControls} />
                   {sessionControls && sessionSource && (
                     <ScreenSessionControlsHost controls={sessionControls} source={sessionSource} />

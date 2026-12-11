@@ -4,6 +4,7 @@ import getLogger from '../../../../frontend/src/lib/logging/Logger.js';
 import { validateCommandEnvelope } from '@shared-contracts/media/envelopes.mjs';
 import { resolveBriefMode } from '@shared-contracts/media/playerFeatures.mjs';
 import { deliverPress } from '../input/deliverPress.js';
+import { pickMoveParams } from '@shared-contracts/media/move.mjs';
 
 let _logger;
 function logger() {
@@ -211,6 +212,9 @@ export function useScreenCommands(wsConfig, actionBus, screenId, controls = null
         command: action, commandId, ...(action === 'retry' ? { target: value } : {}),
         // The sender's explicit answer to "Keep the music?" on a Stop.
         ...(action === 'stop' && typeof params.keepMusic === 'boolean' ? { keepMusic: params.keepMusic } : {}),
+        // A move's pause (the phone's Move): the screen says where it went and goes
+        // home once the target starts (shared/contracts/media/move.mjs).
+        ...(action === 'pause' ? pickMoveParams(params) : {}),
       }));
       return;
     }

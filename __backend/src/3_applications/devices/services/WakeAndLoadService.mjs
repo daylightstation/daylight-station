@@ -24,6 +24,7 @@
  * @module applications/devices/services
  */
 
+import { isMoveId } from '#shared-contracts/media/move.mjs';
 import { decodeItemAction } from '#shared-contracts/media/item-action.mjs';
 import { isLoadContentQueueOp } from '#shared-contracts/media/commands.mjs';
 import { isEndOfQueueMode } from '#shared-contracts/media/sessionControls.mjs';
@@ -334,6 +335,12 @@ export class WakeAndLoadService {
         .filter(([key]) => ['callId', 'attemptId', 'callerId', 'phonePeerId', 'tvPeerId', 'state'].includes(key)));
       this.#dispatchCorrelation.set(dispatchId, correlation);
       this.#logger.info?.('wake-and-load.correlated', { deviceId, dispatchId, ...correlation });
+    }
+    // A move (the phone's Move): its id rides every progress event, so the start
+    // status on device-start:<target> names the move and the paused source screen
+    // can tell its own move started (shared/contracts/media/move.mjs).
+    if (isMoveId(query?.moveId)) {
+      this.#dispatchCorrelation.set(dispatchId, { ...(this.#dispatchCorrelation.get(dispatchId) || {}), moveId: query.moveId });
     }
     const adoptSnapshot = options.adoptSnapshot ?? null;
     // Who started this (RQ-STEER-21, RQ-PLAY-10). A dispatch nobody named —

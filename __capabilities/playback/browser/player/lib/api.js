@@ -82,6 +82,18 @@ export function withDashTransport(playResponse) {
   return manifest ? { ...playResponse, mediaType: 'dash_video', format: 'dash_video' } : playResponse;
 }
 
+// Who wants to know a media fetch finished (a screen's move card logs `move.fetch-done`).
+const mediaInfoFetchedListeners = new Set();
+/**
+ * Called with `{ contentId }` (the id as asked, before stream encoding) each time a
+ * /play fetch answers. Returns the unsubscribe.
+ */
+export function onMediaInfoFetched(listener) {
+  if (typeof listener !== 'function') return () => {};
+  mediaInfoFetchedListeners.add(listener);
+  return () => mediaInfoFetchedListeners.delete(listener);
+}
+
 export async function fetchMediaInfo({ contentId, plex, media, shuffle, maxVideoBitrate, maxResolution, transcode, adaptive, session, resume, signal }) {
   signal?.throwIfAborted();
   // Normalize legacy params to contentId — backend handles all source resolution
@@ -170,6 +182,9 @@ export async function fetchMediaInfo({ contentId, plex, media, shuffle, maxVideo
       // it is counted here rather than dropped — flagged, not hidden.
       hasResponse: !!playResponse
     }, { maxPerMinute: 20, aggregate: true });
+    for (const listener of mediaInfoFetchedListeners) {
+      try { listener({ contentId: rawContentId, ok: !!playResponse }); } catch { /* a listener never breaks a fetch */ }
+    }
   };
 
   try {

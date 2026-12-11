@@ -195,9 +195,9 @@ export class SessionControlService extends ISessionControl {
     return this.#livenessService.getLastSnapshot(deviceId);
   }
 
-  transport(deviceId, { action, value, commandId, origin, keepMusic }) {
+  transport(deviceId, { action, value, commandId, origin, keepMusic, move }) {
     return this.sendCommand(this.#transport.buildCommand({ targetDevice: deviceId, command: 'transport', commandId,
-      params: { action, ...(value !== undefined ? { value } : {}), ...(typeof keepMusic === 'boolean' ? { keepMusic } : {}) }, ...originField(origin) }));
+      params: { action, ...(value !== undefined ? { value } : {}), ...(typeof keepMusic === 'boolean' ? { keepMusic } : {}), ...(move ?? {}) }, ...originField(origin) }));
   }
 
   /**

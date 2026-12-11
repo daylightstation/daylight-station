@@ -2284,6 +2284,13 @@ transport `rate`; `PUT /session/rate` (config setting `playbackRate`, §4.x
 table) sets the same session rate with no live or renderer check and acks on
 receipt, for senders that already know the item takes a speed.
 
+A `pause` may carry a move (the phone's Move, `shared/contracts/media/move.mjs`):
+`moveId`, `moveTo` (the target's device id) and `moveToName`. The router keeps
+those keys (a malformed `moveId` drops the move, not the pause) and the screen
+shows "Playing on <target>" over the paused frame until the target's start status
+names the move as started, then goes Home (`__docs/reference/core/screen-framework.md`,
+"Move in progress").
+
 `goLive` (STEER.4a/AC3) takes no `value`: the screen moves its media element to
 its live edge (the furthest of the end of the last seekable range, the last
 buffered range and a finite duration) and plays. A playback with no edge
@@ -2308,7 +2315,7 @@ Mutates the remote session's queue.
 **`:op` values:**
 | Op | Body | Semantics |
 |---|---|---|
-| `play-now` | `{ contentId, clearRest?: bool, commandId }` | `true`: the content is read whole from `/queue` and replaces the queue. `false`: one item from `/play` replaces the current item. Absent (a device load: HA, a Media cast, `/device/:id/load`): played as a cold screen would — a container (more than one item from `/queue`, honouring `shuffle`) replaces the queue, a leaf replaces only the current item. A warm screen once took one `/play` pick of a container here, which for a surround-segments query was a bare clip with no window and no frame. |
+| `play-now` | `{ contentId, clearRest?: bool, commandId }` | `true`: the content is read whole from `/queue` and replaces the queue. `false`: one item from `/play` replaces the current item. Absent (a device load: HA, a Media cast, `/device/:id/load`): played as a cold screen would — a container (more than one item from `/queue`, honouring `shuffle`) replaces the queue, a leaf replaces only the current item. A warm screen once took one `/play` pick of a container here, which for a surround-segments query was a bare clip with no window and no frame. A hand-off of one item (a `moveId`, or a `startSeconds`, with no `startItem` and no `clearRest`) is that leaf: it swaps in at once and SinglePlayer's own `/play` is the only fetch (`isHandoffLeafCommand`). Before 2026-12-11 it was resolved first through `/queue` and then `/play`; for a YouTube id each went through yt-dlp, and the old item played on for 10.4 s. The move keys `moveId`, `moveFrom`, `moveFromName` ride along (`/load` passes them in its query too). |
 | `play-next` | `{ contentId, commandId }` | Insert after current item. |
 | `add-up-next` | `{ contentId, commandId }` | Append to Up Next sub-queue. |
 | `add` | `{ contentId, commandId }` | Append to end. |

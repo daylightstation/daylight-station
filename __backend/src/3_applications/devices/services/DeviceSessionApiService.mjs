@@ -19,13 +19,13 @@ export class DeviceSessionApiService {
   canWake(deviceId) {
     try { return this.#wakeable(deviceId) === true; } catch { return false; }
   }
-  transport(deviceId, { action, value, commandId, origin, keepMusic }) {
-    this.#logger.info?.('device.router.session.transport', { deviceId, action, commandId, originKind: origin?.kind ?? null });
+  transport(deviceId, { action, value, commandId, origin, keepMusic, move }) {
+    this.#logger.info?.('device.router.session.transport', { deviceId, action, commandId, originKind: origin?.kind ?? null, ...(move?.moveId ? { moveId: move.moveId } : {}) });
     if (typeof this.#sessions.transport === 'function') {
-      return this.#sessions.transport(deviceId, { action, value, commandId, origin, ...(keepMusic !== undefined ? { keepMusic } : {}) });
+      return this.#sessions.transport(deviceId, { action, value, commandId, origin, ...(keepMusic !== undefined ? { keepMusic } : {}), ...(move ? { move } : {}) });
     }
     return this.#sessions.sendCommand({ targetDevice: deviceId, command: 'transport', commandId,
-      params: { action, ...(value !== undefined ? { value } : {}), ...(keepMusic !== undefined ? { keepMusic } : {}) }, ...(origin ? { origin } : {}) });
+      params: { action, ...(value !== undefined ? { value } : {}), ...(keepMusic !== undefined ? { keepMusic } : {}), ...(move ?? {}) }, ...(origin ? { origin } : {}) });
   }
   /** A remote-control press (the phone's D-pad). Logged at debug: a held direction repeats. */
   input(deviceId, { action, direction, commandId, origin }) {
@@ -35,7 +35,7 @@ export class DeviceSessionApiService {
       params: { action, ...(action === 'navigate' ? { direction } : {}) }, ...(origin ? { origin } : {}) });
   }
   queue(deviceId, commandId, params, origin) {
-    this.#logger.info?.('device.router.session.queue', { deviceId, op: params.op, commandId, originKind: origin?.kind ?? null });
+    this.#logger.info?.('device.router.session.queue', { deviceId, op: params.op, commandId, originKind: origin?.kind ?? null, ...(params.moveId ? { moveId: params.moveId } : {}) });
     if (typeof this.#sessions.queue === 'function') return this.#sessions.queue(deviceId, commandId, params, origin);
     return this.#sessions.sendCommand({ targetDevice: deviceId, command: 'queue', commandId, params, ...(origin ? { origin } : {}) });
   }

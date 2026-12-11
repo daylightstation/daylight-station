@@ -147,4 +147,33 @@ describe('a device load of a container on a running Player', () => {
     expect(snap.items[snap.currentIndex]).toMatchObject({ contentId: 'plex:leaf2', seconds: 61, resume: false });
     await waitFor(() => expect(playerRef.current.getPlaybackRate()).toBe(1.5));
   });
+
+  // A move from another screen (2026-12-11, office TV → tablet): the screen probed
+  // /queue and then /play for the same YouTube id before swapping; each went through
+  // yt-dlp (~5 s), so the old item played on for 10.4 s. The leaf now swaps at once,
+  // and SinglePlayer's own fetch is the only one.
+  it('a moved leaf swaps in the same tick: no /queue probe and no /play pre-resolve', async () => {
+    const playerRef = await running();
+    // Any pre-resolve would hang: the swap must not wait for one.
+    DaylightAPI.mockImplementation(() => new Promise(() => {}));
+    act(() => {
+      getPlayerQueueOpRegistry().dispatch({
+        op: 'play-now', contentId: 'youtube:V-pMq-Grr0A', startSeconds: '1426.3', playbackRate: '2',
+        moveId: 'mv-1', title: 'Christmas Devotional', thumbnail: '/thumb.jpg',
+      });
+    });
+    expect(shown().dataset.contentId).toBe('youtube:V-pMq-Grr0A');
+    expect(DaylightAPI).not.toHaveBeenCalled();
+    const snap = playerRef.current.getQueueSnapshot();
+    expect(snap.items[snap.currentIndex]).toMatchObject({
+      contentId: 'youtube:V-pMq-Grr0A', seconds: 1426.3, resume: false, title: 'Christmas Devotional', thumbnail: '/thumb.jpg',
+    });
+  });
+
+  it('a move id alone (no position) is a leaf hand-off too', async () => {
+    await running();
+    act(() => { getPlayerQueueOpRegistry().dispatch({ op: 'play-now', contentId: 'plex:moved', moveId: 'mv-2' }); });
+    expect(shown().dataset.contentId).toBe('plex:moved');
+    expect(DaylightAPI.mock.calls.map(([p]) => p).some((p) => p.startsWith('api/v1/queue/') || p.startsWith('api/v1/play/'))).toBe(false);
+  });
 });
