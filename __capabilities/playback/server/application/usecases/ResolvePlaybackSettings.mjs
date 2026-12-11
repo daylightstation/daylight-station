@@ -3,9 +3,32 @@
  * Spec: "Playback context layer". Every player asks this before it plays an item.
  */
 import { resolvePlaybackSettings } from '../../domain/settings/resolvePlaybackSettings.mjs';
-import { DEFAULT_INTENT, intentIdOf } from '../../domain/settings/vocabulary.mjs';
+import {
+  CONTENT_CLASS, DEFAULT_INTENT, contentClassOf, intentIdOf, settingsOf,
+} from '../../domain/settings/vocabulary.mjs';
+import { isSafeKey, ownGet } from '../../domain/settings/safeKeys.mjs';
 import { collectionKeyOf } from '../services/collectionKeyOf.mjs';
 import { ValidationError } from '#domains/core/errors/index.mjs';
+
+const NO_LOG = Object.freeze({ debug() {}, info() {}, warn() {}, error() {} });
+
+/** `source:rest`, with no segment (split on ':' and '/') that names a prototype. */
+function contentIdOf(value) {
+  const compound = typeof value === 'string' ? value.trim() : '';
+  if (!compound) throw new ValidationError('contentId is required', { field: 'contentId', value });
+  const colon = compound.indexOf(':');
+  if (colon < 1 || colon === compound.length - 1) {
+    throw new ValidationError('contentId must be source:id', { field: 'contentId', value });
+  }
+  if (compound.split(/[:/]/).some((segment) => segment !== '' && !isSafeKey(segment))) {
+    throw new ValidationError('contentId is not allowed', { field: 'contentId', value });
+  }
+  return compound;
+}
+
+function personIdOf(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
 
 export class ResolvePlaybackSettings {
   #catalog; #prefs; #policy; #viewers; #logger;
@@ -18,7 +41,7 @@ export class ResolvePlaybackSettings {
    * @param {import('../ports/IViewerDirectory.mjs').IViewerDirectory} deps.viewerDirectory
    * @param {object} [deps.logger]
    */
-  constructor({ contentCatalog, preferenceRepository, contextPolicy, viewerDirectory, logger = console }) {
+  constructor({ contentCatalog, preferenceRepository, contextPolicy, viewerDirectory, logger = NO_LOG }) {
     if (!contentCatalog || !preferenceRepository || !contextPolicy || !viewerDirectory) {
       throw new Error('ResolvePlaybackSettings requires contentCatalog, preferenceRepository, contextPolicy, viewerDirectory');
     }
@@ -31,16 +54,19 @@ export class ResolvePlaybackSettings {
 
   async execute({ contentId, deviceId = null, participantId = null, intent = null, network = null, listId = null, explicit = null }) {
     const context = await this.contextFor({ contentId, deviceId, participantId, intent, listId });
-    const prefs = context.personId ? (await this.#prefs.findPreferences(context.personId)) ?? {} : {};
-    const forCollection = prefs.collections?.[context.collectionKey] ?? {};
+    // Explicit values come from the request: a bad one is the caller's error. `{}` means none.
+    const hasExplicit = explicit != null && !(typeof explicit === 'object' && Object.keys(explicit).length === 0);
+    const explicitValues = hasExplicit ? settingsOf(explicit, { strict: true }) : undefined;
+    const prefs = await this.#readPreferences(context.personId);
+    const forCollection = ownGet(ownGet(prefs, 'collections'), context.collectionKey);
     const layers = {
-      explicit: explicit ?? undefined,
-      remembered: context.intent === DEFAULT_INTENT ? undefined : forCollection[context.intent],
+      explicit: explicitValues,
+      remembered: context.intent === DEFAULT_INTENT ? undefined : ownGet(forCollection, context.intent),
       intent: this.#policy.intentDefaults(context.intent) ?? undefined,
-      rememberedDefault: forCollection[DEFAULT_INTENT],
+      rememberedDefault: ownGet(forCollection, DEFAULT_INTENT),
       collection: this.#policy.collectionDefaults(context.collectionKey) ?? undefined,
       library: this.#policy.libraryDefaults(context.libraryId) ?? undefined,
-      personClass: prefs.classDefaults?.[context.contentClass],
+      personClass: ownGet(ownGet(prefs, 'classDefaults'), context.contentClass),
     };
     // Under the default intent, "remembered" and "rememberedDefault" are the same memory.
     if (context.intent === DEFAULT_INTENT) { layers.remembered = layers.rememberedDefault; delete layers.rememberedDefault; }
@@ -54,20 +80,43 @@ export class ResolvePlaybackSettings {
     return { context, settings };
   }
 
-  /** The settings context of one play. Shared with RecordPlaybackChoice so both key the same way. */
+  /**
+   * A person's remembered settings, or {} when there is no person or the store cannot be read.
+   * Resolving only reads, so an unreadable file degrades to "nothing remembered"; writers
+   * (RecordPlaybackChoice) let the error through instead.
+   */
+  async #readPreferences(personId) {
+    if (!personId) return {};
+    try {
+      return (await this.#prefs.findPreferences(personId)) ?? {};
+    } catch (error) {
+      this.#logger.warn?.('playback.settings.preferences_unreadable', { personId, code: error?.code ?? null, error: error?.message });
+      return {};
+    }
+  }
+
+  /**
+   * The settings context of one play. Shared with RecordPlaybackChoice so both key the same way.
+   * `resolved` says the catalog found the item (else the key falls back to the content id);
+   * `intentKnown` says the asked intent is configured (else `intent` is the default).
+   */
   async contextFor({ contentId, deviceId = null, participantId = null, intent = null, listId = null }) {
-    const compound = typeof contentId === 'string' ? contentId.trim() : '';
-    if (!compound) throw new ValidationError('contentId is required', { field: 'contentId', value: contentId });
+    const compound = contentIdOf(contentId);
     const askedIntent = intentIdOf(intent);
     const { item, libraryId } = await this.#lookup(compound);
     const collectionKey = collectionKeyOf(item ?? { id: compound }, { listId }) ?? compound;
-    const knownIntent = this.#policy.intentDefaults(askedIntent) != null ? askedIntent : DEFAULT_INTENT;
+    const intentKnown = this.#policy.intentDefaults(askedIntent) != null;
+    const contentClass = contentClassOf(
+      this.#policy.contentClassFor({ collectionKey, libraryId, mediaKind: item?.metadata?.type ?? null }),
+    ) ?? CONTENT_CLASS.screen;
     return {
-      personId: this.#viewers.personFor({ participantId, deviceId }) ?? null,
+      personId: personIdOf(this.#viewers.personFor({ participantId, deviceId })),
       collectionKey,
-      contentClass: this.#policy.contentClassFor({ collectionKey, libraryId, mediaKind: item?.metadata?.type ?? null }),
-      intent: knownIntent,
+      contentClass,
+      intent: intentKnown ? askedIntent : DEFAULT_INTENT,
       libraryId,
+      resolved: item != null,
+      intentKnown,
     };
   }
 
