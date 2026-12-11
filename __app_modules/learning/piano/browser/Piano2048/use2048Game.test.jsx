@@ -5,8 +5,11 @@ import MatchGateContext from '../PianoKiosk/modes/Games/MatchGateContext.js';
 import { addressingPolicyFor } from '../game-platform/addressing/addressingPolicy.js';
 import { STAFF_SETTLE_MS } from '../game-platform/families/bound-action/usePromptBindings.js';
 
-const { logs, saveGame, boards } = vi.hoisted(() => ({
+const { logs, saveGame, boards, server } = vi.hoisted(() => ({
   logs: [], saveGame: vi.fn(), boards: { next: null },
+  server: {
+    fetchResumable: null, saveProgress: null, beaconProgress: null, archiveGame: null,
+  },
 }));
 
 vi.mock('../../../../../frontend/src/lib/logging/singleton.js', () => {
@@ -20,7 +23,13 @@ vi.mock('../../../../../frontend/src/lib/logging/singleton.js', () => {
 });
 
 vi.mock('../game-platform/api/createPianoGameClient.js', () => ({
-  createPianoGameClient: () => ({ saveGame }),
+  createPianoGameClient: () => ({
+    saveGame,
+    fetchResumable: (...args) => server.fetchResumable(...args),
+    saveProgress: (...args) => server.saveProgress(...args),
+    beaconProgress: (...args) => server.beaconProgress(...args),
+    archiveGame: (...args) => server.archiveGame(...args),
+  }),
 }));
 
 // The opening board is the test's to choose; every rule after it is the real one.
@@ -30,6 +39,9 @@ vi.mock('./engine2048.js', async (importOriginal) => {
 });
 
 const { use2048Game } = await import('./use2048Game.js');
+const { checkpointKey, recordOf } = await import('./resume2048.js');
+const { activitySignal } = await import('../PianoKiosk/activitySignal.js');
+const { PROGRESS_DEBOUNCE_MS, SERVER_ASK_TIMEOUT_MS } = await import('../game-platform/runtime/resumeChoice.js');
 
 const NO_NOTES = new Map();
 const notes = (pitches) => new Map(pitches.map((note) => [note, { velocity: 80 }]));
@@ -54,6 +66,7 @@ function setup({ board = ONE_TWO, policy: initial = policy(), gate = null } = {}
   return {
     game,
     update,
+    unmount: () => view.unmount(),
     start: () => act(() => { game().startGame(); }),
     // Play a slot's written notes, let them settle, and let go.
     play: (slot) => {
@@ -69,6 +82,22 @@ beforeEach(() => {
   logs.length = 0;
   saveGame.mockReset();
   saveGame.mockResolvedValue({ ok: true });
+  localStorage.clear();
+  // The server, as a store that really keeps what it is sent.
+  server.slots = new Map();
+  server.fetchResumable = vi.fn(async (userId) => {
+    const open = [...server.slots.values()].filter((r) => r.user_id === userId && r.ended_by === 'in_progress');
+    const record = open.at(-1) ?? null;
+    return { window_days: 3, game: record ? { game_id: record.game_id, pinned: false, age_ms: 0, record } : null };
+  });
+  server.saveProgress = vi.fn(async (record) => {
+    const had = server.slots.get(record.game_id);
+    if (had && had.ended_by !== 'in_progress') return { saved: false };
+    server.slots.set(record.game_id, record);
+    return { saved: true };
+  });
+  server.beaconProgress = vi.fn((record) => { server.saveProgress(record); return true; });
+  server.archiveGame = vi.fn(async (record) => { server.slots.set(record.game_id, record); return { archived: true }; });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -221,5 +250,366 @@ describe('use2048Game', () => {
     expect(saveGame).toHaveBeenCalledTimes(2);
     expect(saveGame.mock.calls[1][1].game_id).not.toBe(saveGame.mock.calls[0][1].game_id);
     expect(firstRun.phase).toBe('PLAYING');
+  });
+});
+
+// --- Save, resume, and ending a game early ---
+
+const flush = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+const open = async (t) => { await act(async () => { t.game().openGame(); }); await flush(); };
+const checkpoint = (owner) => JSON.parse(localStorage.getItem(checkpointKey(owner)) || 'null')?.record ?? null;
+
+/** A fresh mount, as a reload or a return from "Games" makes it. */
+async function remount(options = {}) {
+  const t = setup(options);
+  await open(t);
+  return t;
+}
+
+describe('use2048Game: saving', () => {
+  it('saves after every move: the tablet at once, the server a moment later, per player', async () => {
+    const t = setup();
+    t.start();
+    t.play('right');
+    expect(checkpoint('learner_1')).toMatchObject({
+      game_id: t.game().runId, user_id: 'learner_1', moves: ['right'], board: t.game().board, score: 0,
+    });
+    t.play('left');
+    expect(checkpoint('learner_1').moves).toEqual(['right', 'left']);
+    expect(server.saveProgress).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS); });
+    expect(server.saveProgress).toHaveBeenCalledTimes(1);
+    expect(server.saveProgress.mock.calls[0][0]).toMatchObject({ moves: ['right', 'left'], ended_by: 'in_progress', user_id: 'learner_1' });
+    expect(checkpoint('learner_2')).toBeNull();
+  });
+
+  it('a page that goes away sends what is pending by beacon; leaving the game sends it too', async () => {
+    const t = setup();
+    t.start();
+    t.play('right');
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    expect(server.beaconProgress).toHaveBeenCalledTimes(1);
+    t.play('left');
+    t.unmount();
+    expect(server.saveProgress).toHaveBeenLastCalledWith(expect.objectContaining({ moves: ['right', 'left'] }));
+  });
+
+  it('a guest keeps the tablet checkpoint only — the server is never asked or told', async () => {
+    const t = setup({ policy: policy(0, 'guest') });
+    await open(t);
+    t.play('right');
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS * 2); });
+    t.unmount();
+    expect(server.fetchResumable).not.toHaveBeenCalled();
+    expect(server.saveProgress).not.toHaveBeenCalled();
+    expect(checkpoint(null)).toMatchObject({ user_id: null, moves: ['right'] });
+    const back = await remount({ policy: policy(0, 'guest') });
+    expect(back.game().moves).toEqual(['right']);
+    expect(server.fetchResumable).not.toHaveBeenCalled();
+  });
+});
+
+describe('use2048Game: resuming', () => {
+  async function playedRun() {
+    const t = setup();
+    await open(t);
+    t.play('right');
+    t.play('left');
+    const snapshot = { runId: t.game().runId, board: t.game().board, score: t.game().score, moves: t.game().moves };
+    return { t, snapshot };
+  }
+
+  it('a reload mid-game picks up the same board, score and moves — without replaying or recounting them', async () => {
+    const { t, snapshot } = await playedRun();
+    t.unmount();
+    logs.length = 0;
+    const back = await remount();
+    expect(back.game()).toMatchObject({ phase: 'PLAYING', ...snapshot });
+    expect(logs.filter(([, event]) => event === '2048.move')).toHaveLength(0);
+    expect(logs.filter(([, event]) => event === '2048.started')).toHaveLength(0);
+    expect(logs).toContainEqual(['info', '2048.resume.decision', expect.objectContaining({ chosen: 'local', moves: 2 })]);
+    back.play('right');
+    expect(back.game().moves).toEqual([...snapshot.moves, 'right']);
+    expect(logs.filter(([, event]) => event === '2048.move').map(([, , d]) => d.moves)).toEqual([3]);
+  });
+
+  it('a reload before the server heard of the last move keeps that move (the tablet copy continues the server\'s)', async () => {
+    const { t, snapshot } = await playedRun();
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS); });
+    t.play('right'); // the reload lands inside the debounce: the server has 2 moves, the tablet 3
+    const three = t.game().moves;
+    expect(server.slots.get(snapshot.runId).moves).toHaveLength(2);
+    // No unmount flush: a reload does not run React cleanups.
+    const back = await remount();
+    expect(back.game().moves).toEqual(three);
+  });
+
+  it('cleared storage, a crash or another screen: the server copy is the game', async () => {
+    const { t, snapshot } = await playedRun();
+    t.unmount();
+    localStorage.clear();
+    const back = await remount();
+    expect(back.game()).toMatchObject({ phase: 'PLAYING', ...snapshot });
+    expect(logs).toContainEqual(['info', '2048.resume.decision', expect.objectContaining({ chosen: 'server' })]);
+  });
+
+  it('a torn tablet write gives way to the server copy', async () => {
+    const { t, snapshot } = await playedRun();
+    t.unmount();
+    localStorage.setItem(checkpointKey('learner_1'), '{"record":');
+    const back = await remount();
+    expect(back.game()).toMatchObject(snapshot);
+  });
+
+  it('server unreachable: the tablet copy is used; with none, a new game starts', async () => {
+    const { t, snapshot } = await playedRun();
+    t.unmount();
+    server.fetchResumable = vi.fn(async () => null);
+    const back = await remount();
+    expect(back.game()).toMatchObject(snapshot);
+    back.unmount();
+
+    localStorage.clear();
+    const fresh = await remount();
+    expect(fresh.game().phase).toBe('PLAYING');
+    expect(fresh.game().moves).toEqual([]);
+    expect(fresh.game().runId).not.toBe(snapshot.runId);
+  });
+
+  it('a server that never answers is waited for 3 s, then the tablet copy is used', async () => {
+    const { t, snapshot } = await playedRun();
+    t.unmount();
+    server.fetchResumable = vi.fn(() => new Promise(() => {}));
+    const back = setup();
+    await act(async () => { back.game().openGame(); });
+    expect(back.game().phase).toBe('IDLE');
+    expect(back.game().resuming).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(SERVER_ASK_TIMEOUT_MS); });
+    await flush();
+    expect(back.game()).toMatchObject({ phase: 'PLAYING', ...snapshot, resuming: false });
+    expect(logs).toContainEqual(['warn', '2048.resume.server-timeout', expect.any(Object)]);
+  });
+
+  it('a board saved at another reading level resumes at the level it was played at', async () => {
+    const { t, snapshot } = await playedRun();
+    expect(t.game().level.stage).toBe(0);
+    t.unmount();
+    const back = await remount({ policy: policy(4) });
+    expect(back.game()).toMatchObject(snapshot);
+    expect(back.game().level.stage).toBe(0);
+    // The prompts are dealt at that level: single notes, not stage 4's chords of notes.
+    expect(back.game().prompts.up.pitches).toHaveLength(1);
+    const fresh = setup({ policy: policy(4) });
+    fresh.start();
+    expect(fresh.game().level.stage).toBe(4);
+  });
+
+  it('a finished game is never resumed, even when the server copy never heard it finished', async () => {
+    const t = setup({ board: ONE_FROM_LOSS });
+    await act(async () => { t.game().openGame(); });
+    await flush();
+    t.start(); // the losing board
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS); });
+    t.play('up');
+    expect(t.game().phase).toBe('GAME_OVER');
+    const lost = t.game().runId;
+    expect(checkpoint('learner_1')).toBeNull();
+    // The server still holds an open copy (the finish was never filed there).
+    server.slots.set(lost, recordOf({ ...t.game(), runId: lost, moves: ['right'], board: ONE_TWO, score: 0, dealSeed: 1 }, { userId: 'learner_1' }));
+    t.unmount();
+    const back = await remount();
+    expect(back.game().runId).not.toBe(lost);
+    expect(back.game().moves).toEqual([]);
+    expect(logs).toContainEqual(['warn', '2048.resume.server-copy-unusable', expect.objectContaining({ reason: 'closed-here' })]);
+  });
+});
+
+describe('use2048Game: switching player', () => {
+  it('a game with moves stays its player\'s: the next player neither sees it nor gets it saved under their name', async () => {
+    const t = setup();
+    await open(t);
+    t.play('right');
+    const board = t.game().board;
+    t.update({ addressingPolicy: policy(0, 'learner_2') });
+    await flush();
+    expect(t.game().board).toEqual(board);
+    expect(logs).toContainEqual(['warn', '2048.resume.late-identity-ignored', { from: 'learner_1', to: 'learner_2' }]);
+    t.play('left');
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS); });
+    expect(checkpoint('learner_1').moves).toEqual(['right', 'left']);
+    expect(checkpoint('learner_2')).toBeNull();
+    expect(server.saveProgress.mock.calls.every(([record]) => record.user_id === 'learner_1')).toBe(true);
+    t.unmount();
+
+    const second = await remount({ policy: policy(0, 'learner_2') });
+    expect(second.game().moves).toEqual([]);
+    second.play('right');
+    second.unmount();
+    const first = await remount();
+    expect(first.game().moves).toEqual(['right', 'left']);
+  });
+
+  it('before the first move, the new player gets their own saved game', async () => {
+    const mine = setup({ policy: policy(0, 'learner_2') });
+    await open(mine);
+    mine.play('down');
+    const theirs = mine.game().runId;
+    mine.unmount();
+
+    const t = setup();
+    await open(t);
+    expect(t.game().moves).toEqual([]);
+    t.update({ addressingPolicy: policy(0, 'learner_2') });
+    await flush();
+    expect(t.game().runId).toBe(theirs);
+    expect(t.game().moves).toEqual(['down']);
+  });
+});
+
+describe('use2048Game: ending a game early', () => {
+  it('asks first; keep playing changes nothing, and no key moves the board while it asks', async () => {
+    const t = setup();
+    await open(t);
+    t.play('right');
+    act(() => { t.game().askEnd(); });
+    expect(t.game().endAsked).toBe(true);
+    const board = t.game().board;
+    t.play('left');
+    expect(t.game().board).toEqual(board);
+    act(() => { t.game().keepPlaying(); });
+    expect(t.game().endAsked).toBe(false);
+    expect(t.game().phase).toBe('PLAYING');
+    t.play('left');
+    expect(t.game().moves).toEqual(['right', 'left']);
+    expect(server.archiveGame).not.toHaveBeenCalled();
+  });
+
+  it('ending records score and best tile as resigned — no day credit, no match completion — and closes the game', async () => {
+    const registerCompletion = vi.fn();
+    const t = setup({ gate: { armed: true, registerCompletion, requestRematch: vi.fn() } });
+    await open(t);
+    t.play('right');
+    t.play('left');
+    const { runId, score, bestTile } = t.game();
+    act(() => { t.game().askEnd(); });
+    act(() => { t.game().confirmEnd(); t.game().confirmEnd(); }); // a double tap
+    await flush();
+    expect(t.game().phase).toBe('ENDED');
+    expect(server.archiveGame).toHaveBeenCalledTimes(1);
+    expect(server.archiveGame.mock.calls[0][0]).toMatchObject({
+      game_id: runId, user_id: 'learner_1', ended_by: 'resigned', completed: false, score, best_tile: bestTile, moves: ['right', 'left'],
+    });
+    expect(saveGame).not.toHaveBeenCalled();
+    expect(registerCompletion).not.toHaveBeenCalled();
+    expect(checkpoint('learner_1')).toBeNull();
+    // Nothing pending is sent after the end, so nothing reopens it.
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS * 2); });
+    t.unmount();
+    expect(server.saveProgress).not.toHaveBeenCalled();
+
+    const back = await remount();
+    expect(back.game().runId).not.toBe(runId);
+    expect(back.game().moves).toEqual([]);
+  });
+
+  it('an ended game stays ended when its archive never reached the server', async () => {
+    const t = setup();
+    await open(t);
+    t.play('right');
+    act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS); });
+    const { runId } = t.game();
+    server.archiveGame = vi.fn(async () => null);
+    act(() => { t.game().askEnd(); });
+    act(() => { t.game().confirmEnd(); });
+    await flush();
+    t.unmount();
+    expect(server.slots.get(runId).ended_by).toBe('in_progress');
+    const back = await remount();
+    expect(back.game().runId).not.toBe(runId);
+  });
+
+  it('a game with no moves ends without an archive, and nothing asks once the game is over', async () => {
+    const t = setup();
+    await open(t);
+    act(() => { t.game().askEnd(); });
+    act(() => { t.game().confirmEnd(); });
+    expect(t.game().phase).toBe('ENDED');
+    expect(server.archiveGame).not.toHaveBeenCalled();
+    act(() => { t.game().askEnd(); });
+    expect(t.game().endAsked).toBe(false);
+  });
+});
+
+describe('use2048Game: this game\'s clock', () => {
+  const tick = (seconds) => act(() => { vi.advanceTimersByTime(seconds * 1000); });
+
+  it('counts present seconds since New game, not idle ones, and only while the game is being played', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    tick(30);
+    expect(t.game().playSeconds).toBe(30);
+    tick(120); // nobody at the keys: the count stops 90 s after the last activity
+    expect(t.game().playSeconds).toBe(89);
+    activitySignal.bump();
+    tick(10);
+    expect(t.game().playSeconds).toBe(99);
+    act(() => { t.game().askEnd(); });
+    act(() => { t.game().confirmEnd(); });
+    activitySignal.bump();
+    tick(30);
+    expect(t.game().playSeconds).toBe(99);
+  });
+
+  it('a move is presence too, off the kiosk where nothing else reports it', async () => {
+    const t = setup();
+    await open(t);
+    tick(200);
+    const before = t.game().playSeconds;
+    t.play('right');
+    tick(5);
+    expect(t.game().playSeconds).toBeGreaterThan(before);
+  });
+
+  it('is saved with the game and picked up again — leaving and a reload do not reset it, time away is not counted', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    t.play('right');
+    tick(40);
+    const played = t.game().playSeconds;
+    t.unmount();
+    expect(server.saveProgress).toHaveBeenLastCalledWith(expect.objectContaining({ play_seconds: played }));
+    expect(checkpoint('learner_1').play_seconds).toBe(played);
+    tick(600); // away
+    const back = await remount();
+    expect(back.game().playSeconds).toBe(played);
+    activitySignal.bump();
+    tick(5);
+    expect(back.game().playSeconds).toBe(played + 5);
+  });
+
+  it('a new game starts its clock at zero', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    tick(20);
+    t.start();
+    expect(t.game().playSeconds).toBe(0);
+  });
+
+  it('time up today: the board left behind resumes the next day, clock and all', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    t.play('right');
+    t.play('left');
+    tick(30);
+    const left = { runId: t.game().runId, board: t.game().board, moves: t.game().moves, playSeconds: t.game().playSeconds };
+    t.unmount(); // the time-up screen takes the game's place
+    vi.setSystemTime(Date.now() + 20 * 60 * 60 * 1000); // tomorrow: the tablet copy is past six hours
+    const back = await remount();
+    expect(back.game()).toMatchObject(left);
+    expect(logs).toContainEqual(['info', '2048.resume.decision', expect.objectContaining({ chosen: 'server' })]);
   });
 });

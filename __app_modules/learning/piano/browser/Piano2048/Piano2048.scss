@@ -63,12 +63,79 @@ $pop: 150ms;
   // ─── Score and best tile, in the arcade face ─────────────────
   &__stats {
     flex: 0 0 auto;
+    position: relative;
     display: flex;
     justify-content: center;
     align-items: baseline;
     gap: 3.5rem;
     padding: 0.7rem 0 0.55rem;
     font-family: $pixel;
+  }
+
+  // This game, today, and time left: the row's start, opposite End game.
+  &__clocks {
+    position: absolute;
+    left: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: baseline;
+    gap: 1.4rem;
+  }
+
+  &__clock {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+  }
+
+  &__clock-value {
+    font-size: 0.85rem;
+    line-height: 1;
+    color: #c9d4ff;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__clock-label {
+    font-size: 0.5rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8f93c9;
+  }
+
+  &__clock--open &__clock-value { color: #7dffb4; }
+
+  // The low-time window: warm, steady — no blink on the tablet's budget.
+  &__clock--low &__clock-value {
+    color: #ffb347;
+    text-shadow: 0 0 0.5rem rgba(255, 138, 30, 0.6);
+  }
+
+  // The way out of a run, at the row's end: out of the score's line of sight,
+  // full tap height, and only ever a question (End2048Sheet).
+  // The row's end: the low-time warning (when there is one), then End game.
+  &__trail {
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    // The row is set in the arcade face; a button reads like every other button.
+    font-family: 'Roboto Condensed', system-ui, sans-serif;
+  }
+
+  &__end { font-family: inherit; }
+
+  &__low {
+    padding: 0.35rem 0.9rem;
+    border-radius: var(--r-md, 0.5rem);
+    background: var(--piano-surface-2, #2a2a33);
+    color: #ffb347;
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   &__stat {
@@ -445,6 +512,74 @@ $pop: 150ms;
   &__continue {
     margin: 1.6rem 0 0;
     color: var(--pg-ivory-dim);
+  }
+
+  // Ended early: a calm frame, not the loss's pink, and a button to start again.
+  &__card--ended {
+    border-color: #3f7dff;
+    box-shadow: 0 0 0 6px $void, 0 0 2.2rem rgba(63, 125, 255, 0.45);
+  }
+
+  &__card--ended &__title {
+    color: #a9c3ff;
+    text-shadow: 0 0 0.8rem rgba(63, 125, 255, 0.7);
+  }
+
+  &__new {
+    pointer-events: auto;
+    margin-top: 1.8rem;
+    min-width: 12rem;
+  }
+
+  &__card--ended &__continue {
+    margin-top: 0.8rem;
+  }
+}
+
+// ─── "End this game?" ───────────────────────────────────────────
+// Opaque card over the board, no scrim (see End2048Sheet).
+.piano-2048-end {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+
+  &__card {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: min(30rem, calc(100% - 2rem));
+    padding: 1.8rem 2rem;
+    text-align: center;
+    background: #0b0c1c;
+    border-radius: 1rem;
+    border: 3px solid #3f7dff;
+    box-shadow: 0 0 0 6px $void, 0 0 2.2rem rgba(63, 125, 255, 0.45);
+  }
+
+  &__title {
+    margin: 0;
+    font-family: $pixel;
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 1.2;
+    color: #e3ebff;
+  }
+
+  &__body {
+    margin: 0;
+    color: var(--pg-ivory);
+    text-wrap: balance;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 0.4rem;
+
+    > * { flex: 1 1 0; }
   }
 }
 

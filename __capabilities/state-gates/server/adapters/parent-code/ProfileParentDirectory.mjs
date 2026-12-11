@@ -35,6 +35,12 @@ export class ProfileParentDirectory extends IParentDirectory {
     return ((await this.#listUserIds(householdId)) ?? []).map(String);
   }
 
+  /** What a person is called on a card: their profile's household label or name, else the id. */
+  async displayName(userId) {
+    const profile = this.#getProfile(String(userId)) ?? {};
+    return profile.group_label || profile.display_name || profile.name || String(userId);
+  }
+
   async parentIds(householdId) {
     const ids = (await this.#listUserIds(householdId)) ?? [];
     return ids.map(String).filter((id) => isParentProfile(this.#getProfile(id)));

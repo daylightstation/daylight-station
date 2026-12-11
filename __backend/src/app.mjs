@@ -1806,7 +1806,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       // approving parent. Without it no phone is offered.
       // approvalsModule is made below; these run only after boot.
       phone: {
-        raise: ({ subjectId, deviceId }) => approvalsModule.raise({ type: PARENT_PRESENCE_APPROVAL_TYPE, subjectId, deviceId }),
+        // The item is what the card says: "Unlock Games for Sam on the piano".
+        raise: ({ subjectId, deviceId, item = null }) => approvalsModule.raise({ type: PARENT_PRESENCE_APPROVAL_TYPE, subjectId, deviceId, item }),
+        withdraw: ({ requestId, deviceId }) => approvalsModule.withdraw({ requestId, deviceId }),
         devicesFor: async (subjectId) => (approvalsModule.hasType(PARENT_PRESENCE_APPROVAL_TYPE)
           ? approvalsModule.biometricDevicesFor(subjectId) : []),
       },

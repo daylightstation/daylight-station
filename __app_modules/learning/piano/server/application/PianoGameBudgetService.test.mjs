@@ -77,14 +77,36 @@ describe('PianoGameBudgetService', () => {
     expect(r.secondsLeft).toBe(0);
   });
 
-  it('disabled config opens nothing and writes nothing', async () => {
+  it('with the rule off, play is still counted — and never runs out', async () => {
     const off = new PianoGameBudgetService({
-      store, config: () => ({ enabled: false }), clock: () => now,
+      store, config: () => ({ enabled: false, dailyMinutes: 1 }), timezone: 'America/Los_Angeles', clock: () => now,
       idFactory: () => 'x', logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
     const r = await off.open({ learnerId: 'kid_a', deviceId: 'kiosk' });
-    expect(r).toEqual({ enabled: false });
-    expect(store.saveDay).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ enabled: true, limited: false, sessionId: 'x', learnerSecondsToday: 0, secondsLeft: Number.MAX_SAFE_INTEGER });
+    const settled = await off.settle({ sessionId: 'x', learnerId: 'kid_a', cumulativeSeconds: 600 });
+    expect(settled).toMatchObject({ depleted: false, deviceDepleted: false, limited: false, learnerSecondsToday: 600 });
+    expect(store._days.get('2026-08-27').learners.kid_a.totalSeconds).toBe(600);
+    expect(await off.balance({ learnerId: 'kid_a' })).toMatchObject({ enabled: true, limited: false, learnerSecondsToday: 600 });
+  });
+
+  it('no gameLimit block at all: counted, unlimited', async () => {
+    const none = new PianoGameBudgetService({
+      store, config: () => undefined, timezone: 'America/Los_Angeles', clock: () => now,
+      idFactory: () => 'n', logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    expect(await none.open({ learnerId: 'kid_a', deviceId: 'kiosk' })).toMatchObject({ enabled: true, limited: false });
+  });
+
+  it('a child taken off the rule plays on past the household limit', async () => {
+    const cfg = { ...CFG, users: { parent: { enabled: false } } };
+    const svc2 = new PianoGameBudgetService({
+      store, config: () => cfg, timezone: 'America/Los_Angeles', clock: () => now,
+      idFactory: () => 'p', logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    await svc2.open({ learnerId: 'parent', deviceId: 'kiosk' });
+    expect(await svc2.settle({ sessionId: 'p', learnerId: 'parent', cumulativeSeconds: 46 * 60 }))
+      .toMatchObject({ depleted: false, deviceDepleted: false, limited: false });
   });
 
   it('a store write failure surfaces as budget.settle-failed and rethrows (D16)', async () => {
@@ -277,7 +299,7 @@ describe('PianoGameBudgetService', () => {
     // The real owner's settle — same sessionId, same post-boundary instant —
     // must still succeed and carry forward normally.
     const r = await svc.settle({ sessionId: 'sess_1', learnerId: 'kid_a', cumulativeSeconds: 150 });
-    expect(r).toEqual({ secondsLeft: 45 * 60 - 60, depleted: false, deviceDepleted: false });
+    expect(r).toMatchObject({ secondsLeft: 45 * 60 - 60, depleted: false, deviceDepleted: false });
     expect(store._days.has('2026-08-28')).toBe(true);
     expect(store._days.get('2026-08-28').learners.kid_a.totalSeconds).toBe(60); // only the post-boundary delta
   });
@@ -323,32 +345,29 @@ describe('PianoGameBudgetService', () => {
     expect(closeResult).toEqual({ ok: true });
   });
 
-  it('a missing dailyMinutes degrades to unmetered play once open, not a 500 (D5 fail-open)', async () => {
+  it('a missing dailyMinutes is no limit for the child — counted, not a config error', async () => {
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-    const brokenCfg = { enabled: true, deviceDailyMinutes: 120, warnAtMinutes: 5, users: {} }; // dailyMinutes missing
+    const cfg = { enabled: true, deviceDailyMinutes: 120, warnAtMinutes: 5, users: {} };
+    const svc2 = new PianoGameBudgetService({
+      store, config: () => cfg, timezone: 'America/Los_Angeles', clock: () => now, idFactory: () => 'nl', logger,
+    });
+    const r = await svc2.open({ learnerId: 'kid_a', deviceId: 'kiosk' });
+    expect(r).toMatchObject({ enabled: true, limited: true, learnerLimited: false, deviceLimited: true, secondsLeft: 120 * 60 });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('a malformed limit is logged as config-invalid and fails open — still counted, unlimited', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const brokenCfg = { enabled: true, dailyMinutes: 'forty-five', deviceDailyMinutes: 120, users: {} };
     const badCfg = new PianoGameBudgetService({
       store, config: () => brokenCfg, timezone: 'America/Los_Angeles',
       clock: () => now, idFactory: () => 'sess_badcfg', logger,
     });
-
     const openResult = await badCfg.open({ learnerId: 'kid_a', deviceId: 'kiosk' });
-    expect(openResult).toEqual({ enabled: false });
-    expect(logger.error).toHaveBeenCalledWith('budget.config-invalid', expect.objectContaining({
-      key: 'dailyMinutes',
-    }));
-
-    const balanceResult = await badCfg.balance({ learnerId: 'kid_a' });
-    expect(balanceResult).toEqual({ enabled: false });
-
-    // The session DID get created by open()'s domain-math step (before the
-    // balance computation failed) — settling against it must not throw,
-    // and must report the caller as unmetered.
+    expect(openResult).toMatchObject({ enabled: true, limited: false, secondsLeft: Number.MAX_SAFE_INTEGER });
+    expect(logger.error).toHaveBeenCalledWith('budget.config-invalid', expect.objectContaining({ key: 'dailyMinutes' }));
     const settleResult = await badCfg.settle({ sessionId: 'sess_badcfg', learnerId: 'kid_a', cumulativeSeconds: 30 });
-    // secondsLeft must be a finite number, not Infinity: this response is
-    // JSON-serialized over HTTP, JSON.stringify(Infinity) is `null`, and a
-    // meter checking `secondsLeft <= 0` would read null as depleted —
-    // inverting the whole point of failing open.
-    expect(settleResult).toEqual({ secondsLeft: Number.MAX_SAFE_INTEGER, depleted: false, deviceDepleted: false });
+    expect(settleResult).toMatchObject({ secondsLeft: Number.MAX_SAFE_INTEGER, depleted: false, deviceDepleted: false, learnerSecondsToday: 30 });
     expect(Number.isFinite(settleResult.secondsLeft)).toBe(true);
   });
 });

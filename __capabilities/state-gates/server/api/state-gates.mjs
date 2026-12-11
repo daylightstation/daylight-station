@@ -113,7 +113,9 @@ function unlockBody(body = {}) {
 function mountParentUnlock(router, unlocks) {
   router.get('/parent-unlock', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    res.json(await unlocks.status(req.householdId));
+    res.json(await unlocks.status(req.householdId, {
+      deviceId: typeof req.query?.deviceId === 'string' ? req.query.deviceId : null,
+    }));
   }));
   router.post('/parent-unlock', asyncHandler(async (req, res) => {
     const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
