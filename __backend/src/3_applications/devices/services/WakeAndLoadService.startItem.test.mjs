@@ -77,4 +77,23 @@ describe('WakeAndLoadService: a queue begun at an item', () => {
     await svc.execute('tv', { queue: 'plex:226458', startItem: 'plex:643870' }, { dispatchId: 'q' });
     expect(log.info).not.toHaveBeenCalledWith('wake-and-load.outcome.unwatched', expect.anything());
   });
+
+  // A move (the phone's Move): its id and source reach the screen on the warm command
+  // and the cold URL, and every progress event names it, so the start status on
+  // device-start:<target> tells the paused source screen its move started.
+  it('warm and cold: a move\'s id and source reach the screen; progress events carry the id', async () => {
+    const move = { play: 'youtube:V-pMq-Grr0A', startSeconds: '1426.3', moveId: 'mv-42', moveFrom: 'office-tv', moveFromName: 'Office TV' };
+    await svc.execute('tv', { ...move }, { dispatchId: 'd' });
+    expect(queueParams()).toMatchObject({ op: 'play-now', contentId: 'youtube:V-pMq-Grr0A', moveId: 'mv-42', moveFrom: 'office-tv', moveFromName: 'Office TV' });
+    const progress = broadcast.mock.calls.map(([m]) => m).filter((m) => m?.type === 'wake-progress');
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.every((m) => m.moveId === 'mv-42')).toBe(true);
+
+    eventBus.getTopicSubscriberCount.mockReturnValue(0);
+    await svc.execute('tv', { ...move }, { dispatchId: 'cold' });
+    const coldQuery = device.loadContent.mock.calls.at(-1)[1];
+    expect(autoplayToAction(parseAutoplayParams(`?${new URLSearchParams({ ...coldQuery, dispatchId: 'cold' })}`, AUTOPLAY_ACTIONS)).payload)
+      .toMatchObject({ contentId: 'youtube:V-pMq-Grr0A', moveId: 'mv-42', moveFrom: 'office-tv', startSeconds: '1426.3' });
+  });
 });
+

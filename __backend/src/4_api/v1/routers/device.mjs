@@ -8,6 +8,7 @@ import { buildCommandEnvelope, validateCommandEnvelope } from '#shared-contracts
 import { TRANSPORT_ACTIONS, QUEUE_OPS, REPEAT_MODES, INPUT_ACTIONS, INPUT_DIRECTIONS, isTransportAction, isPlaybackRate, isKeepMusicParam, isQueueOp, isRepeatMode, isInputAction, isInputDirection } from '#shared-contracts/media/commands.mjs';
 import { END_OF_QUEUE_MODES, isEndOfQueueMode, validateSessionActionParams } from '#shared-contracts/media/sessionControls.mjs';
 import { normalizePlaybackQuality, normalizePlaybackQualityChange } from '#shared-contracts/media/playbackQuality.mjs';
+import { pickMoveParams } from '#shared-contracts/media/move.mjs';
 
 const nonEmpty = value => typeof value === 'string' && value.length > 0;
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -471,7 +472,10 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     }
     const { origin, error: originError } = commandOrigin(req);
     if (originError) return badRequest(res, originError);
-    return mapCommand(await sessionService.transport(req.params.deviceId, { action, value, commandId, origin, ...(keepMusic !== undefined && action === 'stop' ? { keepMusic } : {}) }), res);
+    // A move's pause (the phone's Move): moveId and the target ride to the screen,
+    // which shows "Playing on <target>" and goes home once the target starts.
+    const move = pickMoveParams(req.body);
+    return mapCommand(await sessionService.transport(req.params.deviceId, { action, value, commandId, origin, ...(keepMusic !== undefined && action === 'stop' ? { keepMusic } : {}), ...(Object.keys(move).length ? { move } : {}) }), res);
   }));
 
   // A remote-control press from another device (the phone's D-pad). The screen gets it
@@ -533,6 +537,8 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     if (to !== undefined) params.to = to;
     if (items !== undefined) params.items = items;
     if (clearRest !== undefined) params.clearRest = clearRest;
+    // A move's play-now on the target: the screen shows its move card at once.
+    Object.assign(params, pickMoveParams(req.body));
     return mapCommand(await sessionService.queue(deviceId, commandId, params, origin), res);
   }));
 

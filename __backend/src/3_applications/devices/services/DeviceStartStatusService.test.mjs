@@ -47,6 +47,19 @@ describe('DeviceStartStatusService', () => {
     for (const { payload } of published) expect(validateDeviceStartStatus(payload).valid).toBe(true);
   });
 
+  it('a move\'s start status names the move, so its paused source screen knows it started', () => {
+    const { bus, service } = setup();
+    bus.emit('homeline:tablet', progress('d1', 'load', 'done', { moveId: 'mv-42' }));
+    bus.emit('homeline:tablet', progress('d1', 'playback', 'confirmed', { contentId: 'youtube:x', moveId: 'mv-42' }));
+    expect(service.get('tablet')).toMatchObject({ phase: 'started', moveId: 'mv-42' });
+    const published = bus.broadcasts.filter(b => b.topic === 'device-start:tablet').map(b => b.payload);
+    expect(published.map(p => p.moveId)).toEqual(['mv-42', 'mv-42']);
+    for (const payload of published) expect(validateDeviceStartStatus(payload).valid).toBe(true);
+    // A start that is not a move carries no moveId key at all.
+    bus.emit('homeline:tv', progress('d2', 'playback', 'confirmed'));
+    expect('moveId' in service.get('tv')).toBe(false);
+  });
+
   it('records the last failure and keeps it visible until a later start succeeds', () => {
     const { bus, service } = setup();
     bus.emit('homeline:tv', progress('d1', 'power', 'running'));

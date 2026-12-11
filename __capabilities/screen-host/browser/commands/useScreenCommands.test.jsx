@@ -77,6 +77,24 @@ describe('useScreenCommands (structured envelope)', () => {
       expect(actionBus.emit).toHaveBeenCalledTimes(1);
     });
 
+    it('carries a move\'s id and target on a pause, and only on a pause', () => {
+      mountOk();
+      act(() => capturedCallback(env('transport', { action: 'pause', moveId: 'mv-1', moveTo: 'tablet', moveToName: 'Tablet', junk: 1 })));
+      expect(actionBus.emit).toHaveBeenLastCalledWith('media:playback', {
+        command: 'pause', commandId: 'c1', moveId: 'mv-1', moveTo: 'tablet', moveToName: 'Tablet',
+      });
+      act(() => capturedCallback(env('transport', { action: 'play', moveId: 'mv-1' }, { commandId: 'c2' })));
+      expect(actionBus.emit).toHaveBeenLastCalledWith('media:playback', { command: 'play', commandId: 'c2' });
+    });
+
+    it('passes a move\'s keys through on a queue play-now', () => {
+      mountOk();
+      act(() => capturedCallback(env('queue', { op: 'play-now', contentId: 'youtube:x', startSeconds: 12, moveId: 'mv-1', moveFrom: 'office-tv' })));
+      expect(actionBus.emit).toHaveBeenLastCalledWith('media:queue-op', expect.objectContaining({
+        op: 'play-now', contentId: 'youtube:x', moveId: 'mv-1', moveFrom: 'office-tv', commandId: 'c1',
+      }));
+    });
+
     it('dispatches transport seekAbs with value', () => {
       mountOk();
       act(() => capturedCallback(env('transport', { action: 'seekAbs', value: 42 })));
