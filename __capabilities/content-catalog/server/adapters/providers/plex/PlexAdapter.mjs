@@ -2279,6 +2279,29 @@ export class PlexAdapter {
 
   /**
    * Build a transcode URL for video streaming
+   *
+   * Segment pacing (E1/E3, read from the 2026-12-10 Plex debug log; not yet
+   * confirmed by an A/B). Plex held back segments it had already made:
+   * `Throttling 7.ts for 1.02 s`, `8.ts for 4.03 s`, then `6.00 s` (two
+   * segments' worth) for every later 3 s segment, in each phone session
+   * that played past segment 7. Delivery fell to 0.42 media-s per wall-s
+   * while the transcoder ran 100 segments ahead and the bytes left Plex in
+   * 6.02 s whatever their size, so neither production nor bandwidth paced it.
+   * - The pacing comes from Plex's runtime "Streaming Resource" bandwidth
+   *   estimator ("changing to client buffered ... estimate of 0kbps"). In
+   *   that log it ran only for sessions that sent `autoAdjustQuality=1`
+   *   (ours). Plex's own apps, which do not send it, got no per-segment delay.
+   * - It never measured more than 0 kbps for our sessions: the stream runs
+   *   under the phone's client identity, while the playback timelines reach
+   *   Plex as another client (`daylight-web`).
+   * - The reported playhead does not gate it. An unplayed session fetched
+   *   49 s past its reported playhead without a delay; a played one was
+   *   delayed 10 s past it.
+   * - `mediaBufferSize` is the same in paced and unpaced sessions.
+   * Strongest suspect: `autoAdjustQuality=1`. It is confounded with the
+   * identity split, so the one-line change waits for a controlled play with
+   * `adaptive=false` (already plumbed to `autoAdjustQuality=0`).
+   *
    * @param {string} key - Plex rating key
    * @param {string} clientIdentifier - Client identifier
    * @param {string} sessionIdentifier - Session identifier
