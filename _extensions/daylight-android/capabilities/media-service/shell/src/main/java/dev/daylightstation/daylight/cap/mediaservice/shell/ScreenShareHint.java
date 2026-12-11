@@ -105,7 +105,11 @@ final class ScreenShareHint {
     /** The cover: this phone's own preview art for its share (the snapshot's route may not serve it yet), else the snapshot's. */
     static String art(ScreenSnapshot.Entry e) {
         ScreenShareHint h = of(e);
-        return h != null && !h.art.isEmpty() ? h.art : e.thumbnail;
+        // Only a loadable hint (an absolute https address) stands in for the snapshot's own: anything else (a page,
+        // a path, a content: uri) would leave the screen's view on the glyph while the snapshot names real art,
+        // such as YouTube's i.ytimg.com still.
+        if (h != null && h.art.startsWith("https://")) return h.art;
+        return e.thumbnail;
     }
 
     /** "youtube" as "YouTube"; any other word with its first letter capitalised; "" for none. */

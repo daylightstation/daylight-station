@@ -59,4 +59,13 @@ public class OneSpeedOneQualityGuardTest {
         assertTrue(browse.contains("new SpeedControl(") && browse.contains("new QualityControl("));
         assertTrue("the book page's Speed too", browse.contains("SpeedControl.sheet("));
     }
+
+    /** The one speed control carries the notch captions (1× … 2×) everywhere it is used: one control, one row. */
+    @Test public void theSpeedNotchesAreCaptioned() throws Exception {
+        assertArrayEquals(new String[] { "1\u00d7", "1.25\u00d7", "1.5\u00d7", "1.75\u00d7", "2\u00d7" }, SpeedControl.captionWords());
+        String sc = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/SpeedControl.java")), StandardCharsets.UTF_8);
+        assertTrue(sc.contains("new dev.daylightstation.daylight.shellkit.NotchCaptions("));
+        assertTrue("the current notch's caption follows the rate", sc.contains("captions.current(HowSheet.speedNotch(rate))"));
+    }
 }

@@ -315,6 +315,16 @@ public class ScreenRemoteTest {
                 + "&startSeconds=61&paused=1", calls.get(2));
     }
 
+    /** Phone 378: a Move to a screen replaces its queue (clearRest), never merges in front of it. */
+    @Test public void aMoveToAScreenSendsReplace() throws Exception {
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "youtube:V-pMq-Grr0A")
+                .put("startSeconds", 1426.3).put("playbackRate", 2.0).put("replace", true));
+        assertEquals("GET https://home.example/api/v1/device/tablet/load?play=youtube%3AV-pMq-Grr0A&dispatchId=cmd-1&deferredRetry=0"
+                + "&startSeconds=1426.3&playbackRate=2&clearRest=true", calls.get(0));
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1"));
+        assertFalse("a plain start is not a replace", calls.get(1).contains("clearRest"));
+    }
+
     @Test public void aHandOffPositionOrSpeedOutOfRangeIsRefused() {
         for (JSONObject bad : new JSONObject[] {
                 new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "startSeconds", -1)),

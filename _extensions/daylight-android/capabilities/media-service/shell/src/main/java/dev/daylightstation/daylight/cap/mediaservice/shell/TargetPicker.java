@@ -135,6 +135,8 @@ final class TargetPicker {
         final java.util.EnumMap<PickerGroups.Section, ViewGroup> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, View> heads = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, java.util.List<PickerGroups.Group>> groups = new java.util.EnumMap<>(PickerGroups.Section.class);
+        /** Each grid's device ids in their drawn order (sheet.frame's order). */
+        final java.util.EnumMap<PickerGroups.Section, java.util.List<String>> ids = new java.util.EnumMap<>(PickerGroups.Section.class);
         int off;
         boolean open;
     }
@@ -200,8 +202,8 @@ final class TargetPicker {
             head.setVisibility(View.GONE);
             col.addView(head);
             // Screens and Speakers as two columns of tiles (phone 374); This phone stays one full-width row.
+            // No layout animation: the order is decided before the sheet draws (PickerOrder), and nothing moves after.
             TileGrid list = new TileGrid(a);
-            list.setLayoutTransition(new android.animation.LayoutTransition());
             list.setPaddingRelative(dp.applyAsInt(8), 0, dp.applyAsInt(8), 0);
             final String sectionName = s.name().toLowerCase(java.util.Locale.ROOT);
             final int[] logged = new int[3];
@@ -210,6 +212,7 @@ final class TargetPicker {
                 System.arraycopy(list.measured, 0, logged, 0, 3);
                 try {
                     UiTelemetry.event("PlayOn", "sheet.frame", new JSONObject().put("section", sectionName).put("tileFrames", frames(list))
+                            .put("order", android.text.TextUtils.join(",", sec.ids.get(s)))
                             .put("tiles", list.measured[2]).put("tileDp", Math.round(list.measured[0] / density) + "x" + Math.round(list.measured[1] / density))
                             .put("topDp", Math.round(t / density)).put("heightDp", Math.round((b - t) / density)));
                 } catch (org.json.JSONException ignored) { }
@@ -218,6 +221,7 @@ final class TargetPicker {
             sec.lists.put(s, list);
             sec.heads.put(s, head);
             sec.groups.put(s, new java.util.ArrayList<>());
+            sec.ids.put(s, new java.util.ArrayList<>());
         }
         sec.offRow = base.text(a, "", Type.LABEL, base.inkMuted, false);
         sec.offRow.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
@@ -260,9 +264,15 @@ final class TargetPicker {
         long openedAt = android.os.SystemClock.elapsedRealtime();
         Runnable2<List<Target>, String> add = (more, words) -> {
             if (words != null) setNote(noteLine, words);
+            // The order from the last snapshots (ScreenMemory, the fleet's cache), before a row is drawn (PickerOrder).
+            java.util.Map<String, ScreenSnapshot> cached = new java.util.HashMap<>();
             for (Target target : more) {
+                ScreenMemory.Record r = LOCAL.equals(target.id) ? null : ScreenMemory.recall(a, target.id);
+                if (r != null) cached.put(target.id, r.snapshot());
+            }
+            for (Target target : PickerOrder.sort(more, t -> t.id, t -> PickerOrder.of(cached.get(t.id)), current)) {
                 if (!shown.add(target.id)) continue;
-                addRow(a, base, dp, sec, purpose, localNow, target, current, media, main, checks, sheet, picked, picking, openedAt);
+                addRow(a, base, dp, sec, purpose, localNow, target, current, cached.get(target.id), media, main, checks, sheet, picked, picking, openedAt);
             }
         };
         add.run(targets, note == null ? "" : note);
@@ -285,7 +295,6 @@ final class TargetPicker {
     private static LinearLayout section(Activity a) {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setLayoutTransition(new android.animation.LayoutTransition());
         return l;
     }
 
@@ -294,36 +303,29 @@ final class TargetPicker {
         line.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** Moves an answered device's row to its group in its section (playing first), or under Off. */
-    private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g) {
+    /**
+     * Places a row once, as the sheet is built in PickerOrder's order: in its section's grid, or under Off when its
+     * last snapshot says off. Never called again for a row (a fresh answer changes its contents only).
+     */
+    private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g, String id) {
         ViewGroup list = sec.lists.get(where);
-        java.util.List<PickerGroups.Group> groups = sec.groups.get(where);
-        int was = list.indexOfChild(row);
-        // An idle answer for a row already in its section: it stays where it is (no move, no jump).
-        if (was >= 0 && g == PickerGroups.Group.IDLE) { groups.set(was, g); return; }
-        if (was >= 0) {
-            list.removeViewAt(was);
-            groups.remove(was);
-            // The layout transition keeps a removed view's parent until its fade ends; end it to move the row now.
-            list.endViewTransition(row);
-        }
         if (g == PickerGroups.Group.OFF) {
             sec.offList.addView(row);
             sec.off++;
             sec.offRow.setText(PickerGroups.offLabel(sec.off));
             sec.offRow.setContentDescription(PickerGroups.offLabel(sec.off) + (sec.open ? ", shown" : ", hidden. Show them"));
             sec.offRow.setVisibility(View.VISIBLE);
-            if (list.getChildCount() == 0) sec.heads.get(where).setVisibility(View.GONE);
             return;
         }
-        int at = PickerGroups.insertAt(groups, g);
-        list.addView(row, at);
-        groups.add(at, g);
+        list.addView(row);
+        sec.groups.get(where).add(g);
+        sec.ids.get(where).add(id);
         sec.heads.get(where).setVisibility(View.VISIBLE);
     }
 
     private static void addRow(Activity a, DaylightTheme base, java.util.function.IntUnaryOperator dp, Sections sec,
-                               Purpose purpose, DeviceTileModel.NowPlaying localNow, Target target, String current, PayloadMedia media, Handler main, ExecutorService checks,
+                               Purpose purpose, DeviceTileModel.NowPlaying localNow, Target target, String current, ScreenSnapshot cached,
+                               PayloadMedia media, Handler main, ExecutorService checks,
                                dev.daylightstation.daylight.shellkit.BottomSheet dialog, Picked picked, boolean[] picking, long openedAt) {
         final String id = target.id, label = target.name;
         final boolean on = id.equals(current), local = LOCAL.equals(id);
@@ -362,7 +364,9 @@ final class TargetPicker {
         });
         if (local) { sec.local.addView(row); return; }
         final PickerGroups.Section where = PickerGroups.section(id, target.type);
-        file(sec, where, row, PickerGroups.Group.IDLE);   // Checking…: in its section until it answers
+        // Its last snapshot's tile and place from the first frame (blank and in its section when there is none).
+        if (cached != null) row.bind(tileModel(label, cached, android.os.SystemClock.elapsedRealtime()));
+        file(sec, where, row, cached == null ? PickerGroups.Group.IDLE : PickerGroups.of(cached.reach, on), id);
         try {
             checks.execute(() -> {
                 JSONObject reply = null;
@@ -387,7 +391,7 @@ final class TargetPicker {
                         pick.run();
                         return;
                     }
-                    file(sec, where, row, PickerGroups.of(got.reach, on));
+                    // In place: the tile's bar, title and thumbnail change, never its position (re-sorted next open).
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException closed) { /* the picker is gone */ }

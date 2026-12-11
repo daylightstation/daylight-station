@@ -35,19 +35,6 @@ public class MediaShapeTest {
         assertEquals(MediaShape.Shape.NONE, MediaShape.bucket(0f, true));
     }
 
-    /** Full bleed only for live video and a video's still; a cover, a poster, the text and a placeholder are inset. */
-    @Test public void fullBleedOnlyForVideo() {
-        for (MediaShape.Content c : MediaShape.Content.values()) {
-            boolean video = c == MediaShape.Content.LIVE_VIDEO || c == MediaShape.Content.VIDEO_STILL;
-            assertEquals(c.name(), video, MediaShape.fullBleed(c));
-        }
-        assertEquals(MediaShape.Content.COVER, MediaShape.content(false, false, false, true));
-        assertEquals(MediaShape.Content.LIVE_VIDEO, MediaShape.content(true, true, false, true));
-        assertEquals(MediaShape.Content.VIDEO_STILL, MediaShape.content(true, false, false, true));
-        assertEquals(MediaShape.Content.TEXT, MediaShape.content(false, false, true, true));
-        assertEquals(MediaShape.Content.PLACEHOLDER, MediaShape.content(false, false, false, false));
-    }
-
     /** An audio item's box is square (height over width 1); a landscape one is clamped 16:9 to 2.39:1. */
     @Test public void theBoxRatio() {
         assertEquals(1f, MediaShape.boxRatio(MediaShape.Shape.SQUARE, 0f), 0.001f);
@@ -69,13 +56,6 @@ public class MediaShapeTest {
         assertTrue("a square cover in a landscape box", MediaShape.fitWithFill(16f / 9f, 1f));
         assertTrue("a tall cover in a square box", MediaShape.fitWithFill(1f, 2f / 3f));
         assertFalse("unknown: nothing to fill", MediaShape.fitWithFill(1f, 0f));
-    }
-
-    /** The square: the width inside the margins or the height left, whichever is less. */
-    @Test public void theSquareFitsTheHeightLeft() {
-        assertEquals(1080 - 2 * 48, MediaShape.squareSide(1080, 48, 2000));
-        assertEquals(700, MediaShape.squareSide(1080, 48, 700));
-        assertEquals(0, MediaShape.squareSide(1080, 48, -5));
     }
 
     /** The transport is symmetric: skips on both sides or neither; Next always has its place (dimmed when none). */
@@ -105,12 +85,12 @@ public class MediaShapeTest {
         assertEquals(context + work + 2 * title + artist + (4 + 2 + 4) * d, stack);
         int deck = NowPlayingFrame.MUSIC_UNDER_COVER_DP * d + stack + NowPlayingFrame.MUSIC_OVER_BAR_DP * d + 248 * d;
         int avail = (720 - 86 - NowPlayingFrame.GAP_UNDER_MEDIA_DP) * d;
-        int side = MediaShape.squareSide(360 * d, MediaShape.INSET_DP * d, avail - deck);
+        int side = Presentation.stackHeight(360 * d, MediaShape.INSET_DP * d, avail - deck, 0, 0, 1f);
         assertTrue("cover " + side / d + " dp", side >= 225 * d);
         assertEquals(16, NowPlayingFrame.MUSIC_UNDER_COVER_DP);
         assertEquals(20, NowPlayingFrame.MUSIC_OVER_BAR_DP);
         // A tall phone: width-capped at 328 dp, the slack split above the cover and under the deck.
-        assertEquals(328 * d, MediaShape.squareSide(360 * d, MediaShape.INSET_DP * d, 2000 * d - deck));
+        assertEquals(328 * d, Presentation.stackHeight(360 * d, MediaShape.INSET_DP * d, 2000 * d - deck, 0, 0, 1f));
     }
 
     /**
@@ -122,11 +102,11 @@ public class MediaShapeTest {
         int d = 3;
         int player = (720 - 86) * d;
         int deck = (16 + 111 + 20 + 248) * d;
-        int side = NowPlayingFrame.coverSide(360 * d, MediaShape.INSET_DP * d, player, deck, 12 * d);
+        int side = Presentation.stackHeight(360 * d, MediaShape.INSET_DP * d, player, deck, 12 * d, 1f);
         assertEquals(227 * d, side);
         assertTrue(side >= 225 * d);
         assertEquals("no slack", 0, player - (12 * d + side) - deck);
         // A taller phone: width-capped, the slack split by the player's centring.
-        assertEquals(328 * d, NowPlayingFrame.coverSide(360 * d, 16 * d, (900 - 86) * d, deck, 12 * d));
+        assertEquals(328 * d, Presentation.stackHeight(360 * d, 16 * d, (900 - 86) * d, deck, 12 * d, 1f));
     }
 }

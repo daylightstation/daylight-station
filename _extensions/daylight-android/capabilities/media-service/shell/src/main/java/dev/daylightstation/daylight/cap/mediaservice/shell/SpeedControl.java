@@ -25,6 +25,8 @@ final class SpeedControl {
     private final DaylightTheme t;
     private final NotchSlider slider;
     private final TextView value;
+    /** "1×" … "2×" under the notches (NotchCaptions), the current one in the accent. */
+    private final dev.daylightstation.daylight.shellkit.NotchCaptions captions;
     private float rate;
 
     SpeedControl(Activity a, DaylightTheme t, float rate, Consumer<Float> apply) {
@@ -32,8 +34,10 @@ final class SpeedControl {
         this.rate = LongForm.clampSpeed(rate);
         float d = a.getResources().getDisplayMetrics().density;
         view = new LinearLayout(a);
-        view.setOrientation(LinearLayout.HORIZONTAL);
-        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         slider = new NotchSlider(a);
         value = t.text(a, "", Type.BODY, t.ink, false);
         value.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
@@ -49,9 +53,22 @@ final class SpeedControl {
                     apply.accept(this.rate);
                 });
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(slider, "speed.slider");
-        view.addView(slider, new LinearLayout.LayoutParams(0, Math.round(48 * d), 1f));
-        view.addView(value, new LinearLayout.LayoutParams(Math.round(VALUE_DP * d), Math.round(48 * d)));
+        row.addView(slider, new LinearLayout.LayoutParams(0, Math.round(48 * d), 1f));
+        row.addView(value, new LinearLayout.LayoutParams(Math.round(VALUE_DP * d), Math.round(48 * d)));
+        view.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        // The captions run under the slider alone (the value label's column is left empty), so each sits on its notch.
+        captions = new dev.daylightstation.daylight.shellkit.NotchCaptions(a, t).labels(captionWords());
+        LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+        capLp.setMarginEnd(Math.round(VALUE_DP * d));
+        view.addView(captions, capLp);
         draw();
+    }
+
+    /** Each notch's caption: its preset as the value label says it ("1×", "1.25×", … "2×"). */
+    static String[] captionWords() {
+        String[] out = new String[HowSheet.SPEEDS.length];
+        for (int i = 0; i < out.length; i++) out[i] = HowSheet.speedValue(HowSheet.SPEEDS[i]);
+        return out;
     }
 
     /** The value label's width: "1.75×" at 15 sp with room. */
@@ -71,6 +88,7 @@ final class SpeedControl {
         value.setTextColor(marked ? t.primary : t.ink);
         value.setTypeface(t.face(marked));
         slider.show(HowSheet.speedNotch(rate));
+        if (captions != null) captions.current(HowSheet.speedNotch(rate));
     }
 
     /** The control in a compact sheet over {@code anchor}: "Speed", the control, and the scope line ("" for none). */

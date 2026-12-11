@@ -82,7 +82,10 @@ public final class NotchSlider extends View {
     }
 
     private int dp(float v) { return Math.round(v * density); }
-    private int inset() { return dp(12); }
+    /** The track's inset at each end: the first and last notch sit this far in (NotchCaptions lines up with it). */
+    public static final int INSET_DP = 12;
+
+    private int inset() { return dp(INSET_DP); }
 
     public NotchSlider notches(int count, int index) {
         this.count = Math.max(0, count);

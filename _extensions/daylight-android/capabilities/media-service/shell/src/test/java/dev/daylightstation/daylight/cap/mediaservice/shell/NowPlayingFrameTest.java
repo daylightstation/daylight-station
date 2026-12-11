@@ -59,13 +59,12 @@ public class NowPlayingFrameTest {
         assertEquals(NowPlayingFrame.SECONDARY_SP, NowPlayingFrame.detailSp(NowPlayingFrame.Face.MUSIC));
     }
 
+    /** Year · rating; never the length (the times say it: the SLOP report's "1 h 39 min" twice). */
     @Test public void aFilmsLine() {
-        long m = 60_000;
-        assertEquals("1990 \u00b7 1 h 43 min", NowPlayingFrame.movieLine(1990, 103 * m + 12_000));
-        assertEquals("1990", NowPlayingFrame.movieLine(1990, 0));
-        assertEquals("1 h 43 min", NowPlayingFrame.movieLine(0, 103 * m));
-        assertEquals("2 h", NowPlayingFrame.movieLine(0, 120 * m));
-        assertEquals("", NowPlayingFrame.movieLine(0, 0));
+        assertEquals("2020 \u00b7 PG", NowPlayingFrame.movieLine(2020, "PG"));
+        assertEquals("2020", NowPlayingFrame.movieLine(2020, ""));
+        assertEquals("PG-13", NowPlayingFrame.movieLine(0, "PG-13"));
+        assertEquals("", NowPlayingFrame.movieLine(0, null));
     }
 
     /**
@@ -192,9 +191,9 @@ public class NowPlayingFrameTest {
             assertTrue(NowPlayingFrame.iconRow(l, r).size() <= 4);
         assertFalse("this phone: no device button", NowPlayingFrame.iconRow(true, false).contains("where"));
         // Phone 374: Move is always in the audio icon row (AudioLayoutTest), so lyrics are a ⋮ row, on any view.
-        assertTrue(NowPlayingFrame.moreRows(true, false, true, false, false, true).contains("lyrics"));
-        assertFalse(NowPlayingFrame.moreRows(true, false, true, false, false, false).contains("lyrics"));
-        assertFalse(NowPlayingFrame.moreRows(true, false, true, true, false, true).contains("move"));
+        assertTrue(NowPlayingFrame.moreRows(true, false, true, true).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, false).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, true).contains("move"));
         assertTrue("music on this phone has a visible Move", NowPlayingFrame.audioSlots(NowPlayingFrame.AudioKind.MUSIC, false).contains("move"));
     }
 
@@ -213,9 +212,8 @@ public class NowPlayingFrameTest {
         assertFalse("no spacer where Home goes", src.contains("keys.addView(new View(this)"));
         int at = src.indexOf("private View homePadKey()");
         String body = src.substring(at, src.indexOf("\n    }\n", at));
-        assertTrue(body.contains("press(\"home\", null)"));
+        assertTrue("the one Home command (goHome, StopHomeTest)", body.contains("goHome(v, \"pad\")"));
         assertTrue(body.contains("\"device.pad.home\""));
-        assertTrue(body.contains("tick(v)"));
     }
 
     /**
@@ -235,7 +233,7 @@ public class NowPlayingFrameTest {
         int f = src.indexOf("private void fitCover(");
         String fit = src.substring(f, src.indexOf("\n    }\n", f));
         assertTrue("the deck's real height", fit.contains("deck.getMeasuredHeight()"));
-        assertTrue(fit.contains("NowPlayingFrame.coverSide("));
+        assertTrue(fit.contains("Presentation.stackHeight("));
         assertFalse("no estimate", fit.contains("1.17"));
         assertTrue("reserved with its face before the names land", src.contains("reserveBlock(faceNow())"));
         int s = src.indexOf("logFrame(\"settled\")");
@@ -255,7 +253,7 @@ public class NowPlayingFrameTest {
         String src = activity();
         int at = src.indexOf("private boolean fullBleed()");
         String body = src.substring(at, src.indexOf("\n    }\n", at));
-        assertTrue(body.contains("MediaShape.fullBleed("));
+        assertTrue("the resolver's (Presentation)", body.contains("presentation().bleed()"));
     }
 
     // ── colour: the app's accent on the disc, a subtle page tint, contrast measured ──
@@ -304,36 +302,20 @@ public class NowPlayingFrameTest {
         assertTrue(NowPlayingFrame.TINT_LIGHT <= NowPlayingFrame.TINT_MAX);
     }
 
-    @Test public void theToggleNamesTheOtherFace() {
-        // An icon now (phone 371): the D-pad while the player shows, the player's play mark while the pad is up.
-        assertEquals(R.drawable.daylight_np_dpad, NowPlayingFrame.padToggle(false));
-        assertEquals(R.drawable.daylight_np_play, NowPlayingFrame.padToggle(true));
+    /** A D-pad toggle with a fixed D-pad icon: filled while the pad shows, outlined when not; never ▶. */
+    @Test public void theToggleIsAlwaysTheDpad() {
+        assertEquals(R.drawable.daylight_np_dpad_outline, NowPlayingFrame.padToggle(false));
+        assertEquals(R.drawable.daylight_np_dpad, NowPlayingFrame.padToggle(true));
+        for (boolean on : new boolean[] { false, true }) assertNotEquals("never the play mark", R.drawable.daylight_np_play, NowPlayingFrame.padToggle(on));
+        assertEquals("Remote, on", NowPlayingFrame.padToggleSaid(true));
+        assertEquals("Remote, off", NowPlayingFrame.padToggleSaid(false));
     }
 
-    /** One quiet row, sentence case: Queue · Speed · Quality (only when it can change) · WHERE; More is the header's. */
-    @Test public void theBottomRow() {
-        List<NowPlayingFrame.Control> local = NowPlayingFrame.bottomRow(false, "2×", "Auto", "This phone");
-        System.out.println("Bottom row, this phone's video: " + local);
-        assertEquals(Arrays.asList("queue", "speed", "quality", "where"), ids(local));
-        assertEquals("This phone \u25be", local.get(3).label);
-        List<NowPlayingFrame.Control> screen = NowPlayingFrame.bottomRow(false, "2×", "", "Office");
-        System.out.println("Bottom row, a screen: " + screen);
-        assertEquals(Arrays.asList("queue", "speed", "where"), ids(screen));
-        assertEquals("2×", screen.get(1).label);
-        assertEquals("Office \u25be", screen.get(2).label);
-        for (NowPlayingFrame.Control c : local) {
-            assertFalse("no ALL-CAPS labels: " + c.label, c.label.matches("[A-Z]{2,}.*"));
-            assertNotEquals("More is the header's", "more", c.id);
-        }
-        assertEquals("Chapters", NowPlayingFrame.bottomRow(true, "1×", "", "Office").get(0).label);
-        // No session: no WHERE chip and nothing of HOW (speed, quality).
-        assertEquals(Arrays.asList("queue"), ids(NowPlayingFrame.bottomRow(false, null, "Auto", null)));
-    }
-
-    private static List<String> ids(List<NowPlayingFrame.Control> row) {
-        List<String> out = new java.util.ArrayList<>();
-        for (NowPlayingFrame.Control c : row) out.add(c.id);
-        return out;
+    /** Video's icon row (no chip row): Queue · speed · Quality when it can change · Move, bare slots. */
+    @Test public void videosIconRow() {
+        assertEquals(Arrays.asList("queue", "speed", "quality", "move"), NowPlayingFrame.videoSlots(true, true));
+        assertEquals(Arrays.asList("queue", "speed", "move"), NowPlayingFrame.videoSlots(true, false));
+        assertEquals(Arrays.asList("queue", "move"), NowPlayingFrame.videoSlots(false, false));
     }
 
     /** The header: the view switcher, a screen's D-pad toggle, More. No close, no search icon, no state word. */
@@ -347,15 +329,7 @@ public class NowPlayingFrameTest {
         assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
         assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
         assertEquals("Playing on office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "", ""));
-        // phone 370: the header is the view ("Office ▾"); on a screen's view the bottom chip is Move, never the name again.
-        String header = NowPlayingFrame.chipName("office-tv", "Office Screen", "Office");
-        String bottom = NowPlayingFrame.whereChipName("office-tv", "Office Screen", "Office");
-        assertEquals("Office", header);
-        assertEquals("Move", bottom);
-        assertNotEquals(header, bottom);
-        assertTrue(NowPlayingFrame.whereIsMove("office-tv"));
-        assertEquals("this phone's own player keeps its name", "This phone", NowPlayingFrame.whereChipName(PlayButton.PHONE, "This phone", ""));
-        assertFalse(NowPlayingFrame.whereIsMove(PlayButton.PHONE));
+        assertEquals("Office", NowPlayingFrame.chipName("office-tv", "Office Screen", "Office"));
         assertEquals("Playing in office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "Office", "in"));
         assertEquals("Playing on this phone. Move to another device", NowPlayingFrame.whereSpoken(PlayButton.PHONE, "This phone", "", "in"));
         assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
@@ -364,13 +338,32 @@ public class NowPlayingFrameTest {
         assertFalse(NowPlayingFrame.pullMatches("plex:902", ""));
     }
 
-    /** More: shuffle and repeat first (not for a course), then search, then a screen's Turn off. */
-    @Test public void moreHoldsHowSearchAndPower() {
-        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false, false));
-        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false, false));
-        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false, false));
-        assertEquals(Arrays.asList("search", "power"), NowPlayingFrame.moreRows(true, true, false, true, true));
-        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false, false));
+    /** More: item things only. Shuffle and repeat first (not for a course), then search; never Stop, never power. */
+    @Test public void moreHoldsItemThingsOnly() {
+        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false));
+        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false));
+        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false));
+        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false));
+        for (boolean a : new boolean[] { false, true }) for (boolean b : new boolean[] { false, true }) {
+            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("stop"));
+            assertFalse(NowPlayingFrame.moreRows(a, b, !a, b).contains("power"));
+        }
+    }
+
+    /** The device sheet: Stop and go home first, always; power, volume and Move grouped with it. */
+    @Test public void theDeviceSheetLeadsWithStopAndGoHome() {
+        for (boolean p : new boolean[] { false, true }) for (boolean v : new boolean[] { false, true })
+            assertEquals("stop-home", NowPlayingFrame.deviceRows(p, v).get(0));
+        assertEquals(Arrays.asList("stop-home", "power", "volume-down", "volume-up", "move", "view"), NowPlayingFrame.deviceRows(true, true));
+        assertEquals("Stop and go home on Portal", NowPlayingFrame.stopHomeRow("Portal"));
+    }
+
+    /** The paused stop pill: visible only while paused; otherwise it takes no space of its own (its slot is reserved). */
+    @Test public void stopShowsOnlyWhenPaused() {
+        assertEquals(0, NowPlayingFrame.stopHomeVisibility(true, true));
+        assertEquals(4, NowPlayingFrame.stopHomeVisibility(true, false));
+        assertEquals("this phone: none", 8, NowPlayingFrame.stopHomeVisibility(false, true));
+        assertEquals(8, NowPlayingFrame.stopHomeVisibility(false, false));
     }
 
     /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
@@ -425,7 +418,7 @@ public class NowPlayingFrameTest {
                 "npStyle(albumLine, NowPlayingFrame.SECTION_SP",
                 "npStyle(albumLine, NowPlayingFrame.detailSp(", "npStyle(status, NowPlayingFrame.META_SP",
                 "npStyle(elapsed, NowPlayingFrame.TIMES_SP", "npStyle(remaining, NowPlayingFrame.TIMES_SP",
-                "npStyle(v, NowPlayingFrame.LABEL_SP" })
+                "npStyle(stopHome, NowPlayingFrame.LABEL_SP" })
             assertTrue("not styled from the scale: " + styled, src.contains(styled));
         assertTrue(src.contains("elapsed.setFontFeatureSettings(\"tnum\")"));
     }

@@ -2,8 +2,8 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
  * The shape of Now playing's media box (phone 371, the owner's media analysis): it comes from what is shown and the
- * kind of item, never from the layout mode, and it is fixed before the picture loads. Only video (live, or its still)
- * runs full bleed; a cover, a poster and a placeholder are inset with rounded corners, fitted, never cropped. Pure.
+ * kind of item, never from the layout mode, and it is fixed before the picture loads. Which layout a shape gets (full
+ * bleed, poster, cover, vertical) is the presentation resolver's (Presentation). Pure.
  */
 final class MediaShape {
     private MediaShape() { }
@@ -11,24 +11,10 @@ final class MediaShape {
     /** An inset picture's margin from the window's edges. */
     static final int INSET_DP = 16;
 
-    /** What the stage shows: exactly one. */
-    enum Content { LIVE_VIDEO, VIDEO_STILL, COVER, POSTER, TEXT, PLACEHOLDER }
-
     enum Shape { LANDSCAPE, SQUARE, TALL, VERTICAL, NONE }
 
     /** The kinds of item, by their picture, words and transport. */
     enum Kind { TV_EPISODE, COURSE_LESSON, FILM, CLIP, SESSION, TRACK, AUDIOBOOK, TALK, TEXT }
-
-    /** What the stage shows for an item: a video plays here, or shows its still (on a screen's view, before it plays). */
-    static Content content(boolean video, boolean playingHere, boolean textStage, boolean hasItem) {
-        if (textStage) return Content.TEXT;
-        if (!hasItem) return Content.PLACEHOLDER;
-        if (video) return playingHere ? Content.LIVE_VIDEO : Content.VIDEO_STILL;
-        return Content.COVER;
-    }
-
-    /** Full bleed (the window's width, square corners) is for video only. */
-    static boolean fullBleed(Content c) { return c == Content.LIVE_VIDEO || c == Content.VIDEO_STILL; }
 
     /** A kind's shape before (or without) its picture. */
     static Shape defaultShape(Kind k) {
@@ -72,11 +58,6 @@ final class MediaShape {
     static boolean fitWithFill(float boxWidthOverHeight, float imageWidthOverHeight) {
         if (!(boxWidthOverHeight > 0) || !(imageWidthOverHeight > 0)) return false;
         return Math.abs(boxWidthOverHeight / imageWidthOverHeight - 1f) > 0.05f;
-    }
-
-    /** A square's side: the width inside the margins, or the height left after the words and the transport. */
-    static int squareSide(int width, int margin, int heightLeft) {
-        return Math.max(0, Math.min(width - 2 * margin, heightLeft));
     }
 
     /** The transport for a kind: skips back and forward (seconds, 0 none) and whether prev/next have places. */

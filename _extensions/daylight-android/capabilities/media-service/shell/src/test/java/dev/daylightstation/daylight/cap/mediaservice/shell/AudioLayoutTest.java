@@ -37,7 +37,7 @@ public class AudioLayoutTest {
             assertEquals(k + ": the same rows", rows, NowPlayingFrame.audioRows(k));
             assertTrue(k + ": centred", NowPlayingFrame.audioCentred(k));
             // 373's real frame: the cover is 227 dp and no slack is left.
-            int side = NowPlayingFrame.coverSide(360 * d, MediaShape.INSET_DP * d, (720 - 86) * d, (16 + 111 + 20 + 248) * d, 12 * d);
+            int side = Presentation.stackHeight(360 * d, MediaShape.INSET_DP * d, (720 - 86) * d, (16 + 111 + 20 + 248) * d, 12 * d, 1f);
             assertTrue(k + ": cover", side >= 225 * d);
             // The block is reserved the same, whatever lines the kind fills: no first-draw shift.
             assertEquals(k + ": reserved", reserved, NowPlayingFrame.musicStackPx(57, 48, 83, 66, d));
@@ -98,7 +98,7 @@ public class AudioLayoutTest {
         int controls = rowEnd - bar;
         int deck = NowPlayingFrame.audioDeckPx(block * d, controls * d, d);
         assertEquals((16 + 111 + 20 + 248) * d, deck);
-        int side = NowPlayingFrame.coverSide(360 * d, MediaShape.INSET_DP * d, (rowEnd - headerEnd) * d, deck, 12 * d);
+        int side = Presentation.stackHeight(360 * d, MediaShape.INSET_DP * d, (rowEnd - headerEnd) * d, deck, 12 * d, 1f);
         assertEquals(227 * d, side);
         int coverTop = headerEnd + 12, blockTop = coverTop + side / d + NowPlayingFrame.MUSIC_UNDER_COVER_DP;
         assertEquals(341, blockTop);

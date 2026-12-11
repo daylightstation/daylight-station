@@ -98,19 +98,6 @@ final class NowPlayingFrame {
         return PlayButton.shortName(name, shortName);
     }
 
-    /**
-     * The bottom row's WHERE chip (phone 370): the header already names the device shown (the view), so on a
-     * screen's or a speaker's view the chip is "Move ▾" with the cast icon; only this phone's own player keeps its
-     * name there ("This phone").
-     */
-    static boolean whereIsMove(String viewId) {
-        return !(viewId == null || viewId.isEmpty() || PlayButton.PHONE.equals(viewId));
-    }
-
-    static String whereChipName(String viewId, String name, String shortName) {
-        return whereIsMove(viewId) ? "Move" : chipName(viewId, name, shortName);
-    }
-
     /** What TalkBack reads for the view switcher: "Showing Office Screen. Change what this shows". */
     static String viewSpoken(String id, String name) {
         boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
@@ -137,53 +124,76 @@ final class NowPlayingFrame {
     static final String MOVE_HEADING = "Move to\u2026";
 
     /** The header's D-pad toggle, an icon (phone 371): the face it switches to, the D-pad or the player's play mark. */
-    static int padToggle(boolean padShown) { return padShown ? R.drawable.daylight_np_play : R.drawable.daylight_np_dpad; }
+    static int padToggle(boolean padShown) { return padShown ? R.drawable.daylight_np_dpad : R.drawable.daylight_np_dpad_outline; }
+
+    /** The toggle's spoken state: one control, on or off (never "Show the player"). */
+    static String padToggleSaid(boolean padShown) { return padShown ? "Remote, on" : "Remote, off"; }
 
     /** Vol − and Vol + on the page: only with the D-pad up (the hardware keys set the volume in Player). */
     static boolean volumeButtons(boolean targetHasVolume, boolean padShown) { return targetHasVolume && padShown; }
 
     // ── the bottom row ──
 
-    /** One control of the bottom row: its label (sentence case) and whether it has an icon before it. */
-    static final class Control {
-        final String id, label;
-        Control(String id, String label) { this.id = id; this.label = label; }
-        @Override public String toString() { return id + "(" + label + ")"; }
+    /**
+     * Video's icon row (the chip row is gone): Queue, the speed as its glyph, Quality when it can change, Move. The
+     * same bare 48 dp slots as audio's row (audioSlots).
+     */
+    static List<String> videoSlots(boolean speed, boolean quality) {
+        List<String> r = new ArrayList<>();
+        r.add("queue");
+        if (speed) r.add("speed");
+        if (quality) r.add("quality");
+        r.add("move");
+        return r;
     }
 
     /**
-     * The bottom row of a course, a book or a video: Queue (or Chapters), the speed ("2×"), the quality when
-     * the target reports one it can change, and WHERE ("Office ▾": the session's device, a tap moves it). Every
-     * control the same fill, even widths. With no session ({@code speed} and {@code where} null) there is
-     * nothing to set or move: Queue alone. More is the header's.
+     * More's first rows (item things only, the owner's stop/home hierarchy): shuffle and repeat (HOW; never for a
+     * course or a show, which play in order; music keeps them in its icon row, {@code iconRow}), lyrics when the icon
+     * row is full, and Search (on the device shown). Never Stop or a screen's power: those are the device sheet's
+     * (deviceRows).
      */
-    static List<Control> bottomRow(boolean chapters, String speed, String quality, String where) {
-        List<Control> row = new ArrayList<>();
-        row.add(new Control("queue", chapters ? "Chapters" : "Queue"));
-        if (speed != null) row.add(new Control("speed", speed));
-        if (speed != null && quality != null && !quality.isEmpty()) row.add(new Control("quality", quality));
-        if (where != null) row.add(new Control("where", where + " \u25be"));
-        return row;
-    }
-
-    /**
-     * More's first rows, before the rest it always held (sleep timer, keep, crossfade, stop, clear): shuffle and
-     * repeat (HOW; never for a course or a show, which play in order; music keeps them in its icon row,
-     * {@code iconRow}), Search (on the device shown), and for a screen with power, Turn off.
-     */
-    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power) {
-        return moreRows(session, episode, iconRow, remote, power, false);
-    }
-
-    /** As above; {@code lyrics}: the icon row is full (Move is always in it), so lyrics are a ⋮ row. */
-    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power, boolean lyrics) {
+    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean lyrics) {
         List<String> r = new ArrayList<>();
         if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
         // Music's lyrics (phone 374): the icon row's four are Queue · Shuffle · Repeat · Move, so lyrics are a ⋮ row.
         if (session && iconRow && lyrics) r.add("lyrics");
         r.add("search");
-        if (remote && power) r.add("power");
         return r;
+    }
+
+    /** The input both Stop-and-go-home and the D-pad's Home send a screen: it unwinds to the root and closes the player. */
+    static final String HOME_INPUT = "home";
+
+    /**
+     * The device sheet (the header's "Portal ▾" on a screen's view): Stop and go home first, always; then power and
+     * volume when the screen has them, Move, and the way to show another device.
+     */
+    static List<String> deviceRows(boolean power, boolean volume) {
+        List<String> r = new ArrayList<>();
+        r.add("stop-home");
+        if (power) r.add("power");
+        if (volume) { r.add("volume-down"); r.add("volume-up"); }
+        r.add("move");
+        r.add("view");
+        return r;
+    }
+
+    /** "Stop and go home on Office": the device sheet's first row. */
+    static String stopHomeRow(String shortName) { return "Stop and go home on " + shortName; }
+
+    /** The paused stop pill's words (a screen's player view). */
+    static final String STOP_HOME = "Stop and go home";
+
+    /**
+     * The paused stop pill on a screen's player view, as a View visibility: VISIBLE while paused; INVISIBLE in its
+     * reserved slot otherwise (no shift when it comes and goes); GONE where there is no slot (this phone, nothing
+     * loaded).
+     */
+    static int stopHomeVisibility(boolean screenPlayer, boolean paused) {
+        final int visible = 0, invisible = 4, gone = 8;
+        if (!screenPlayer) return gone;
+        return paused ? visible : invisible;
     }
 
     // ── the kinds of item ──
@@ -201,13 +211,19 @@ final class NowPlayingFrame {
         return longForm ? Face.SPOKEN : Face.MUSIC;
     }
 
-    /** "1990 · 1 h 43 min": a film's one line under its title (no cast). Either half alone; "" for neither. */
-    static String movieLine(int year, long durationMs) {
-        String length = durationMs >= 60_000 ? RowLine.spokenLength(durationMs / 1000) : "";
+    /**
+     * "1990 · PG": a film's one line under its title, its year and its rating. Never its length: the times under the
+     * bar say that. Either half alone; "" for neither.
+     */
+    static String movieLine(int year, String rating) {
+        String r = rating == null ? "" : rating.trim();
         String y = year > 0 ? String.valueOf(year) : "";
-        if (y.isEmpty()) return length;
-        return length.isEmpty() ? y : y + ContextBlock.SEPARATOR + length;
+        if (y.isEmpty()) return r;
+        return r.isEmpty() ? y : y + ContextBlock.SEPARATOR + r;
     }
+
+    /** A poster's description: these lines reserved under its block from the first frame (Presentation.POSTER). */
+    static final int POSTER_DESCRIPTION_LINES = 3;
 
     /** The size of the lines under the title: a film's year and length are meta (13 sp); the rest secondary (15 sp). */
     static int detailSp(Face f) { return f == Face.MOVIE ? META_SP : SECONDARY_SP; }
@@ -309,14 +325,6 @@ final class NowPlayingFrame {
     static List<String> audioSlots(AudioKind k, boolean textItem) {
         if (k == AudioKind.MUSIC) return Arrays.asList("queue", "shuffle", "repeat", "move");
         return textItem ? Arrays.asList("queue", "speed", "text", "move") : Arrays.asList("queue", "speed", "move");
-    }
-
-    /**
-     * Audio's cover side in one column (phone 373): the window's width less the 16 dp insets, or the player's
-     * height less the deck (its real measured height) and the gap under the header, whichever is less.
-     */
-    static int coverSide(int windowWidth, int insetPx, int playerHeight, int deckHeight, int gapUnderHeaderPx) {
-        return MediaShape.squareSide(windowWidth, insetPx, playerHeight - deckHeight - gapUnderHeaderPx);
     }
 
     /** The audio deck's height: the cover gap, the block, the status slot (the bar gap) and the controls, each once. */

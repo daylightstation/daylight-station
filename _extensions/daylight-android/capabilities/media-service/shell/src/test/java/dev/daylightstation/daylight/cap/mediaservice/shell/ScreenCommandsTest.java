@@ -205,6 +205,14 @@ public class ScreenCommandsTest {
         assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f, false).has("paused"));
     }
 
+    /** Phone 378: a Move (any hand-off) replaces the target's queue; a plain start does not ask it. */
+    @Test public void aMoveToAScreenSendsReplace() {
+        assertTrue(ScreenCommands.handedOff(ScreenCommands.load("tablet", "play", "youtube:V-pMq-Grr0A", false), 1_426_300L, 2f, true).optBoolean("replace"));
+        assertTrue("whole queue: the source's from this item on, replacing", ScreenCommands.handedOff(
+                ScreenCommands.load("tablet", "queue", "plex:226458", false, "plex:643870"), 0L, 1f, false).optBoolean("replace"));
+        assertFalse(ScreenCommands.load("tablet", "play", "plex:7", false).has("replace"));
+    }
+
     /** A text container goes to the screen as it is: only one item's id is made canonical. */
     @Test public void aLoadPassesAContainerAsItIs() {
         assertEquals("talk:ldsgc202510", ScreenCommands.load("d", "queue", "talk:ldsgc202510", false).optString("queue"));

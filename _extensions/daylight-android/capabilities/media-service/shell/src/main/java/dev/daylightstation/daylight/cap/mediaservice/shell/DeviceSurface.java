@@ -84,13 +84,14 @@ final class DeviceSurface {
     /**
      * The face the zone turns to by itself, or null to leave it. A screen that becomes off or idle with
      * nothing loaded (the bare deck) opens the D-pad: there is nothing for the player to press. When
-     * something loads, a pad the zone opened by itself goes back to the player; a pad the person chose
-     * stays. Only on a change of bareness, so a person's own switch is never overruled while it lasts.
+     * something loads (idle to playing), the pad goes back to the player, whoever opened it (the owner picked Daniel
+     * 3 from the screen's list with the D-pad and wanted the player). Only on a change of bareness, so a person who
+     * turns the pad on again keeps it until the next change.
      */
     static Boolean autoFace(Kind kind, boolean wasBare, boolean bare, boolean padUp, boolean padAuto) {
         if (kind != Kind.SCREEN || wasBare == bare) return null;
         if (bare) return padUp ? null : Boolean.TRUE;
-        return padUp && padAuto ? Boolean.FALSE : null;
+        return padUp ? Boolean.FALSE : null;
     }
 
     /**
