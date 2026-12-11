@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart, isHandoffLeafCommand } from './queueStart.js';
 
 describe('queueStartIndex', () => {
   it('is the answer startIndex when it is inside the queue', () => {
@@ -79,3 +79,19 @@ describe('withLoadStart', () => {
     expect(withLoadStart([], 0, { startSeconds: 5, playbackRate: 2 })).toEqual([]);
   });
 });
+
+describe('isHandoffLeafCommand', () => {
+  it('a play-now with a move id or a start position is a leaf hand-off', () => {
+    expect(isHandoffLeafCommand('play-now', { contentId: 'youtube:x', moveId: 'mv' })).toBe(true);
+    expect(isHandoffLeafCommand('play-now', { contentId: 'youtube:x', startSeconds: '1426.3' })).toBe(true);
+    expect(isHandoffLeafCommand('play-now', { contentId: 'plex:1', startSeconds: 0 })).toBe(true);
+  });
+
+  it('a list position, a whole-list replace, another op or no hand-off is not', () => {
+    expect(isHandoffLeafCommand('play-now', { contentId: 'plex:show', startItem: 'plex:2', startSeconds: 5 })).toBe(false);
+    expect(isHandoffLeafCommand('play-now', { contentId: 'plex:list', clearRest: true, moveId: 'mv' })).toBe(false);
+    expect(isHandoffLeafCommand('play-next', { contentId: 'plex:1', moveId: 'mv' })).toBe(false);
+    expect(isHandoffLeafCommand('play-now', { contentId: 'plex:1' })).toBe(false);
+  });
+});
+

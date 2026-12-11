@@ -57,7 +57,7 @@ import { REVIEW_ACTIVE } from "../player-support/reviewParams.js";
 import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
-import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart, isHandoffLeafCommand } from './lib/queueStart.js';
 import { settingsRateRequest, settingsRateOf } from './lib/settingsRate.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
@@ -149,6 +149,14 @@ async function resolveQueueCommand(contentId, { clearRest, containerAware = fals
   const query = new URLSearchParams(quality).toString();
   const info = await DaylightAPI(`api/v1/play/${contentId}${query ? `?${query}` : ''}`, {}, 'GET', { signal });
   return { info };
+}
+
+/** What a hand-off already says about its item (title, thumbnail), before any fetch. */
+function handoffInfo(payload, contentId) {
+  const item = payload.item && typeof payload.item === 'object' ? payload.item : {};
+  const title = [item.title, payload.title].find(v => typeof v === 'string' && v.trim());
+  const thumbnail = [item.thumbnail, item.image, payload.thumbnail].find(v => typeof v === 'string' && v.trim());
+  return { contentId, ...(title ? { title } : {}), ...(thumbnail ? { thumbnail } : {}) };
 }
 
 const entryGuidCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
@@ -3283,25 +3291,33 @@ const Player = forwardRef(function Player(props, ref) {
 
     if (op === 'play-now') retireQueueLookups(PLAYBACK_START_QUEUE_OPS);
     const quality = normalizePlaybackQuality(payload);
-    const controller = new AbortController();
-    const { signal } = controller;
-    pendingQueueLookupsRef.current.set(controller, op);
     // A share's load (shareJob / sharePlaylist): each item it produced carries the share as metadata.
     const share = shareFromParams(payload);
     // A single shared video is not resolved here: its intro holds the play request until the fetch has
     // something to play, and SinglePlayer asks /play then (resolving it now would only pick a stream).
     const singleShare = Boolean(share?.jobId) && !share.playlist && !(op === 'play-now' && payload.clearRest);
-    const resolved = await (singleShare ? Promise.resolve({ info: { contentId } }) : resolveQueueCommand(contentId, {
-      clearRest: op === 'play-now' && payload.clearRest,
-      containerAware: op === 'play-now' && payload.clearRest === undefined,
-      shuffle: isShuffleParam(payload.shuffle),
-      startItem: payload.startItem ?? null,
-      quality,
-      signal,
-    }))
-      .catch(() => null)
-      .finally(() => pendingQueueLookupsRef.current.delete(controller));
-    if (signal.aborted) {
+    // A hand-off of one item (a move, or a start position from another device) is the leaf that was
+    // playing there: it swaps in NOW and SinglePlayer's own /play fetch is the only one. Resolving it
+    // here first cost a /queue probe and then a /play for the same id before the swap; a YouTube id
+    // resolves through yt-dlp at ~5 s each, so the old item played on for 10.4 s (2026-12-11, tablet).
+    const handoffLeaf = isHandoffLeafCommand(op, payload);
+    const unresolved = singleShare || handoffLeaf;
+    const controller = unresolved ? null : new AbortController();
+    const signal = controller?.signal ?? null;
+    if (controller) pendingQueueLookupsRef.current.set(controller, op);
+    const resolved = unresolved
+      ? { info: handoffLeaf ? handoffInfo(payload, contentId) : { contentId } }
+      : await resolveQueueCommand(contentId, {
+        clearRest: op === 'play-now' && payload.clearRest,
+        containerAware: op === 'play-now' && payload.clearRest === undefined,
+        shuffle: isShuffleParam(payload.shuffle),
+        startItem: payload.startItem ?? null,
+        quality,
+        signal,
+      })
+        .catch(() => null)
+        .finally(() => pendingQueueLookupsRef.current.delete(controller));
+    if (signal?.aborted) {
       const code = 'PLAYBACK_CHANGED';
       payload.onError?.({ code, error: 'The playback owner changed before the queue command could be applied' });
       return { ok: false, code };
