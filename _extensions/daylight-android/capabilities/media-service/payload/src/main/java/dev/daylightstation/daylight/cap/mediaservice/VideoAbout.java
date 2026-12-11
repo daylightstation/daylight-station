@@ -13,6 +13,7 @@ import org.json.JSONObject;
  *
  * <p>{title, kind?, summary?, year?, durationSec?, runtime?, rating?, contentRating?, art?, series?
  * (an episode's place: {@link Series}), show? (an episode's), season? (an episode's number, only without a series),
+ * seasonId?, showId?, seasonTitle? (an episode's season and show as content ids, for its page's course list),
  * children? (a season's episodes), seasons? (a show's), watched? and resumeSec? only when the
  * answer has any watch state}.
  */
@@ -21,6 +22,14 @@ final class VideoAbout {
 
     private static String pick(JSONObject info, JSONObject meta, String key) {
         return Json.first(Json.str(info, key), Json.str(meta, key));
+    }
+
+    /** "plex:643859" for a raw key "643859" of source "plex" (a key that is already a content id stays one); "" when it is not an id. */
+    private static String idIn(String source, String key) {
+        String k = key == null ? "" : key.trim();
+        if (k.isEmpty() || source == null || source.isEmpty()) return "";
+        String id = k.startsWith(source + ":") ? k : source + ":" + k;
+        return ContentId.valid(id) && id.length() > source.length() + 1 ? id : "";
     }
 
     static JSONObject of(JSONObject info, Backend backend) throws JSONException {
@@ -55,6 +64,16 @@ final class VideoAbout {
             if (!show.isEmpty()) out.put("show", show);
             int season = (int) Math.max(info.optDouble("parentIndex", 0), meta == null ? 0 : meta.optDouble("parentIndex", 0));
             if (series == null && season > 0) out.put("season", season);
+            // Its season and show as pages (the episode page's course list and season link): home's raw
+            // parent and grandparent keys, as content ids of the episode's own source.
+            String source = Json.str(info, "source");
+            if (source.isEmpty() && ContentId.valid(Json.str(info, "id"))) source = ContentId.source(Json.str(info, "id"));
+            String seasonId = idIn(source, pick(info, meta, "parentId"));
+            if (!seasonId.isEmpty()) out.put("seasonId", seasonId);
+            String showId = idIn(source, pick(info, meta, "grandparentId"));
+            if (!showId.isEmpty()) out.put("showId", showId);
+            String seasonTitle = pick(info, meta, "parentTitle").trim();
+            if (!seasonTitle.isEmpty()) out.put("seasonTitle", seasonTitle);
         }
         // A show's childCount is its episodes; its seasons are metadata.seasonCount (the info path only).
         // A season's childCount is its episodes, which is right.

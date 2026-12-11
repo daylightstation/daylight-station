@@ -72,4 +72,23 @@ public class VideoAboutTest {
         assertEquals("Sample Show", about.getString("show"));
         assertEquals(2, about.getInt("season"));
     }
+
+    /** An episode's page lists its season's episodes and links to the season: home's parent and grandparent ids, as content ids. */
+    @Test public void anEpisodeNamesItsSeasonAndShowById() throws Exception {
+        JSONObject ep = info("episode");
+        ep.getJSONObject("metadata").put("parentId", "643859").put("grandparentId", "226458").put("parentTitle", "Talking With Kids");
+        JSONObject about = VideoAbout.of(ep, null);
+        assertEquals("plex:643859", about.getString("seasonId"));
+        assertEquals("plex:226458", about.getString("showId"));
+        assertEquals("Talking With Kids", about.getString("seasonTitle"));
+    }
+
+    @Test public void anIdThatIsNotOneIsLeftOut() throws Exception {
+        JSONObject ep = info("episode");
+        ep.getJSONObject("metadata").put("parentId", "a|b").put("grandparentId", "");
+        JSONObject about = VideoAbout.of(ep, null);
+        assertFalse(about.has("seasonId"));
+        assertFalse(about.has("showId"));
+        assertFalse("a film has no season", VideoAbout.of(info("movie").put("metadata", new JSONObject("{\"type\":\"movie\",\"parentId\":\"9\"}")), null).has("seasonId"));
+    }
 }
