@@ -11,6 +11,10 @@ import { asyncHandler } from '#system/http/middleware/index.mjs';
  * POST /api/v1/playback-settings/choice
  *   { contentId, intent?, listId?, scope?, choice: { playbackRate?, quality?, autoAdjust? } }
  *   -> 200 { saved: true, context, scope, values } | { saved: false, reason }
+ * POST /api/v1/playback-settings/step
+ *   { contentId, autoAdjust?, resolved?, current, evidence: { atMs, playbackRate?, stalls?, samples?, seeks? }, steps? }
+ *   -> 200 { action: 'step', to, direction, reason } | { action: 'hold', reason, retryInMs? }
+ *   A phone's automatic quality step for this play only (DecideQualityStep); nothing is remembered.
  *
  * The router only says who is asking; the use cases validate (ValidationError -> 400
  * through the error middleware). Answers never name the person (`context.personId`
@@ -30,9 +34,10 @@ import { asyncHandler } from '#system/http/middleware/index.mjs';
  * @param {object} deps
  * @param {{execute: Function}} deps.resolvePlaybackSettings
  * @param {{execute: Function}} deps.recordPlaybackChoice
+ * @param {{execute: Function}} [deps.decideQualityStep] - absent: no /step route
  * @param {(req) => ({participant_id?: string}|null|Promise<...>)} [deps.viewerForRequest]
  */
-export function createPlaybackSettingsRouter({ resolvePlaybackSettings, recordPlaybackChoice, viewerForRequest = () => null, logger = null }) {
+export function createPlaybackSettingsRouter({ resolvePlaybackSettings, recordPlaybackChoice, decideQualityStep = null, viewerForRequest = () => null, logger = null }) {
   const router = express.Router();
 
   const who = async (req) => {
@@ -68,6 +73,15 @@ export function createPlaybackSettingsRouter({ resolvePlaybackSettings, recordPl
     logger?.debug?.('playback.settings.choice.response', { contentId, saved: result?.saved, reason: result?.reason ?? null });
     res.json(withoutPerson(result));
   }));
+
+  if (decideQualityStep) {
+    router.post('/step', asyncHandler(async (req, res) => {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const { contentId, autoAdjust = null, resolved = null, current, evidence, steps = [] } = body;
+      const { deviceId } = await who(req);
+      res.json(await decideQualityStep.execute({ contentId, autoAdjust, resolved, current, evidence, steps, deviceId }));
+    }));
+  }
 
   return router;
 }

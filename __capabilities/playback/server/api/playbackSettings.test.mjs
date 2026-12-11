@@ -9,6 +9,7 @@ import { errorHandlerMiddleware } from '#system/http/middleware/index.mjs';
 import { createPlaybackSettingsRouter } from './playbackSettings.mjs';
 import { ResolvePlaybackSettings } from '../application/usecases/ResolvePlaybackSettings.mjs';
 import { RecordPlaybackChoice } from '../application/usecases/RecordPlaybackChoice.mjs';
+import { DecideQualityStep } from '../application/usecases/DecideQualityStep.mjs';
 import { YamlPlaybackPreferenceDatastore } from '../adapters/persistence/YamlPlaybackPreferenceDatastore.mjs';
 import { PlayerConfigContextPolicy } from '../adapters/settings/PlayerConfigContextPolicy.mjs';
 import { ConfigViewerDirectory } from '../adapters/settings/ConfigViewerDirectory.mjs';
@@ -37,6 +38,7 @@ function setup({ viewer = null, local = true } = {}) {
     resolveSource: (prefix) => (prefix === 'plex' ? { source: 'plex' } : null),
     progressNamespace: async () => 'plex/9_lectures',
     getItem: async (_r, id) => items[id] ?? null,
+    qualityOptions: async () => [{ id: 'auto' }, { id: '1080' }, { id: '720' }, { id: '480' }, { id: '360' }, { id: '240' }, { id: 'audio' }],
   };
   const preferenceRepository = new YamlPlaybackPreferenceDatastore({ basePath: path.join(dir, 'preferences') });
   const resolvePlaybackSettings = new ResolvePlaybackSettings({
@@ -47,6 +49,7 @@ function setup({ viewer = null, local = true } = {}) {
     logger: quiet(),
   });
   const recordPlaybackChoice = new RecordPlaybackChoice({ preferenceRepository, settingsResolver: resolvePlaybackSettings, logger: quiet() });
+  const decideQualityStep = new DecideQualityStep({ settingsResolver: resolvePlaybackSettings, readLadderConfig: () => ({}), logger: quiet() });
   const app = express();
   app.use(express.json());
   // Stands in for the deviceResolver and networkTrustResolver middleware mounted on /api/v1.
@@ -58,10 +61,10 @@ function setup({ viewer = null, local = true } = {}) {
     next();
   });
   app.use('/api/v1/playback-settings', createPlaybackSettingsRouter({
-    resolvePlaybackSettings, recordPlaybackChoice, viewerForRequest: () => viewer, logger: quiet(),
+    resolvePlaybackSettings, recordPlaybackChoice, decideQualityStep, viewerForRequest: () => viewer, logger: quiet(),
   }));
   app.use(errorHandlerMiddleware({ logger: quiet() }));
-  return { app, dir, resolvePlaybackSettings, recordPlaybackChoice };
+  return { app, dir, resolvePlaybackSettings, recordPlaybackChoice, preferenceRepository };
 }
 
 const get = (app, query, device) => {
@@ -201,5 +204,40 @@ describe('POST /api/v1/playback-settings/choice', () => {
     await choose(app, { contentId: 'plex:501', choice: { playbackRate: 9 } }, 'fleet:phone').expect(400);
     await choose(app, { contentId: 'plex:501', scope: 'everything', choice: { playbackRate: 2 } }, 'fleet:phone').expect(400);
     expect(fs.existsSync(path.join(dir, 'preferences'))).toBe(false);
+  });
+});
+
+describe('POST /api/v1/playback-settings/step', () => {
+  const now = 2_000_000;
+  const stalling = {
+    atMs: now, playbackRate: 2,
+    stalls: [0, 10_000, 20_000].map((t) => ({ atMs: now - 30_000 + t, bufferAheadSec: 0.5, growthRate: 1.2 })),
+    seeks: [{ atMs: now - 300_000, source: 'start' }],
+  };
+  const step = (app, body, device) => {
+    const r = request(app).post('/api/v1/playback-settings/step');
+    return (device ? r.set('X-Daylight-Device', device) : r).send(body);
+  };
+
+  it('a deficit at 2x steps down one rung, and no preference is read or written', async () => {
+    const { app, preferenceRepository } = setup();
+    const find = vi.spyOn(preferenceRepository, 'findPreferences');
+    const save = vi.spyOn(preferenceRepository, 'savePreferences');
+    const res = await step(app, { contentId: 'plex:501', autoAdjust: 'down', resolved: 'auto', current: '1080', evidence: stalling }, 'fleet:phone').expect(200);
+    expect(res.body).toMatchObject({ action: 'step', to: '720', direction: 'down' });
+    expect(find).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('auto-adjust off holds', async () => {
+    const { app } = setup();
+    const res = await step(app, { contentId: 'plex:501', autoAdjust: 'off', current: '1080', evidence: stalling }).expect(200);
+    expect(res.body).toEqual({ action: 'hold', reason: 'auto-adjust-off' });
+  });
+
+  it('a malformed request is 400', async () => {
+    const { app } = setup();
+    await step(app, { contentId: 'plex:501', current: 'tall', evidence: stalling }).expect(400);
+    await step(app, { contentId: 'plex:501', current: '720' }).expect(400);
   });
 });
