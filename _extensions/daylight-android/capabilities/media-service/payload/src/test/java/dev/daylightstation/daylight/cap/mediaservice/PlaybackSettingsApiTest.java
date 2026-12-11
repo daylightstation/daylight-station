@@ -8,7 +8,7 @@ import org.junit.Test;
 /** The playback settings layer's routes as the phone reads and writes them (playback-quality.md, "Playback context"). */
 public class PlaybackSettingsApiTest {
     /** An answer in the route's shape: a course episode, no person memory, a capped quality. */
-    static final String ANSWER = "{\"context\":{\"personId\":\"viewer-a\",\"collectionKey\":\"plex:500\",\"contentClass\":\"spoken\","
+    static final String ANSWER = "{\"context\":{\"collectionKey\":\"plex:500\",\"contentClass\":\"spoken\","
             + "\"intent\":\"default\",\"libraryId\":\"plex/17_lectures\",\"resolved\":true,\"intentKnown\":true},"
             + "\"settings\":{\"playbackRate\":{\"value\":1.5,\"source\":\"personClass\"},"
             + "\"quality\":{\"value\":\"480\",\"source\":\"class\",\"requested\":\"auto\",\"capped\":true},"

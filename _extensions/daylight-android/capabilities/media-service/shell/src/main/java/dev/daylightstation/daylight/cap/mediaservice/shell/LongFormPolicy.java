@@ -17,7 +17,9 @@ import java.util.function.LongSupplier;
  * <ul>
  * <li>each item plays at the speed home's playback settings layer gives it (ContextSpeed: the
  *     last answer for its collection at once, then home's answer; a speed chosen here is posted
- *     to home). With no answer from home, the speed memory on this phone decides, as before;</li>
+ *     to home once it rests, or when the speed sheet closes). With no answer from home, the speed
+ *     memory on this phone decides, as before. Music stays at its decided speed (1x unless home
+ *     says otherwise), whoever asks;</li>
  * <li>resuming a long item after a pause steps back a little (LongForm.resumeRewindMs); a
  *     seek while paused, or a new item, cancels that, and so does a start that already stepped
  *     back from home's place for that pause (ResumeStepBack: one step back per resume).</li>
@@ -41,7 +43,7 @@ final class LongFormPolicy implements Player.Listener {
 
     LongFormPolicy(Player player, BooleanSupplier longForm, BooleanSupplier video, Supplier<String> speedKey,
                    ContextSpeed.SettingsSource settings, ContextSpeed.Cache cache, ContextSpeed.Local local,
-                   Executor io, Executor main, LongSupplier clock, ResumeStepBack.Ledger stepBacks) {
+                   Executor speedWork, Executor main, ContextSpeed.Delay delay, LongSupplier clock, ResumeStepBack.Ledger stepBacks) {
         this.player = player;
         this.stepBacks = stepBacks;
         this.longForm = longForm;
@@ -54,8 +56,11 @@ final class LongFormPolicy implements Player.Listener {
                 player.setPlaybackSpeed(rate);
                 Log.i(TAG, "speed " + LongForm.speedLabel(rate));
             }
-        }, io, main);
+        }, speedWork, main, delay, LocalSpeedMigration.PROCESS_STOPPED);
     }
+
+    /** The speed sheet closed (ContextSpeed.ACTION_SETTLE), or the session is ending: a waiting choice is posted now. */
+    void settleChoice() { speed.settleChoice(); }
 
     /** The speed this item should play at now. */
     void apply() { speed.onItem(item()); }
@@ -79,7 +84,7 @@ final class LongFormPolicy implements Player.Listener {
     @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline, int reason) { apply(); }
 
     @Override public void onPlaybackParametersChanged(PlaybackParameters p) {
-        // Media3 tells listeners later: ContextSpeed tells its own change from a choice.
+        // Media3 tells listeners later: ContextSpeed tells its own change, and a stale value, from a choice.
         speed.onSpeedChanged(p.speed);
     }
 

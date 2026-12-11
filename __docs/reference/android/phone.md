@@ -1815,10 +1815,15 @@ and the screen remote.
   its collection (`SpeedCache`, `playback-speeds.json` in the app's files dir, written only
   from home's answers and keyed like the old memory: its household list, else its album,
   `video:` before it for a video), then at home's answer if the item is still playing and no
-  speed was chosen since. Music gets no special case here: home answers 1x for the music
-  class. A speed chosen on the phone is posted (`playback-choice`, `POST
-  /api/v1/playback-settings/choice`, scope `collection`, no intent) and is not echoed back as
-  another post. **When home has no answer** (offline, or a home without the route, which
+  speed was chosen since (an answer that arrives later is neither applied nor cached). Music
+  stays at its decided speed whoever asks: a speed set on a music item (neither long-form nor
+  a video) is put back and never posted. A speed chosen on the phone is posted
+  (`playback-choice`, `POST /api/v1/playback-settings/choice`, scope `collection`, no intent)
+  once it has rested for a second, or at once when Now playing's speed sheet closes
+  (`ContextSpeed.ACTION_SETTLE`) or the item changes: a drag on the slider is one post of its
+  last value, never one per step, and a change the player reports late (a value it has already
+  left) or the policy's own change heard back is not a choice. Home's answers and the choices
+  run on the speed policy's own single thread, in the order they were made. **When home has no answer** (offline, or a home without the route, which
   answers 404), or an item home cannot find, the phone does what it did before the layer:
   the cached rate, else its own memory in prefs `daylight.playback` (per collection, the
   latest long-form choice as the default for a new one, music at 1x, a video at 1x unless
@@ -1828,8 +1833,12 @@ and the screen remote.
   from a default rather than this person's memory and the phone holds `speed:<key>` for its
   collection, that speed is posted as the collection's choice, applied, and the key removed
   once home saved it; the old long-form default `longFormSpeed` is posted once, with the
-  first spoken audio item, as the spoken class default (scope `class`), then removed. A key
-  home did not save stays and still applies.
+  first spoken audio item, as the spoken class default (scope `class`), then removed, unless
+  home already has a spoken class default (or a memory) of this person's. A key home did not
+  save stays and still applies. Nothing is migrated during an item the listener chose a speed
+  for, and once home answers `no-person` (a phone with no owner in `devices.yml`, or off the
+  house network: home names the owner only for local requests) nothing more is posted until
+  the app restarts.
 - **Loudness levelling.** Each track plays at its Plex loudness gain (the track
   levels route's `quality.gainDb`, from Plex's analysis): a loud master is turned down to
   meet the quiet ones, nothing is ever raised above full, so nothing clips. A track with

@@ -41,8 +41,9 @@ public class ContextSpeedTest {
 
     static final class Prefs implements ContextSpeed.Local {
         final Map<String, Float> m = new HashMap<>();
+        final List<String> puts = new ArrayList<>();
         @Override public float get(String key, float fallback) { return m.getOrDefault(key, fallback); }
-        @Override public void put(String key, float speed) { m.put(key, speed); }
+        @Override public void put(String key, float speed) { m.put(key, speed); puts.add(key + "=" + LongForm.speedLabel(speed)); }
         @Override public boolean has(String key) { return m.containsKey(key); }
         @Override public void remove(String key) { m.remove(key); }
     }
@@ -55,18 +56,30 @@ public class ContextSpeedTest {
         @Override public void set(float rate) { now = rate; sets.add(rate); }
     }
 
+    /** Delayed main-thread work, run only when the test says the quiet period is over. */
+    static final class Later implements ContextSpeed.Delay {
+        final List<Runnable> jobs = new ArrayList<>();
+        final List<Long> delays = new ArrayList<>();
+        @Override public void after(long ms, Runnable r) { delays.add(ms); jobs.add(r); }
+        void elapse() { List<Runnable> due = new ArrayList<>(jobs); jobs.clear(); for (Runnable r : due) r.run(); }
+    }
+
     final Home home = new Home();
     final MapCache cache = new MapCache();
     final Prefs prefs = new Prefs();
     final Player player = new Player();
     final Queue io = new Queue(), main = new Queue();
-    final ContextSpeed speed = new ContextSpeed(home, cache, prefs, player, io, main);
+    final Later later = new Later();
+    final ContextSpeed speed = new ContextSpeed(home, cache, prefs, player, io, main, later, new java.util.concurrent.atomic.AtomicBoolean());
+
+    /** The listener moves the player to {@code s}, and Media3 tells the policy. */
+    void choose(float s) { player.now = s; speed.onSpeedChanged(s); }
 
     static ContextSpeed.Item episode(String id) { return new ContextSpeed.Item(id, "", "album:a course", true, false); }
 
     static ContextSpeed.Answer answer(float rate, String source) { return new ContextSpeed.Answer(rate, source, "plex:500", "spoken"); }
 
-    void settle() { io.drain(); main.drain(); }
+    void settle() { io.drain(); main.drain(); later.elapse(); io.drain(); main.drain(); }
 
     @Test public void aCachedRateAppliesAtOnceBeforeHomeAnswers() {
         cache.put("album:a course", 1.5f);
@@ -97,8 +110,7 @@ public class ContextSpeedTest {
     @Test public void homesAnswerDoesNotUndoASpeedChosenSinceTheItemStarted() {
         home.answer = answer(1.2f, "class");
         speed.onItem(episode("plex:501"));
-        player.now = 1.7f;
-        speed.onSpeedChanged(1.7f);
+        choose(1.7f);
         settle();
         assertEquals(1.7f, player.now, 0);
     }
@@ -109,8 +121,7 @@ public class ContextSpeedTest {
         settle();
         speed.onSpeedChanged(1.5f);                   // the player telling of the policy's own change
         assertTrue(home.posts.isEmpty());
-        player.now = 2f;
-        speed.onSpeedChanged(2f);
+        choose(2f);
         speed.onSpeedChanged(2f);
         settle();
         assertEquals(java.util.Arrays.asList("plex:501 collection 2×"), home.posts);
@@ -169,8 +180,7 @@ public class ContextSpeedTest {
         cache.put("album:a course", 1.5f);
         speed.onItem(episode("plex:501"));
         settle();
-        player.now = 2f;
-        speed.onSpeedChanged(2f);
+        choose(2f);
         settle();
         assertEquals(1, home.posts.size());
         assertEquals(2f, prefs.get("speed:album:a course", 0), 0);
@@ -185,8 +195,7 @@ public class ContextSpeedTest {
         home.saving = ContextSpeed.Saved.REFUSED;
         speed.onItem(new ContextSpeed.Item("plex:800", "", "video:album:a show", false, true));
         settle();
-        player.now = 1.25f;
-        speed.onSpeedChanged(1.25f);
+        choose(1.25f);
         settle();
         assertEquals(1.25f, prefs.get("speed:video:album:a show", 0), 0);
         assertFalse(prefs.has(LongForm.DEFAULT_KEY));
@@ -197,10 +206,147 @@ public class ContextSpeedTest {
         assertNull(ContextSpeed.Answer.parse("not json"));
         assertNull("an item home could not find", ContextSpeed.Answer.parse("{\"ok\":true,\"rate\":1,\"resolved\":false}"));
         assertEquals(ContextSpeed.Saved.NO_ANSWER, ContextSpeed.Saved.parse("{\"ok\":false,\"error\":\"not_found\"}"));
-        assertEquals(ContextSpeed.Saved.REFUSED, ContextSpeed.Saved.parse("{\"ok\":true,\"saved\":false,\"reason\":\"no-person\"}"));
+        ContextSpeed.Saved refused = ContextSpeed.Saved.parse("{\"ok\":true,\"saved\":false,\"reason\":\"no-person\"}");
+        assertEquals(ContextSpeed.Saved.Kind.REFUSED, refused.kind);
+        assertEquals("no-person", refused.reason);
+        assertTrue(refused.noPerson());
+        assertFalse(ContextSpeed.Saved.parse("{\"ok\":true,\"saved\":false,\"reason\":\"item-unresolved\"}").noPerson());
         assertEquals(ContextSpeed.Saved.SAVED, ContextSpeed.Saved.parse("{\"ok\":true,\"saved\":true}"));
         ContextSpeed.Answer a = ContextSpeed.Answer.parse("{\"ok\":true,\"rate\":1.5,\"rateSource\":\"class\",\"contentClass\":\"spoken\"}");
         assertEquals(1.5f, a.rate, 0);
         assertEquals("class", a.rateSource);
+    }
+
+    // ── a drag on the slider is one choice (I1) ─────────────────────────────
+
+    @Test public void quickChangesAreOneChoiceCarryingTheLastValue() {
+        home.answer = answer(1f, "class");
+        speed.onItem(episode("plex:501"));
+        io.drain(); main.drain();
+        choose(1.05f);
+        choose(1.1f);
+        choose(1.15f);
+        io.drain();
+        assertTrue("nothing posted before the quiet period", home.posts.isEmpty());
+        later.elapse();
+        io.drain(); main.drain();
+        assertEquals(java.util.Arrays.asList("plex:501 collection 1.15×"), home.posts);
+        assertEquals(1.15f, cache.get("album:a course"), 0.001);
+        assertTrue(later.delays.stream().allMatch(ms -> ms >= 800 && ms <= 1500));
+    }
+
+    @Test public void closingTheSheetPostsAtOnce() {
+        speed.onItem(episode("plex:501"));
+        settle();
+        choose(1.5f);
+        choose(1.6f);
+        speed.settleChoice();
+        io.drain();
+        assertEquals(java.util.Arrays.asList("plex:501 collection 1.6×"), home.posts);
+        later.elapse();
+        io.drain();
+        assertEquals("the quiet period after it posts nothing more", 1, home.posts.size());
+    }
+
+    @Test public void aChoiceStillPendingWhenTheItemChangesIsPostedForItsOwnItem() {
+        speed.onItem(episode("plex:501"));
+        settle();
+        choose(1.5f);
+        speed.onItem(episode("plex:502"));
+        settle();
+        assertEquals(java.util.Arrays.asList("plex:501 collection 1.5×"), home.posts);
+    }
+
+    @Test public void anOlderChoiceStillQueuedIsSkippedForTheNewer() {
+        speed.onItem(episode("plex:501"));
+        settle();
+        choose(1.5f);
+        later.elapse();                               // queued behind nothing yet, not run
+        choose(2f);
+        later.elapse();
+        io.drain();
+        assertEquals(java.util.Arrays.asList("plex:501 collection 2×"), home.posts);
+    }
+
+    @Test public void withNoAnswerOnlyTheFinalValueIsKeptLocally() {
+        home.answer = null;
+        home.saving = ContextSpeed.Saved.NO_ANSWER;
+        speed.onItem(episode("plex:501"));
+        settle();
+        prefs.puts.clear();
+        choose(1.25f);
+        choose(1.3f);
+        choose(1.35f);
+        settle();
+        assertEquals(1, home.posts.size());
+        assertEquals(1.35f, prefs.get("speed:album:a course", 0), 0.001);
+        assertEquals(java.util.Collections.singletonList("speed:album:a course=1.35×"),
+                prefs.puts.stream().filter(k -> k.startsWith("speed:")).collect(java.util.stream.Collectors.toList()));
+    }
+
+    // ── a late answer or the migration does not undo a fresh choice (I3) ────
+
+    @Test public void aLateAnswerDoesNotOverwriteTheCacheAfterAChoice() {
+        home.answer = answer(1.2f, "class");
+        speed.onItem(episode("plex:501"));
+        choose(1.8f);                                 // before home's answer is in
+        speed.settleChoice();
+        io.drain(); main.drain();
+        assertEquals(1.8f, player.now, 0);
+        assertEquals("the choice, not home's older answer", 1.8f, cache.get("album:a course"), 0.001);
+    }
+
+    @Test public void aLateAnswerForAnItemNoLongerPlayingIsNotCached() {
+        home.answer = answer(2f, "remembered");
+        speed.onItem(episode("plex:501"));
+        speed.onItem(new ContextSpeed.Item("plex:900", "", "album:a record", false, false));
+        io.drain(); main.drain();
+        assertNull(cache.get("album:a course"));
+        assertEquals("the item playing is cached", 2f, cache.get("album:a record"), 0);
+    }
+
+    @Test public void resolveAndRecordRunInOrderOnOneExecutor() {
+        home.answer = answer(1.2f, "class");
+        speed.onItem(episode("plex:501"));
+        choose(1.8f);
+        speed.settleChoice();
+        assertEquals("the resolve and the choice wait on the same queue", 2, io.jobs.size());
+        main.jobs.clear();
+        io.drain(); main.drain();
+        assertEquals(1, home.asked);
+        assertEquals(1, home.posts.size());
+    }
+
+    @Test public void theMigrationDoesNotPostOverAChoiceMadeDuringTheItem() {
+        prefs.put("speed:album:a course", 1.5f);
+        home.answer = answer(1f, "class");
+        speed.onItem(episode("plex:501"));
+        assertEquals(1.5f, player.now, 0);
+        choose(2f);                                   // the listener chose before home answered
+        speed.settleChoice();
+        io.drain(); main.drain();
+        assertEquals(java.util.Arrays.asList("plex:501 collection 2×"), home.posts);
+        assertEquals(2f, player.now, 0);
+    }
+
+    // ── music at 1x, a stale callback is not a choice (M1, M2) ──────────────
+
+    @Test public void musicIsPutBackAndNotPosted() {
+        speed.onItem(new ContextSpeed.Item("plex:900", "", "album:a record", false, false));
+        settle();
+        choose(1.5f);
+        settle();
+        assertEquals(1f, player.now, 0);
+        assertTrue(home.posts.isEmpty());
+        assertTrue(prefs.m.isEmpty());
+    }
+
+    @Test public void aStaleCallbackIsNotAChoice() {
+        speed.onItem(episode("plex:501"));
+        settle();
+        player.now = 1.4f;                            // the player has moved on...
+        speed.onSpeedChanged(1.2f);                   // ...and Media3 tells of an older value
+        settle();
+        assertTrue(home.posts.isEmpty());
     }
 }

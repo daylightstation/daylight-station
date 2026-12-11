@@ -3,21 +3,27 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 import org.json.JSONObject;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The speed an item plays at, from home's playback settings layer (playback-quality.md, "Playback
  * context"). On a new item the last speed home gave for its collection applies at once (the
  * {@link Cache}); home is then asked off the main thread, and its answer applies when the item is
  * still the one playing and the listener has not chosen a speed since. A speed the listener
- * chooses is posted to home as that collection's choice.
+ * chooses is posted to home as that collection's choice, once the speed has rested (a drag on the
+ * slider is one choice), or when the speed sheet closes. Music stays at its decided speed whoever
+ * asks, and is never posted.
  *
  * <p>When home does not answer (offline, a home without the route) or does not save a choice,
  * the phone behaves as it did before the layer: the speed memory on this phone ({@link Local},
  * LongForm's rules) decides, and a choice is kept there. Those local keys are what
  * LocalSpeedMigration hands to home, then deletes.
  *
- * <p>Pure: home, the cache, the local memory, the player and the threads are ports. Main-thread
- * methods: {@link #onItem} and {@link #onSpeedChanged}.
+ * <p>Home's answers and the listener's choices run on one single-thread executor of this policy's
+ * own, in the order they were made; an answer is cached only when it still applies.
+ *
+ * <p>Pure: home, the cache, the local memory, the player, the threads and the delay are ports.
+ * Main-thread methods: {@link #onItem}, {@link #onSpeedChanged} and {@link #settleChoice}.
  */
 final class ContextSpeed {
     /** What the phone knows of the item playing. {@code key} is its local collection key (LongForm.speedKey, "video:" before it for a video). */
@@ -68,25 +74,57 @@ final class ContextSpeed {
         }
     }
 
-    /** What became of a posted choice. */
-    enum Saved {
-        /** Home remembers it. */
-        SAVED,
-        /** Home answered and did not save it (no person for this phone, an item it cannot find). */
-        REFUSED,
-        /** Home did not answer: offline, or a home without the route. */
-        NO_ANSWER;
+    /** What became of a posted choice, and home's reason when it did not save it. */
+    static final class Saved {
+        enum Kind {
+            /** Home remembers it. */
+            SAVED,
+            /** Home answered and did not save it (no person for this phone, an item it cannot find). */
+            REFUSED,
+            /** Home did not answer: offline, or a home without the route. */
+            NO_ANSWER
+        }
+
+        static final Saved SAVED = new Saved(Kind.SAVED, "");
+        static final Saved REFUSED = new Saved(Kind.REFUSED, "");
+        static final Saved NO_ANSWER = new Saved(Kind.NO_ANSWER, "");
+        /** Home's reason when this phone has no person there (an unknown device, or off the house network). */
+        static final String NO_PERSON = "no-person";
+
+        final Kind kind;
+        /** Home's reason for a refusal ("no-person", "item-unresolved", "unknown-intent"); else "". */
+        final String reason;
+
+        private Saved(Kind kind, String reason) {
+            this.kind = kind;
+            this.reason = reason == null ? "" : reason;
+        }
+
+        static Saved refused(String reason) { return new Saved(Kind.REFUSED, reason); }
+
+        boolean saved() { return kind == Kind.SAVED; }
+
+        /** Home answered that this phone is no one: posting again will not change that. */
+        boolean noPerson() { return kind == Kind.REFUSED && NO_PERSON.equals(reason); }
 
         /** The payload's reply (op playback-choice). */
         static Saved parse(String reply) {
             try {
                 JSONObject o = new JSONObject(reply);
                 if (!o.optBoolean("ok", false)) return NO_ANSWER;
-                return o.optBoolean("saved", false) ? SAVED : REFUSED;
+                return o.optBoolean("saved", false) ? SAVED : refused(o.optString("reason", ""));
             } catch (Exception notJson) {
                 return NO_ANSWER;
             }
         }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Saved && ((Saved) o).kind == kind && ((Saved) o).reason.equals(reason);
+        }
+
+        @Override public int hashCode() { return kind.hashCode() * 31 + reason.hashCode(); }
+
+        @Override public String toString() { return reason.isEmpty() ? kind.name() : kind.name() + " (" + reason + ")"; }
     }
 
     /** Home's settings layer. Blocking, called off the main thread; never throws. */
@@ -116,56 +154,101 @@ final class ContextSpeed {
         void set(float rate);
     }
 
+    /** Runs {@code r} on the main thread after {@code ms}. */
+    interface Delay {
+        void after(long ms, Runnable r);
+    }
+
+    /** Now playing's speed sheet closed: the session posts a waiting choice at once (a session command). */
+    static final String ACTION_SETTLE = "dev.daylightstation.daylight.media.SPEED_SETTLED";
+
+    /** How long the speed rests before a choice is posted: a drag on the slider is one choice. */
+    static final long QUIET_MS = 1000;
+
+    /** A choice not posted yet. */
+    private static final class Choice {
+        final Item item;
+        final float rate;
+        final int seq;
+
+        Choice(Item item, float rate, int seq) {
+            this.item = item;
+            this.rate = rate;
+            this.seq = seq;
+        }
+    }
+
     private final SettingsSource source;
     private final Cache cache;
     private final Local local;
     private final Speed speed;
-    private final Executor io, main;
+    /** This policy's own single thread: answers and choices reach home, the cache and prefs in the order they were made. */
+    private final Executor work;
+    private final Executor main;
+    private final Delay delay;
+    /** Set once home says this phone is no one: LocalSpeedMigration posts nothing more. */
+    private final AtomicBoolean migrationStopped;
 
     private Item current;
-    /** Counts items: an answer for an earlier one is stale. */
-    private int generation;
-    /** The generation in which the listener last chose a speed: home's answer does not undo it. */
-    private int chosenIn = -1;
+    /** Counts items: an answer for an earlier one is stale. Read on the work thread. */
+    private volatile int generation;
+    /** The generation in which the listener last chose a speed: home's answer does not undo it. Read on the work thread. */
+    private volatile int chosenIn = -1;
     private float decided = 1f;
     private boolean applying;
     /** The speed this set last: its own change, heard back later, is not a choice. */
     private float applied = 1f;
+    /** The latest choice, waiting for the quiet period. */
+    private Choice pending;
+    private int choiceSeq;
+    /** The newest choice made, and its item: an older one still queued for the same item is skipped. Read on the work thread. */
+    private volatile int newestChoice;
+    private volatile Item newestChoiceItem;
 
-    ContextSpeed(SettingsSource source, Cache cache, Local local, Speed speed, Executor io, Executor main) {
+    /**
+     * @param work its own single-thread executor: never a pool shared with other work, so a
+     *             slow home cannot reorder a choice behind an older one.
+     * @param migrationStopped shared for the process: {@link LocalSpeedMigration#PROCESS_STOPPED}.
+     */
+    ContextSpeed(SettingsSource source, Cache cache, Local local, Speed speed, Executor work, Executor main,
+                 Delay delay, AtomicBoolean migrationStopped) {
         this.source = source;
         this.cache = cache;
         this.local = local;
         this.speed = speed;
-        this.io = io;
+        this.work = work;
         this.main = main;
+        this.delay = delay;
+        this.migrationStopped = migrationStopped;
     }
 
     /** The item playing is {@code item} (an item transition, or the timeline settling): its speed. */
     void onItem(Item item) {
+        if (item != null && item.same(current)) { set(decided); return; }
+        // A choice for the item that is ending is still that item's.
+        settleChoice();
         if (item == null) { current = null; generation++; return; }
-        if (item.same(current)) { set(decided); return; }
         current = item;
         final int asked = ++generation;
         decided = immediate(item);
         set(decided);
-        io.execute(() -> {
+        work.execute(() -> {
             Answer answer = source.resolve(item);
-            if (answer == null) return;
-            float rate = settle(item, answer);
+            if (answer == null || stale(asked)) return;
+            float rate = LocalSpeedMigration.settle(item, answer, source, local, () -> chosenIn == asked, migrationStopped);
+            // Checked again: the listener may have chosen while the migration posted.
+            if (stale(asked)) return;
             if (!item.key.isEmpty()) cache.put(item.key, rate);
             main.execute(() -> {
-                if (asked != generation || chosenIn == asked) return;
+                if (stale(asked)) return;
                 decided = rate;
                 set(rate);
             });
         });
     }
 
-    /** The rate home's answer comes to for this item, after LocalSpeedMigration. Off the main thread. */
-    private float settle(Item item, Answer answer) {
-        return LocalSpeedMigration.settle(item, answer, source, local);
-    }
+    /** Home's answer for generation {@code asked} no longer applies: another item plays, or the listener chose. */
+    private boolean stale(int asked) { return asked != generation || chosenIn == asked; }
 
     /** What applies before home answers: home's last rate for the collection, else this phone's memory. */
     private float immediate(Item item) {
@@ -174,15 +257,41 @@ final class ContextSpeed {
         return item.video ? LongForm.speedForVideo(item.key, local) : LongForm.speedFor(item.longForm, item.key, local);
     }
 
-    /** The player's speed changed. Not this policy's own change: the listener chose it. */
+    /**
+     * The player's speed changed. Not this policy's own change, and still what the player plays at:
+     * the listener chose it. Music stays at the decided speed whoever asks. A choice is posted once
+     * the speed has rested {@link #QUIET_MS}, or at {@link #settleChoice}.
+     */
     void onSpeedChanged(float s) {
         if (applying || Math.abs(s - applied) < 0.001f) return;
+        // Media3 tells listeners later: a value the player has already left is not a choice.
+        if (Math.abs(s - speed.current()) >= 0.001f) return;
+        final Item item = current;
+        if (item != null && !item.longForm && !item.video) {
+            set(decided); // Music is not sped up.
+            return;
+        }
         applied = s;
         decided = s;
         chosenIn = generation;
-        final Item item = current;
         if (item == null) return;
-        io.execute(() -> record(item, s, source, cache, local));
+        final Choice choice = new Choice(item, s, ++choiceSeq);
+        pending = choice;
+        newestChoice = choice.seq;
+        newestChoiceItem = item;
+        delay.after(QUIET_MS, () -> { if (pending == choice) settleChoice(); });
+    }
+
+    /** Posts the choice waiting for the quiet period now (the speed sheet closed, the item ended). Main thread. */
+    void settleChoice() {
+        final Choice choice = pending;
+        if (choice == null) return;
+        pending = null;
+        work.execute(() -> {
+            // A newer choice for the same item is on its way: this one is no longer what the listener wants.
+            if (choice.seq != newestChoice && choice.item.same(newestChoiceItem)) return;
+            record(choice.item, choice.rate, source, cache, local);
+        });
     }
 
     /**
@@ -192,7 +301,7 @@ final class ContextSpeed {
     static Saved record(Item item, float rate, SettingsSource source, Cache cache, Local local) {
         float s = LongForm.clampSpeed(rate);
         Saved saved = source.choose(item, "collection", s);
-        if (saved == Saved.SAVED) {
+        if (saved.saved()) {
             if (!item.key.isEmpty()) cache.put(item.key, s);
         } else {
             // Home's last answer for this collection is no longer what the listener wants.
