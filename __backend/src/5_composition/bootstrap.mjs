@@ -858,9 +858,11 @@ export function createProxyService(config) {
 
   // Register Plex adapter if configured
   if (config.plex?.host) {
+    // A fetch for a released stream session answers 410 at once (spec S4).
+    const released = config.releasedStreamSessions;
     proxyService.register(new PlexProxyAdapter(
       { host: config.plex.host, token: config.plex.token },
-      { logger }
+      { logger, ...(released ? { isReleasedSession: (key) => released.isReleased(key) } : {}) }
     ));
   }
 

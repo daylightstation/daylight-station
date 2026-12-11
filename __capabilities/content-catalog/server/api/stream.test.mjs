@@ -93,6 +93,19 @@ describe('GET /api/v1/stream/:contentId', () => {
   });
 });
 
+describe('GET /api/v1/stream/:contentId — a released stream session', () => {
+  it('answers 410 and starts nothing', async () => {
+    const mintStream = vi.fn();
+    const a = express();
+    const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(new Map([['plex', { mintStream }]])), logger: quiet });
+    const releasedSessions = { isReleased: (key) => key === 'abcd-1234-efgh' };
+    a.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway, releasedSessions }), logger: quiet }));
+    const res = await request(a).get('/api/v1/stream/plex:41?streamSession=abcd-1234-efgh').expect(410);
+    expect(res.body.reason).toBe('stream-session-released');
+    expect(mintStream).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/v1/stream/release', () => {
   const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
   function releaseApp(execute) {

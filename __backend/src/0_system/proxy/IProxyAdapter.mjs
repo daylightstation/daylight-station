@@ -86,6 +86,11 @@ export function isProxyAdapter(obj) {
  *   than the proxy should expose (a Plex account token on plex.tv).
  *   Default: every path is forwarded.
  *
+ * answerWithoutUpstream(path: string): { status, headers?, body } | null
+ *   When defined, a path it answers is sent that answer (JSON body) with no upstream
+ *   request and no retries. For a resource the adapter knows is gone (a released
+ *   stream session answers 410). Return null (the default) to forward.
+ *
  * getBodyRewriter(path: string): ((text: string) => string) | null
  *   For a path whose 2xx body must be changed before it reaches the client,
  *   return a text → text function. ProxyService then asks the upstream for an
@@ -125,7 +130,8 @@ export const IProxyAdapter = {
   getTimeout() { return 30000; },
   getFallbackPath(path, statusCode) { return null; },
   getErrorReplacement(path, statusCode) { return null; },
-  getBodyRewriter(path) { return null; }
+  getBodyRewriter(path) { return null; },
+  answerWithoutUpstream(path) { return null; }
 };
 
 export default { IProxyAdapter, isProxyAdapter };

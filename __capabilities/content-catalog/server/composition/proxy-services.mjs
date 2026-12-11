@@ -28,7 +28,7 @@ export function createCatalogProxyServices({ logger, mediaBasePath, registry, pr
     talkAudio: mediaBasePath ? new TalkAudioRendition({ mediaBasePath, logger: proxyLogger }) : null,
   });
   const playbackStreamGateway = new SourcePlaybackStreamGateway({ registry, logger: proxyLogger });
-  const mintPlaybackStream = new MintPlaybackStream({ gateway: playbackStreamGateway });
+  const mintPlaybackStream = new MintPlaybackStream({ gateway: playbackStreamGateway, releasedSessions: releasedStreamSessions });
   // Released stream sessions (spec S4): the store is shared with the Plex proxy, which
   // answers 410 for them, so composition creates it once and hands it to both.
   const releaseStreamSession = releasedStreamSessions

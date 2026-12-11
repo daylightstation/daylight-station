@@ -1236,6 +1236,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     immichInstances,
     audiobookshelf: audiobookshelfConfig,  // Ebooks/audiobooks
     komga: komgaProxyHost ? { host: komgaProxyHost, apiKey: komgaProxyAuth?.token } : null,
+    releasedStreamSessions,
     logger: rootLogger.child({ module: 'content-proxy' })
   });
 

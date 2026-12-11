@@ -134,6 +134,21 @@ export class ProxyService {
       }
     }
 
+    // An adapter can answer a path itself, with no upstream request and no retries
+    // (a released stream session is gone: PlexProxyAdapter.answerWithoutUpstream).
+    if (typeof adapter.answerWithoutUpstream === 'function') {
+      const path = adapter.transformPath?.(req.url) || req.url;
+      const answer = adapter.answerWithoutUpstream(path);
+      if (answer) {
+        this.#logger.info?.('proxy.answered-without-upstream', {
+          service: serviceName, status: answer.status, reason: answer.body?.reason ?? null,
+        });
+        res.writeHead(answer.status, { 'content-type': 'application/json', ...(answer.headers || {}) });
+        res.end(JSON.stringify(answer.body ?? {}));
+        return;
+      }
+    }
+
     const retryConfig = adapter.getRetryConfig?.() || { maxRetries: 3, delayMs: 500 };
     const timeout = adapter.getTimeout?.() || 30000;
 

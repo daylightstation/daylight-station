@@ -163,3 +163,30 @@ describe('PlexProxyAdapter ancestor thumb fallback', () => {
     expect(await make(fetch).getFallbackPath('/playlists/7/composite/8', 404)).toBeNull();
   });
 });
+
+describe('PlexProxyAdapter released stream sessions (spec S4)', () => {
+  const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const released = (key) => key === ID;
+  const withStore = () => new PlexProxyAdapter({ host: 'http://plex.test:32400', token: 'tok' }, { isReleasedSession: released });
+
+  it('a segment, header or playlist of a released session answers 410 without Plex', () => {
+    for (const path of [
+      `/video/:/transcode/universal/session/${ID}/base/00012.ts`,
+      `/video/:/transcode/universal/session/${ID}/base/header`,
+      `/video/:/transcode/universal/session/${ID}/base/index.m3u8?X-Plex-Token=x`,
+      `/music/:/transcode/universal/session/${ID}/base/00001.ts`,
+    ]) {
+      expect(withStore().answerWithoutUpstream(path)).toEqual({
+        status: 410,
+        headers: { 'cache-control': 'no-store' },
+        body: { error: 'Stream session released', reason: 'stream-session-released' },
+      });
+    }
+  });
+
+  it('an unknown session, or anything that is not a transcode session path, is forwarded', () => {
+    expect(withStore().answerWithoutUpstream('/video/:/transcode/universal/session/other-uuid/base/00012.ts')).toBeNull();
+    expect(withStore().answerWithoutUpstream(`/library/parts/1/2/file.mp4?session=${ID}`)).toBeNull();
+    expect(adapter().answerWithoutUpstream(`/video/:/transcode/universal/session/${ID}/base/00012.ts`)).toBeNull();
+  });
+});

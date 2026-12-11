@@ -91,6 +91,11 @@ export function createNeutralStreamRouter({ mintPlaybackStream, releaseStreamSes
       res.set('Retry-After', '10');
       return res.status(503).json({ error: 'Media server did not answer', contentId, reason: 'transient', retryable: true });
     }
+    // A released stream session is gone (spec S4): the player asks with a fresh one.
+    if (result.kind === 'released') {
+      res.set('Cache-Control', 'no-store');
+      return res.status(410).json({ error: 'Stream session released', contentId, reason: 'stream-session-released' });
+    }
     if (result.kind === 'unsupported') {
       logger.info?.('playback.stream.unsupported', { contentId });
       return res.status(404).json({ error: 'This item cannot be streamed on request', contentId, reason: 'unsupported' });
