@@ -566,15 +566,19 @@ public class DaylightMediaService extends MediaLibraryService {
             } catch (Exception keepLast) { /* the last default stays */ }
         });
 
-        // Long items: the listener's speed (music stays 1x) and a short step back on resume.
+        // Each item's speed from home's playback settings layer, and a short step back on resume.
         longFormPolicy = new LongFormPolicy(player, this::longForm, () -> NodeItems.isVideo(player.getCurrentMediaItem()), () -> {
                     MediaItem item = player.getCurrentMediaItem();
                     if (item == null) return "";
                     CharSequence album = item.mediaMetadata.albumTitle;
                     return LongForm.speedKey(NodeItems.listId(item), album == null ? null : album.toString());
                 },
-                getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE), SystemClock::elapsedRealtime,
-                stepBacks);
+                new PayloadSettings(media), SpeedCache.get(this), new PrefsSpeedMemory(getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)),
+                r -> {
+                    ExecutorService pool = io;
+                    try { if (pool != null) pool.execute(r); } catch (java.util.concurrent.RejectedExecutionException stopping) { /* the service is going */ }
+                }, widgetUpdates::post,
+                SystemClock::elapsedRealtime, stepBacks);
         player.addListener(longFormPolicy);
         // Kept automatically while you listen (spec §3.10): see AutoKeeper.
         player.addListener(new AutoKeeper(this, player));

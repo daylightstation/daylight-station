@@ -2750,13 +2750,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return mediaId != null && mediaId.length() > 2 && mediaId.charAt(1) == ':';
     }
 
-    /** The speed a book will play at, as Now playing's long-form memory has it (per book, then the default). */
+    /**
+     * The speed a book will play at, for the Starting frame: home's last answer for its list or book
+     * (SpeedCache), else this phone's memory from before the layer (per book, then the default).
+     */
     private float startSpeed(Starting s) {
+        String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
+        SpeedCache home = SpeedCache.get(this);
+        for (String key : new String[] { LongForm.speedKey(list, null), LongForm.speedKey(null, s.title) }) {
+            Float known = key.isEmpty() ? null : home.get(key);
+            if (known != null) return LongForm.clampSpeed(known);
+        }
         SharedPreferences p = getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE);
         float fallback = p.getFloat(LongForm.DEFAULT_KEY, 1f);
         String byAlbum = LongForm.speedKey(null, s.title);
         if (!byAlbum.isEmpty()) fallback = p.getFloat("speed:" + byAlbum, fallback);
-        String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
         String byList = LongForm.speedKey(list, null);
         return LongForm.clampSpeed(byList.isEmpty() ? fallback : p.getFloat("speed:" + byList, fallback));
     }

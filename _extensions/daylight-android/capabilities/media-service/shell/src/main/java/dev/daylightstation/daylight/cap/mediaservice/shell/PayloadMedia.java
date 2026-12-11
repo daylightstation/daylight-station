@@ -124,6 +124,25 @@ final class PayloadMedia {
         return port.call(new JSONObject().put("op", "media-source-check").put("contentId", contentId).toString(), waitMs);
     }
 
+    /**
+     * Home's playback settings for an item (the settings layer): {ok, rate, rateSource, collectionKey,
+     * contentClass, ...}; {ok:false} when home has no answer (404 from a home without the route).
+     */
+    String playbackSettings(String contentId, String listId, long waitMs) throws Exception {
+        JSONObject request = new JSONObject().put("op", "playback-settings").put("contentId", contentId);
+        if (listId != null && !listId.isEmpty()) request.put("listId", listId);
+        if (meteredLink.getAsBoolean()) request.put("metered", true);
+        return port.call(request.toString(), waitMs);
+    }
+
+    /** Posts an explicit speed choice ({@code scope} collection or class): {ok, saved, reason}. */
+    String playbackChoice(String contentId, String listId, String scope, float rate, long waitMs) throws Exception {
+        JSONObject request = new JSONObject().put("op", "playback-choice").put("contentId", contentId)
+                .put("scope", scope).put("rate", Math.round(rate * 100.0) / 100.0);
+        if (listId != null && !listId.isEmpty()) request.put("listId", listId);
+        return port.call(request.toString(), waitMs);
+    }
+
     /** Ends a Plex HLS transcode session this phone started. */
     String plexSessionStop(String uuid, long waitMs) throws Exception {
         return port.call(new JSONObject().put("op", "plex-session-stop").put("session", uuid).toString(), waitMs);

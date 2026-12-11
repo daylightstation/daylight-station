@@ -24,6 +24,8 @@ public class PlaybackSettingsApiTest {
         assertEquals("plex:500", r.collectionKey);
         assertEquals("spoken", r.contentClass);
         assertEquals("default", r.intent);
+        assertTrue(r.resolved);
+        assertFalse(PlaybackSettingsApi.parse(new JSONObject(ANSWER.replace("\"resolved\":true", "\"resolved\":false"))).resolved);
     }
 
     @Test public void anAnswerWithNoRateIsRefused() throws Exception {
@@ -44,6 +46,7 @@ public class PlaybackSettingsApiTest {
         assertEquals("plex:500", flat.getString("collectionKey"));
         assertEquals("spoken", flat.getString("contentClass"));
         assertTrue(flat.getBoolean("capped"));
+        assertTrue(flat.getBoolean("resolved"));
     }
 
     @Test public void aChoiceBodyWithOnlyARateHasNoQualityKey() throws Exception {

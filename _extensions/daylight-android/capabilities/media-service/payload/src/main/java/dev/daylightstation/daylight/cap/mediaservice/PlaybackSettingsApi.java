@@ -20,9 +20,11 @@ final class PlaybackSettingsApi {
         final float rate;
         final String rateSource, quality, qualitySource, collectionKey, contentClass, intent;
         final boolean capped;
+        /** Home found the item: else its settings are the household's generic ones, keyed by the bare id. */
+        final boolean resolved;
 
         Resolved(float rate, String rateSource, String quality, String qualitySource, boolean capped,
-                 String collectionKey, String contentClass, String intent) {
+                 String collectionKey, String contentClass, String intent, boolean resolved) {
             this.rate = rate;
             this.rateSource = rateSource;
             this.quality = quality;
@@ -31,13 +33,15 @@ final class PlaybackSettingsApi {
             this.collectionKey = collectionKey;
             this.contentClass = contentClass;
             this.intent = intent;
+            this.resolved = resolved;
         }
 
         /** The reply the installed service reads (its SettingsAnswer). */
         JSONObject toJson() throws org.json.JSONException {
             return new JSONObject().put("rate", decimal(rate)).put("rateSource", rateSource)
                     .put("quality", quality).put("qualitySource", qualitySource).put("capped", capped)
-                    .put("collectionKey", collectionKey).put("contentClass", contentClass).put("intent", intent);
+                    .put("collectionKey", collectionKey).put("contentClass", contentClass).put("intent", intent)
+                    .put("resolved", resolved);
         }
     }
 
@@ -71,7 +75,8 @@ final class PlaybackSettingsApi {
                 quality != null && quality.optBoolean("capped", false),
                 context == null ? "" : context.optString("collectionKey", ""),
                 context == null ? "" : context.optString("contentClass", ""),
-                context == null ? "" : context.optString("intent", ""));
+                context == null ? "" : context.optString("intent", ""),
+                context == null || context.optBoolean("resolved", true));
     }
 
     /**
