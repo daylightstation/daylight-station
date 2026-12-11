@@ -2007,6 +2007,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 topBar.setVisibility(chrome.header ? View.VISIBLE : View.GONE);
             }
             // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
+            leftoverUnder = null;
             render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
@@ -3134,26 +3135,28 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * An episode on the player face in one column: the leftover moves from over the block to under it, so the
-     * context line is 12 dp under the media (phone 370: about 40 dp of nothing there), and the status line lies over
-     * the leftover's foot there, 8 dp over the bar. Every other face and stage keeps the leftover above the block.
+     * context line is 12 dp under the media (phone 370), and the status line lies over the leftover's foot there,
+     * 8 dp over the bar. Every other face and stage keeps the leftover above the block.
+     *
+     * <p>Weights only, one layout pass: the stage wraps the media at its own shape, the deck takes the rest, and in
+     * it the spacer under the block takes what the deck's rows leave. Nothing is measured (phone 371: reading the
+     * views' places and sizing the spacer in px fed back through the stage's weight and shook every frame). It sets
+     * params only when {@code under} flips, so a call from every render is a no-op.
      */
     private void placeLeftover() {
-        if (leftoverBelow == null || artFrame == null || block == null || status == null) return;
-        boolean under = detailFace == NowPlayingFrame.Face.EPISODE && stage == Stage.ART && fullBleed()
-                && deck.getParent() == player && artFrame.getHeight() > 0 && block.isShown();
-        int now = leftoverBelow.getLayoutParams().height, want = 0;
-        if (under) {
-            int[] a = new int[2], b = new int[2];
-            artFrame.getLocationOnScreen(a);
-            block.getLocationOnScreen(b);
-            int words = b[1] + block.getHeight() - wordsHeight();
-            int gap = words - (a[1] + artFrame.getHeight());
-            want = Math.max(0, now + gap - dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP));
+        if (leftoverBelow == null || block == null || status == null || stageBox == null || deck == null) return;
+        boolean under = detailFace == NowPlayingFrame.Face.EPISODE && stage == Stage.ART && fullBleed() && deck.getParent() == player;
+        if (leftoverUnder != null && leftoverUnder == under) return;
+        leftoverUnder = under;
+        if (deck.getParent() == player) {
+            stageBox.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
+            deck.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         }
-        if (want != now) {
-            leftoverBelow.getLayoutParams().height = want;
-            leftoverBelow.requestLayout();
-        }
+        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, 0, 0));
+        LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
+        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0;
+        block.setLayoutParams(blockLp);
+        block.setGravity(under ? Gravity.TOP : Gravity.BOTTOM);
         ViewGroup home = under ? leftoverBelow : stageBox;
         if (status.getParent() != home) {
             ((ViewGroup) status.getParent()).removeView(status);
@@ -3163,15 +3166,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
     }
 
-    /** The height of the block's words (its children shown), under its reserved height. */
-    private int wordsHeight() {
-        int h = 0;
-        for (int i = 0; i < block.getChildCount(); i++) {
-            View c = block.getChildAt(i);
-            if (c.getVisibility() != View.GONE) h += c.getHeight();
-        }
-        return h;
-    }
+    /** What placeLeftover last set (null: not yet, or the panes reset the params). */
+    private Boolean leftoverUnder;
 
     private void placeStatus() {
         if (status == null || textStage == null) return;
@@ -7164,7 +7160,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         leftoverBelow = new FrameLayout(this);
         leftoverBelow.setClipChildren(false);
         deck.addView(leftoverBelow, new LinearLayout.LayoutParams(-1, 0));
-        stageBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (b - t != ob - ot) main.post(this::placeLeftover); });
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();

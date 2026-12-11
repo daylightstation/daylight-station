@@ -1464,8 +1464,11 @@ and How This Course Will Help
   and with no sibling titles nothing splits. A season page's episode rows drop the same shared
   prefix from each row's title (no group headers), so their two lines hold the words that differ.
 - **No dead band.** For an episode the leftover height goes under the block, not over it
-  (`NowPlayingFrame.rows`; the activity's `placeLeftover` sizes a spacer between the block and the
-  control zone). The context line is 12 dp under the media (`GAP_UNDER_MEDIA_DP`), and the status
+  (`NowPlayingFrame.rows`). The activity's `placeLeftover` does it with weights alone, in one pass:
+  the stage wraps the media at its own shape, the deck takes the rest, and a spacer with weight 1
+  between the block and the control zone takes what the deck's rows leave. It measures nothing and
+  sets params only when the mode flips. Phone 371: the first version read the views' places and
+  sized the spacer in px, which fed back through the stage's weight and shook every frame. The context line is 12 dp under the media (`GAP_UNDER_MEDIA_DP`), and the status
   line lies over the spacer's foot, 8 dp over the bar. `np.frame` logs "context", "section" and
   "title" for an episode. Other faces keep the leftover above the block.
 - **The bottom row's WHERE chip** does not repeat the header. The header is the VIEW (whose session

@@ -385,4 +385,22 @@ public class NowPlayingFrameTest {
         assertTrue("the line is one 13 sp line", compact.contains("NowPlayingFrame.META_SP"));
         assertTrue("the line takes no room when empty", compact.contains("View.GONE"));
     }
+
+    /**
+     * phone 371: the episode's leftover is laid out by weights alone. placeLeftover read the media's and the block's
+     * places and sized a spacer in px; that moved the stage, which moved them back, every 16 ms. It reads no view's
+     * place or size, nothing re-runs it on layout, and it sets params only when its mode flips (a second call is a no-op).
+     */
+    @Test public void theLeftoverIsWeightsNotMeasures() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void placeLeftover()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        for (String measure : new String[] { "getLocationOnScreen", "getHeight()", "getTop()", "getBottom()", "getMeasured" })
+            assertFalse("placeLeftover reads " + measure, body.contains(measure));
+        assertTrue("idempotent: nothing set unless the mode flips", body.contains("if (leftoverUnder != null && leftoverUnder == under) return;"));
+        int guard = body.indexOf("leftoverUnder == under) return;");
+        assertTrue("the guard comes before any params are set", guard > 0 && guard < body.indexOf("setLayoutParams"));
+        assertFalse("nothing re-runs it on layout", src.contains("main.post(this::placeLeftover)"));
+        assertTrue(body.contains("new LinearLayout.LayoutParams(-1, -2, 0)") && body.contains("new LinearLayout.LayoutParams(-1, 0, 1)"));
+    }
 }
