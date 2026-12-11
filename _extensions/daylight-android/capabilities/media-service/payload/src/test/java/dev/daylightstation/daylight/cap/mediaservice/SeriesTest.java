@@ -24,28 +24,12 @@ public class SeriesTest {
         assertEquals(31, s.getJSONObject("episode").getInt("of"));
     }
 
-    /** A home without the block (today's /play answer): the episode's own fields give the number, with no count. */
-    @Test public void aHomeWithoutTheBlockGivesTheNumberFromThePlayAnswersMetadata() throws Exception {
+    /** Home deploys before the phone: an answer without the block has no line, never one guessed from raw fields. */
+    @Test public void anAnswerWithoutTheBlockHasNone() throws Exception {
         JSONObject play = new JSONObject("{\"contentId\":\"plex:1002\",\"title\":\"Lecture 2\",\"grandparentTitle\":\"Sample Courses\","
-                + "\"parentTitle\":\"Talking With Kids\",\"metadata\":{\"type\":\"episode\",\"parentIndex\":5,\"itemIndex\":2,"
-                + "\"parentTitle\":\"Talking With Kids\",\"grandparentTitle\":\"Sample Courses\"}}");
-        JSONObject s = Series.of(play);
-        assertEquals("Sample Courses", s.getString("title"));
-        assertEquals(5, s.getJSONObject("season").getInt("number"));
-        assertEquals("Talking With Kids", s.getJSONObject("season").getString("title"));
-        assertFalse(s.getJSONObject("season").has("of"));
-        assertEquals(2, s.getJSONObject("episode").getInt("number"));
-        assertFalse(s.getJSONObject("episode").has("of"));
-    }
-
-    /** A /queue item: the fields at the top, an episode known by its show id. */
-    @Test public void aQueueItemWithoutTheBlockGivesTheNumberFromItsTopLevel() throws Exception {
-        JSONObject q = new JSONObject("{\"contentId\":\"plex:1002\",\"showId\":\"plex:800\",\"showTitle\":\"Sample Courses\","
-                + "\"seasonTitle\":\"Season 2\",\"parentIndex\":2,\"itemIndex\":7}");
-        JSONObject s = Series.of(q);
-        assertEquals("Sample Courses", s.getString("title"));
-        assertEquals(2, s.getJSONObject("season").getInt("number"));
-        assertEquals(7, s.getJSONObject("episode").getInt("number"));
+                + "\"metadata\":{\"type\":\"episode\",\"parentIndex\":5,\"itemIndex\":2,\"grandparentTitle\":\"Sample Courses\"}}");
+        assertNull(Series.of(play));
+        assertNull(Series.of(new JSONObject("{\"showId\":\"plex:800\",\"showTitle\":\"Sample Courses\",\"parentIndex\":2,\"itemIndex\":7}")));
     }
 
     @Test public void aSongAFilmAndAnEpisodeWithNoNumberHaveNone() throws Exception {

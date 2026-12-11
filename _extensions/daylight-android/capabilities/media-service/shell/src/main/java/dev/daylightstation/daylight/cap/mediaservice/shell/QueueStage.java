@@ -337,7 +337,7 @@ final class QueueStage {
         // An item of a shared playlist the service refuses: the screen skips it, so it never looks playable here.
         boolean refused = item != null && !isNow && ShareUnavailable.has(item.mediaId);
         String byLine = refused ? ShareUnavailable.WORDS : needsNet ? "Needs a connection" : r.region == Region.RADIO
-                ? (TextUtils.isEmpty(by) ? "Radio" : "Radio · " + by) : by == null ? "" : by.toString();
+                ? (TextUtils.isEmpty(by) ? "Radio" : "Radio · " + by) : QueueRows.byWords(NodeItems.series(item), by);
         if (!byLine.isEmpty()) row.supporting(byLine, 1);
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER_VERTICAL);

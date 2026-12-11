@@ -47,15 +47,29 @@ public class VideoAboutTest {
         assertEquals(12, VideoAbout.of(season, null).getInt("children"));
     }
 
-    /** An episode's page names its place in its series: the block the player's series line is made of. */
+    /** An episode's page names its place in its series: home's block, the one the player's series line is made of. */
     @Test public void anEpisodeSaysItsPlaceInItsSeries() throws Exception {
         JSONObject ep = info("episode");
-        ep.getJSONObject("metadata").put("grandparentTitle", "Sample Courses").put("parentTitle", "Talking With Kids")
-                .put("parentIndex", 5).put("itemIndex", 2);
-        JSONObject series = VideoAbout.of(ep, null).getJSONObject("series");
+        ep.getJSONObject("metadata").put("grandparentTitle", "Sample Courses").put("series", new JSONObject(
+                "{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":2,\"of\":31}}"));
+        JSONObject about = VideoAbout.of(ep, null);
+        JSONObject series = about.getJSONObject("series");
         assertEquals("Sample Courses", series.getString("title"));
-        assertEquals(2, series.getJSONObject("episode").getInt("number"));
+        assertEquals(31, series.getJSONObject("episode").getInt("of"));
         assertEquals("Talking With Kids", series.getJSONObject("season").getString("title"));
+        assertEquals("Sample Courses", about.getString("show"));
+        assertFalse("the block says the season", about.has("season"));
         assertFalse("a film has none", VideoAbout.of(info("movie"), null).has("series"));
+        assertFalse(VideoAbout.of(info("movie"), null).has("show"));
+    }
+
+    /** An episode with no number has no series block, and its page still names its show and season. */
+    @Test public void anEpisodeWithNoNumberStillNamesItsShowAndSeason() throws Exception {
+        JSONObject ep = info("episode");
+        ep.getJSONObject("metadata").put("grandparentTitle", "Sample Show").put("parentIndex", 2);
+        JSONObject about = VideoAbout.of(ep, null);
+        assertFalse(about.has("series"));
+        assertEquals("Sample Show", about.getString("show"));
+        assertEquals(2, about.getInt("season"));
     }
 }

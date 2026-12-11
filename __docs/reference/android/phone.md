@@ -3320,6 +3320,7 @@ Where it shows:
 - **Fullscreen**: the top bar's second line, "Episode 2 of 31 · Talking With Kids · <series>".
 - **Picture-in-picture** (Android 13+): the window's title and subtitle (its menu).
 - **The episode's page** (`VideoHeader.byLine`): "<series> · Episode 2 of 31 · … · 42 min".
+- **The queue sheet**: an episode's row says the line, then its show (`QueueRows.byWords`).
 - **The media session**: the session player's metadata sets both subtitle (the car) and artist
   (notification, lock screen) to the line with the series after it. A chaptered book's chapter
   subtitle wins over it; a tapped item's "Starting…" words are not replaced.
@@ -3327,11 +3328,13 @@ Where it shows:
 Where the block comes from: the payload's `Series.of` reads home's `series` (top level of a
 `/play` or `/queue` answer, or `metadata.series` of an info answer) and keeps it on the track
 (`Track.series` → the shell's `TrackAnswer.Track.series` → the media item extra `series`, saved
-with the queue). A home without the block still names the number: `Series.of` falls back to the
-fields every answer already carries for an episode (`itemIndex`, `parentIndex`, `showTitle` /
-`grandparentTitle`, `seasonTitle` / `parentTitle`), with no counts. Home's block is built by the
-content adapter (Plex: `index`, `parentIndex`, `parentTitle`, `grandparentTitle`, the season's
-`leafCount` and the show's `childCount`); see `shared/contracts/media/series.mjs`.
+with the queue). It reads nothing else: home deploys before the phone, so an answer without the
+block has no line. Home's block is built by the content adapter (Plex: `index`, `parentIndex`,
+`parentTitle`, `grandparentTitle`, the season's `leafCount` and the show's `seasonCount`, else
+`childCount`, so Specials are not counted); see `shared/contracts/media/series.mjs`.
+
+An episode with no number has no block; its page still names the show and, as before, the season
+("<show> · S2"): `VideoAbout` answers `show` for every episode and `season` when there is no block.
 
 ### The seek bar's time scale
 

@@ -117,4 +117,13 @@ public class QueueRowsTest {
         for (Row r : rows) { if (r.kind == Kind.BOOK) book = true; assertTrue(r.region != Region.SOURCE || r.kind == Kind.END); }
         assertTrue(book);
     }
+
+    /** An episode's queue row says its place in its series (spec S6), then the show unless the line ends with it. */
+    @Test public void anEpisodesRowSaysItsSeriesLine() throws Exception {
+        SeriesLine series = SeriesLine.parse(new org.json.JSONObject(
+                "{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":2,\"of\":31}}"));
+        assertEquals("Episode 2 of 31 · Talking With Kids · Sample Courses", QueueRows.byWords(series, "Sample Courses"));
+        assertEquals("a song keeps its artist", "An Artist", QueueRows.byWords(null, "An Artist"));
+        assertEquals("", QueueRows.byWords(null, null));
+    }
 }

@@ -5,12 +5,10 @@ import org.json.JSONObject;
 
 /**
  * An episode's place in its series (spec S6), as the shell's series line takes it:
- * {title?, season?: {number, title?, of?}, episode: {number, of?}}. Home's neutral
- * {@code series} block is read first (at the top of a /play or /queue answer, or in its
- * metadata); a home without it still names the episode's number in the fields every answer
- * already carries (itemIndex, parentIndex, the show and season titles), so the line shows
- * the number before home is updated, with no counts. Null when the item is not an episode
- * or has no number. Pure.
+ * {title?, season?: {number, title?, of?}, episode: {number, of?}}. Read only from home's
+ * neutral {@code series} block (at the top of a /play or /queue answer, or in its metadata):
+ * home deploys before the phone, so there is no reading of raw provider fields. Null when the
+ * answer has no block or the block has no episode number. Pure.
  */
 final class Series {
     private Series() { }
@@ -21,8 +19,7 @@ final class Series {
         JSONObject block = item.optJSONObject("series");
         if (block == null && meta != null) block = meta.optJSONObject("series");
         try {
-            if (block != null) return normal(block);
-            return fromFields(item, meta);
+            return block == null ? null : normal(block);
         } catch (JSONException unreadable) {
             return null;
         }
@@ -49,29 +46,5 @@ final class Series {
         int episodes = ep.optInt("of", 0);
         if (episodes >= number) eo.put("of", episodes);
         return out.put("episode", eo);
-    }
-
-    /** The fields an answer carries today: only an episode's (a track has a parentIndex and an index too). */
-    private static JSONObject fromFields(JSONObject item, JSONObject meta) throws JSONException {
-        String type = Json.first(Json.str(item, "type"), meta == null ? "" : Json.str(meta, "type"));
-        boolean episode = "episode".equals(type) || "show".equals(Json.first(Json.str(item, "grandparentType"),
-                meta == null ? "" : Json.str(meta, "grandparentType"))) || !Json.str(item, "showId").isEmpty();
-        if (!episode) return null;
-        int number = Math.max(item.optInt("itemIndex", 0), meta == null ? 0 : meta.optInt("itemIndex", 0));
-        if (number < 1) return null;
-        JSONObject block = new JSONObject();
-        String title = Json.first(Json.str(item, "showTitle"), Json.str(item, "grandparentTitle"),
-                meta == null ? "" : Json.str(meta, "grandparentTitle"));
-        if (!title.isEmpty()) block.put("title", title);
-        int season = item.has("parentIndex") ? item.optInt("parentIndex", -1) : meta == null ? -1 : meta.optInt("parentIndex", -1);
-        if (season >= 0) {
-            JSONObject so = new JSONObject().put("number", season);
-            String st = Json.first(Json.str(item, "seasonTitle"), Json.str(item, "parentTitle"),
-                    meta == null ? "" : Json.str(meta, "parentTitle"));
-            if (!st.isEmpty()) so.put("title", st);
-            block.put("season", so);
-        }
-        block.put("episode", new JSONObject().put("number", number));
-        return normal(block);
     }
 }

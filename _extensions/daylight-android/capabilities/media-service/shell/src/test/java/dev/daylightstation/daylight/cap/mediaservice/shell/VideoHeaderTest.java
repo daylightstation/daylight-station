@@ -19,6 +19,19 @@ public class VideoHeaderTest {
         assertEquals("Sample Show" + DOT + "Episode 3 of 10" + DOT + "Season 2" + DOT + "2009" + DOT + "42 min", VideoHeader.byLine("episode", "", about));
     }
 
+    /** No episode number, so no series block: the page still names the show, and the season as the old header did ("S2"). */
+    @Test public void anEpisodeWithNoNumberNamesItsShowAndSeason() throws Exception {
+        JSONObject about = new JSONObject().put("show", "Sample Show").put("season", 2).put("year", "2009");
+        assertEquals("Sample Show" + DOT + "S2" + DOT + "2009", VideoHeader.byLine("episode", "", about));
+        assertEquals("Sample Show" + DOT + "2009", VideoHeader.byLine("episode", "", new JSONObject().put("show", "Sample Show").put("year", "2009")));
+    }
+
+    /** A block with no series name: the page takes the show's name from the about. */
+    @Test public void aBlockWithoutATitleBorrowsTheShowsName() throws Exception {
+        JSONObject about = new JSONObject().put("show", "Sample Show").put("series", new JSONObject("{\"episode\":{\"number\":3}}"));
+        assertEquals("Sample Show" + DOT + "Episode 3", VideoHeader.byLine("episode", "", about));
+    }
+
     @Test public void aShowsByLineCountsItsSeasonsFromTheSeasonCountOrTheLoadedRows() throws Exception {
         JSONObject about = new JSONObject().put("year", "2008").put("seasons", 3);
         assertEquals("2008" + DOT + "3 seasons", VideoHeader.byLine("show", "", about));
