@@ -19,7 +19,10 @@ final class ContinueRow {
 
     /** "Part 2 of 5 · 1 h 30 min left", or the time left alone for a single item. */
     static String progress(JSONObject row) {
-        // A text collection's own words, from the payload ("Chapter 32 of 63 · 6 min left in chapter", readalong spec 8.4).
+        // A text collection's part, in the lexicon's words ("Poem 70 of 74 · 1 min left in poem", readalong spec 8.4).
+        String said = textLine(row);
+        if (!said.isEmpty()) return said;
+        // Else the payload's (a scripture part home names itself: "Chapter 32 of 63", a D&C "Section 4 of 138").
         if (!row.optString("textLine", "").isEmpty()) return row.optString("textLine");
         // No length known (no remaining time and no duration): no time is said, never "under a minute".
         boolean known = row.has("remainingSec") || row.optLong("duration") > 0;
@@ -27,6 +30,22 @@ final class ContinueRow {
         int n = row.optInt("partIndex", 0), of = row.optInt("partCount", 0);
         String part = n > 0 && of > 1 ? "Part " + n + " of " + of : "";
         return part.isEmpty() ? left : left.isEmpty() ? part : part + " · " + left;
+    }
+
+    /**
+     * A text collection's counted part (a poem, a talk; Lexicon.ordinal) and what is left of it; "" when home names
+     * the part itself (a scripture chapter's partTitle), the part is not counted or its length is not known.
+     */
+    static String textLine(JSONObject row) {
+        String textKind = row.optString("textKind", "");
+        if (textKind.isEmpty() || !row.optString("partTitle", "").isEmpty() && "scripture".equals(textKind)) return "";
+        int n = row.optInt("partIndex", 0), of = row.optInt("partCount", 0);
+        long duration = row.optLong("duration", 0);
+        if (n <= 0 || of <= 1 || duration <= 0) return "";
+        dev.daylightstation.daylight.shellkit.Lexicon.Words w = dev.daylightstation.daylight.shellkit.Lexicon.of(
+                "", textKind, row.optString("playContentId", row.optString("contentId", "")));
+        long left = Math.max(0, duration - row.optLong("playhead", 0));
+        return w.ordinal(n, of) + " · " + dev.daylightstation.daylight.shellkit.TimeLeft.amount(left) + " left in " + w.unit;
     }
 
     /** The row's second line: the author (never the title again), then the progress, then where it was left ("In office"). */

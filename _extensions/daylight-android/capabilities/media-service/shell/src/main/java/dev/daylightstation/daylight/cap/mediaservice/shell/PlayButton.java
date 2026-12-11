@@ -196,8 +196,6 @@ final class PlayButton {
         return hold ? Does.HOW : Does.PLAY;
     }
 
-    /** The HOW sheet's note under a course's disabled shuffle. */
-    static final String COURSE_NOTE = "Courses play in order";
 
     /** What TalkBack reads for ⋮: "Playback options: 2 times speed, Audio only" or "Playback options: default". */
     static String howSpoken(float rate, String quality, boolean shuffle) {

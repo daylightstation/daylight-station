@@ -2551,7 +2551,8 @@ public final class BrowseActivity extends Activity {
             if (!split.canShuffle) {
                 shuffle.setChecked(false);
                 shuffle.setEnabled(false);
-                TextView why = sp(t.text(this, PlayButton.COURSE_NOTE, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+                String inOrder = pageWords().inOrderNote();
+                TextView why = sp(t.text(this, inOrder.isEmpty() ? "Plays in order" : inOrder, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
                 why.setPaddingRelative(dp(20), 0, dp(20), dp(8));
                 col.addView(why);
             }
@@ -2617,6 +2618,12 @@ public final class BrowseActivity extends Activity {
         h.setPaddingRelative(dp(20), dp(12), dp(20), dp(4));
         return h;
     }
+    /** What this page is called (the lexicon): a season by its title (a named one is a course), else by its kind and id. */
+    private dev.daylightstation.daylight.shellkit.Lexicon.Words pageWords() {
+        if ("season".equals(kind)) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(title));
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(kind, armTextKind, contentIdOf(parent));
+    }
+
     private PlayButton.Target phoneTarget() { return PlayButton.resolve(null, null, null, null); }
 
     /**

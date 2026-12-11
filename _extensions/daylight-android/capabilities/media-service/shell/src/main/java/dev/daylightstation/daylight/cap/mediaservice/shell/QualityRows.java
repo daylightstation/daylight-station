@@ -60,15 +60,16 @@ final class QualityRows {
     }
 
     /** Why the item plays at its quality: from the answer's source, a ceiling first. "" when it is the default. */
-    static String reason(ContextQuality.Answer a) {
+    static String reason(ContextQuality.Answer a, dev.daylightstation.daylight.shellkit.Lexicon.Words words) {
+        dev.daylightstation.daylight.shellkit.Lexicon.Words w = words == null ? dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN) : words;
         if (a == null) return "";
         if (a.capped) return "cellular limit";
         switch (a.source) {
             case "explicit": return "set for this play";
             case "remembered":
-            case "rememberedDefault": return "set for this course";
+            case "rememberedDefault": return "set for " + w.thisCollection();
             case "intent": return "set for what you are doing";
-            case "collection": return "household setting for this course";
+            case "collection": return "household setting for " + w.thisCollection();
             case "library": return "household setting for this library";
             case "personClass": return "your default";
             default: return "";
@@ -76,8 +77,8 @@ final class QualityRows {
     }
 
     /** The More sheet's Quality row detail: "720p · cellular limit", "Auto". */
-    static String summary(ContextQuality.Answer a, String decided) {
-        String why = reason(a);
+    static String summary(ContextQuality.Answer a, String decided, dev.daylightstation.daylight.shellkit.Lexicon.Words words) {
+        String why = reason(a, words);
         String what = label(ContextQuality.qualityId(decided));
         return why.isEmpty() ? what : what + " · " + why;
     }

@@ -234,7 +234,7 @@ final class NowPlayingFrame {
     // ── the order ──
 
     /** The rows of Now playing top to bottom; the leftover height at {@link #FLEX}, between the media and the block. */
-    static final String HEADER = "header", FLEX = "flex", MEDIA = "media", COURSE = "course", TITLE = "title",
+    static final String HEADER = "header", FLEX = "flex", MEDIA = "media", COURSE = "show", TITLE = "title",
             EPISODE = "episode", DETAIL = "detail", ARTIST = "artist", ALBUM = "album", QUALITY = "quality",
             BOOK = "book", AUTHOR = "author", CHAPTER = "chapter", VOLUME = "volume", STATUS = "status", BAR = "bar",
             TIMES = "times", RAIL = "rail", SPEED_LINE = "speed-line", TRANSPORT = "transport",

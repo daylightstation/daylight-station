@@ -42,6 +42,17 @@ public class ContinueRowTest {
         assertEquals("Book of Mormon · Chapter 32 of 63 · 6 min left in chapter", ContinueRow.line(row));
     }
 
+    /** A poem collection's part is said by the lexicon: "Poem 70 of 74 · 1 min left in poem", never the payload's guess. */
+    @Test public void aPoemsLineIsTheLexicons() throws Exception {
+        JSONObject row = new JSONObject().put("contentId", "text:poem/remedy").put("playContentId", "readalong:poetry/remedy/70")
+                .put("title", "Remedy").put("textKind", "poem").put("partIndex", 70).put("partCount", 74)
+                .put("playhead", 10).put("duration", 88).put("textLine", "Item 70 of 74 · stale words");
+        assertEquals("Poem 70 of 74 · 1 min left in poem", ContinueRow.progress(row));
+        JSONObject talk = new JSONObject().put("contentId", "text:talk/2025/10").put("textKind", "talk").put("partIndex", 3)
+                .put("partCount", 33).put("playhead", 0).put("duration", 480);
+        assertEquals("Talk 3 of 33 · 8 min left in talk", ContinueRow.progress(talk));
+    }
+
     private static JSONObject office() throws Exception {
         return new JSONObject().put("id", "fleet:office-tv").put("name", "Office Screen").put("shortName", "Office").put("preposition", "in");
     }

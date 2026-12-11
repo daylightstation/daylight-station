@@ -192,13 +192,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return c == null ? 1f : c.getPlaybackParameters().speed;
     }
 
+    /**
+     * What the current item's collection is called (the lexicon), for the sentences that name it ("2× is saved for
+     * this show", "Kept for this poem collection"): a text item by its text kind and id; an episode by its season
+     * (a named one is a course, a numbered one is the show's); a book by its parts; music by its album.
+     */
+    private dev.daylightstation.daylight.shellkit.Lexicon.Words lexiconNow() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        if (item == null) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN);
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind k = dev.daylightstation.daylight.shellkit.Lexicon.classify("", NodeItems.textKind(item), item.mediaId);
+        if (k != dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN) return dev.daylightstation.daylight.shellkit.Lexicon.of(k);
+        ShowContext show = NodeItems.context(item);
+        if (show.hasShow() || show.hasSeason()) {
+            dev.daylightstation.daylight.shellkit.Lexicon.Kind season = dev.daylightstation.daylight.shellkit.Lexicon.season(show.seasonTitle);
+            return dev.daylightstation.daylight.shellkit.Lexicon.of(season == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE ? season : dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW);
+        }
+        if (isVideo()) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN);
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(longForm() ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.AUDIOBOOK : dev.daylightstation.daylight.shellkit.Lexicon.Kind.ALBUM);
+    }
+
     /** The speed chip's state now (SpeedChip). {@code item}: an item with speed is loaded. */
     private SpeedChip speedChip(boolean item) {
-        if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone");
+        if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone", lexiconNow());
         MediaController c = controller;
         MediaItem now = c == null ? null : c.getCurrentMediaItem();
         askRemembered(now == null ? "" : now.mediaId, "", false);
-        return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName);
+        return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName, lexiconNow());
     }
 
     /**
@@ -228,7 +248,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void paintSpeedLines() {
         SpeedSheet s = speedSheet;
         if (s == null) return;
-        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered));
+        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered, lexiconNow()));
     }
 
     /** The speed control: "2×" in the bottom row's one style, amber only when the target plays at another rate. */
@@ -3181,7 +3201,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             rightEdgeBox.setVisibility(sf.jumps ? View.VISIBLE : View.INVISIBLE);
             shuffleButton.setVisibility(sf.controls.shuffle ? View.VISIBLE : View.GONE);
             speedButton.setVisibility(sf.controls.speed ? View.VISIBLE : View.GONE);
-            if (sf.controls.speed) paintSpeedChip(SpeedChip.of(startSpeed(begun), -1f, -1f, false, targetName));
+            if (sf.controls.speed) paintSpeedChip(SpeedChip.of(startSpeed(begun), -1f, -1f, false, targetName, lexiconNow()));
             showSpeedLine(null);
             repeatButton.setVisibility(sf.controls.repeat ? View.VISIBLE : View.GONE);
             placeShuffle(ShuffleControl.Slot.SHUFFLE);
@@ -3575,8 +3595,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean season = b != null ? b.marked(ContextBlock.Line.EPISODE) : !remote() && !TextUtils.isEmpty(albumLine.getText());
         lineTarget(artistLine, course);
         lineTarget(albumLine, season);
-        artistLine.setContentDescription(b != null && b.courseOpens ? b.course + ". Open the course" : null);
-        albumLine.setContentDescription(b != null && b.seasonOpens ? b.episodeLine() + ". Open the season" : null);
+        artistLine.setContentDescription(b != null && b.courseOpens ? b.course + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW).openThe() : null);
+        albumLine.setContentDescription(b != null && b.seasonOpens ? b.episodeLine() + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SEASON).openThe() : null);
     }
 
     private void lineTarget(TextView line, boolean tappable) {
@@ -5759,7 +5779,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         ContextQuality.Answer qa = q == null ? null : q.answer();
         boolean qualityInRow = chipMode && qualityChip != null && qualityChip.getVisibility() == View.VISIBLE;
         if (qa != null && qa.choosable() && !qualityInRow)
-            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided()), this::chooseQuality);
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
@@ -5959,9 +5979,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaController c = controller;
         if (a == null || c == null || remote()) return;
         boolean stepped = q.steppedDown();
-        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a);
+        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a, lexiconNow());
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
-                .heading("Quality", why.isEmpty() ? "Kept for this course" : "Now: " + why);
+                .heading("Quality", why.isEmpty() ? lexiconNow().scoped("Kept") : "Now: " + why);
         for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
             final String id = row.id;
             sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,

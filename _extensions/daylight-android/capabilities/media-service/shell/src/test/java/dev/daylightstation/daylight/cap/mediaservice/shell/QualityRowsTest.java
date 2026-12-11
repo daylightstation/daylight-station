@@ -40,12 +40,14 @@ public class QualityRowsTest {
     }
 
     @Test public void theReasonComesFromTheSource_aCeilingFirst() {
-        assertEquals("set for this course", QualityRows.reason(answer("480", "remembered", false)));
-        assertEquals("set for this course", QualityRows.reason(answer("480", "rememberedDefault", false)));
-        assertEquals("cellular limit", QualityRows.reason(answer("720", "class", true)));
-        assertEquals("", QualityRows.reason(answer("auto", "class", false)));
-        assertEquals("720p · cellular limit", QualityRows.summary(answer("720", "class", true), "720"));
-        assertEquals("Auto", QualityRows.summary(answer("auto", "class", false), "auto"));
+        assertEquals("set for this course", QualityRows.reason(answer("480", "remembered", false), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
+        assertEquals("set for this course", QualityRows.reason(answer("480", "rememberedDefault", false), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
+        assertEquals("set for this album", QualityRows.reason(answer("480", "remembered", false), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.ALBUM)));
+        assertEquals("household setting for this show", QualityRows.reason(answer("480", "collection", false), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW)));
+        assertEquals("cellular limit", QualityRows.reason(answer("720", "class", true), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
+        assertEquals("", QualityRows.reason(answer("auto", "class", false), dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
+        assertEquals("720p · cellular limit", QualityRows.summary(answer("720", "class", true), "720", dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW)));
+        assertEquals("Auto", QualityRows.summary(answer("auto", "class", false), "auto", dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW)));
     }
 
     @Test public void noAnswerIsNoRows() {

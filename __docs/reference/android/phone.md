@@ -3760,6 +3760,40 @@ never the words), `browse.action` (verb, kind), `browse.swipe` (kind, direction,
 `continue.hide`, `continue.unhide`, `continue.finished`, `mini.open`, `mini.toggle`,
 `mini.dismiss` (screen), and a tag on every row and button.
 
+### Lexicon: what a collection and its items are called
+
+Owner, 2026-12-11: "for this course" was said of things that are not courses. `shell-kit`'s `Lexicon` is the only
+source of the collection nouns on the phone. `Lexicon.classify(kind, textKind, contentId)` reads what the app
+already knows: a text kind first (poem, scripture, talk, hymn), then the id's shape (`text:poem/…`,
+`text:scripture/…`, `text:talk/…`, `readalong:poetry/…`, `readalong:…`), then Browse's level kind; a season is
+a course when its title is a name (`Lexicon.season`). Unknown is "collection" / "item", never "course".
+
+| Kind | Collection | "this ___" | Unit | Ordinal | Plays in order |
+|---|---|---|---|---|---|
+| show | show / shows | this show | episode | Episode 12 of 31 | no |
+| season | season / seasons | this season | episode | Episode 12 of 31 | no |
+| course (named season) | course / courses | this course | episode | Episode 12 of 31 | yes |
+| album | album / albums | this album | track | Track 3 of 12 | no |
+| artist | artist / artists | this artist | album | Album 2 of 9 | no |
+| playlist | playlist / playlists | this playlist | track | Track 3 of 12 | no |
+| audiobook | book / books | this book | part | Part 2 of 5 | yes |
+| poems | poem collection / poem collections | this poem collection | poem | Poem 70 of 74 | yes |
+| scripture | book / books | this book | chapter | Chapter 4 of 20 | yes |
+| talks | series / series | this series | talk | Talk 3 of 33 | yes |
+| hymns | hymnbook / hymnbooks | this hymnbook | hymn | Hymn 12 of 341 | no |
+| readalong | collection / collections | this collection | reading | Reading 2 of 9 | yes |
+| music | library / libraries | this library | track | Track 3 of 12 | no |
+| unknown | collection / collections | this collection | item | Item 2 of 9 | no |
+
+Every sentence that names one asks it with the current item's or page's kind: the settings scope
+("Kept for this poem collection", "2× is saved for this show", "Remembered for this album: 2×", the Quality
+reasons), the HOW sheet's in-order note ("Courses play in order", "Poem collections play in order"), the episode
+list's heading ("In this course" / "In this season"), the series line's "Episode 12 of 31", Continue's text part
+("Poem 70 of 74 · 1 min left in poem"), a speaker's count of series, a swipe's "Last series", and TalkBack's
+"Open the show". `LexiconGuardTest` fails on a string literal saying "course" in the shells' main code outside
+the Lexicon. The payload's own Continue line (`BrowseTree.textContinueLine`, the car's) is in a module without
+shell-kit; the phone's Play tab says the lexicon's words over it.
+
 ### The series line: where an episode sits
 
 An episode says its place in its series wherever the playing item is shown (spec S6), in the

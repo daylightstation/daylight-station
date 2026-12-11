@@ -34,7 +34,7 @@ public class NowPlayingFrameTest {
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
         assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "bar", "times", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "show", "title", "episode", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
         assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
@@ -116,7 +116,7 @@ public class NowPlayingFrameTest {
     @Test public void padRowsCarryTheVolume() {
         List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
         System.out.println("Now playing, D-pad: " + rows);
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "volume", "pad"), rows);
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "show", "title", "episode", "volume", "pad"), rows);
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
     }

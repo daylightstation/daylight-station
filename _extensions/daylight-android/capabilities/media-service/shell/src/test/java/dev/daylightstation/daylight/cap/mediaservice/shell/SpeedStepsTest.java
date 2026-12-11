@@ -53,13 +53,15 @@ public class SpeedStepsTest {
 
     @Test public void thePickerSaysWhatHomeRemembersForTheCourse() {
         assertEquals("Remembered for this course: 2×",
-                SpeedSteps.rememberedLine(new ContextSpeed.Answer(2f, "remembered", "plex:7", "lecture"), true));
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(2f, "remembered", "plex:7", "lecture"), true, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
         assertEquals("No speed remembered",
-                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1f, "class", "", "lecture"), true));
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1f, "class", "", "lecture"), true, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
         assertEquals("No speed remembered",
-                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1.5f, "rememberedDefault", "", "lecture"), true));
-        assertEquals("No speed remembered", SpeedSteps.rememberedLine(null, true));
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1.5f, "rememberedDefault", "", "lecture"), true, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
+        assertEquals("Remembered for this poem collection: 2×", SpeedSteps.rememberedLine(
+                new ContextSpeed.Answer(2f, "remembered", "readalong:poetry/remedy/70", "poem"), true, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.POEMS)));
+        assertEquals("No speed remembered", SpeedSteps.rememberedLine(null, true, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
         // Still asking home: nothing is claimed yet.
-        assertEquals("", SpeedSteps.rememberedLine(null, false));
+        assertEquals("", SpeedSteps.rememberedLine(null, false, dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE)));
     }
 }

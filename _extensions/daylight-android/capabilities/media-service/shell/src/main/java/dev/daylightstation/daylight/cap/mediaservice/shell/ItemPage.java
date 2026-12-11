@@ -469,8 +469,7 @@ final class ItemPage {
     /** The list's heading: the course's own name when its season has one, else "In this season". */
     static String listHeading(SeriesLine series) {
         String s = series == null ? "" : series.season();
-        boolean named = !s.isEmpty() && !s.startsWith("Season ") && !"Specials".equals(s);
-        return named ? "In this course" : "In this season";
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(s)).inThis();
     }
 
     /** "See all 31", or "See all" without a count. */
@@ -715,8 +714,7 @@ final class ItemPage {
 
     /** A named season is a course ("How to Talk to Kids"): played in order, never shuffled. */
     static boolean isCourse(String seasonTitle) {
-        String s = seasonTitle == null ? "" : seasonTitle.trim();
-        return !s.isEmpty() && !s.matches("(?i)season\\s*\\d+") && !"Specials".equalsIgnoreCase(s);
+        return dev.daylightstation.daylight.shellkit.Lexicon.season(seasonTitle) == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE;
     }
 
     /** One episode of a season's list, as its row says it. {@code lastPlayed}: the household's "2026-12-10 21:49:21", or "". */

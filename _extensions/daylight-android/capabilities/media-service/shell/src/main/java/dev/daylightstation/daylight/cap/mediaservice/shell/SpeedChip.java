@@ -64,7 +64,8 @@ final class SpeedChip {
      * @param pending    a speed change is still open (sent, not yet confirmed or refused)
      * @param target     the target's name
      */
-    static SpeedChip of(float actual, float asked, float remembered, boolean pending, String target) {
+    static SpeedChip of(float actual, float asked, float remembered, boolean pending, String target, dev.daylightstation.daylight.shellkit.Lexicon.Words words) {
+        dev.daylightstation.daylight.shellkit.Lexicon.Words w = words == null ? dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN) : words;
         if (actual <= 0) return new SpeedChip("—", false, "", null, 0f, "Speed, " + target + " hasn’t reported it");
         String label = LongForm.speedLabel(actual);
         float wanted = asked > 0 ? asked : remembered;
@@ -72,7 +73,7 @@ final class SpeedChip {
         if (!warn) return new SpeedChip(label, false, "", null, 0f, "Speed " + label);
         String want = LongForm.speedLabel(wanted);
         String line = target + " is playing at " + label + ". "
-                + (asked > 0 ? "You asked for " + want + "." : want + " is saved for this course.");
+                + (asked > 0 ? "You asked for " + want + "." : want + " is saved for " + w.thisCollection() + ".");
         return new SpeedChip(label, true, line, "Retry " + want, wanted, "Speed " + label + ". " + line);
     }
 }

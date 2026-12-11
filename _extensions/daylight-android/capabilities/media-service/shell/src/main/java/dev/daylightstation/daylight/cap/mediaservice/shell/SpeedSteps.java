@@ -57,9 +57,10 @@ final class SpeedSteps {
      * course (a choice home keeps, source "remembered"), or "No speed remembered" (a default, another
      * level, or no answer). {@code answered} false: still asking, nothing claimed ("").
      */
-    static String rememberedLine(ContextSpeed.Answer answer, boolean answered) {
+    static String rememberedLine(ContextSpeed.Answer answer, boolean answered, dev.daylightstation.daylight.shellkit.Lexicon.Words words) {
         if (!answered) return "";
-        if (answer != null && "remembered".equals(answer.rateSource)) return "Remembered for this course: " + LongForm.speedLabel(answer.rate);
+        dev.daylightstation.daylight.shellkit.Lexicon.Words w = words == null ? dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN) : words;
+        if (answer != null && "remembered".equals(answer.rateSource)) return w.scoped("Remembered") + ": " + LongForm.speedLabel(answer.rate);
         return "No speed remembered";
     }
 
