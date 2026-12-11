@@ -152,6 +152,12 @@ final class BrowseTree {
                 if (container && count > 0) f.put("trackCount", count);
                 long place = VideoRows.resumeSec(item);
                 if (place > 0) f.put("resumeSec", place);
+                // The household's history: the day it was watched ("Watched Dec 3") and when it was last played
+                // (a season's button resumes the episode last played).
+                String watchedDate = Json.str(item, "watchedDate").trim();
+                if (VideoRows.watched(item) && watchedDate.length() >= 10) f.put("watchedAt", watchedDate.substring(0, 10));
+                String lastPlayed = Json.str(item, "lastPlayed").trim();
+                if (!lastPlayed.isEmpty()) f.put("lastPlayed", lastPlayed);
                 n.facts = f;
             } catch (JSONException impossible) {
                 continue;

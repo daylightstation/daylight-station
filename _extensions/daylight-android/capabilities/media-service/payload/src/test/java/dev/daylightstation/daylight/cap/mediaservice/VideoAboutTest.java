@@ -91,4 +91,21 @@ public class VideoAboutTest {
         assertFalse(about.has("showId"));
         assertFalse("a film has no season", VideoAbout.of(info("movie").put("metadata", new JSONObject("{\"type\":\"movie\",\"parentId\":\"9\"}")), null).has("seasonId"));
     }
+
+    /** A season's page names its show in the bar; a landscape backdrop, when home sends one, is its hero. */
+    @Test public void aSeasonNamesItsShowAndItsBackdropWhenThereIsOne() throws Exception {
+        JSONObject season = info("season");
+        season.getJSONObject("metadata").put("parentTitle", "Sample Courses");
+        JSONObject about = VideoAbout.of(season, null);
+        assertEquals("Sample Courses", about.getString("show"));
+        assertFalse("the info answer has no art today: nothing to say", about.has("backdrop"));
+    }
+
+    /** Plex's lastViewedAt (epoch seconds), when the info answer carries it, is the day it was watched. */
+    @Test public void lastViewedAtIsTheDayItWasWatched() throws Exception {
+        assertEquals("2026-12-10", VideoAbout.day(1796968125L, java.time.ZoneId.of("America/Los_Angeles")));
+        assertEquals("", VideoAbout.day(0, java.time.ZoneId.of("UTC")));
+        JSONObject ep = info("episode");
+        assertFalse("the info answer has none today", VideoAbout.of(ep, null).has("watchedAt"));
+    }
 }

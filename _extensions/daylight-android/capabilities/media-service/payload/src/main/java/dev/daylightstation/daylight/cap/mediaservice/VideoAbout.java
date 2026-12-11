@@ -32,6 +32,12 @@ final class VideoAbout {
         return ContentId.valid(id) && id.length() > source.length() + 1 ? id : "";
     }
 
+    /** "2026-12-10" for an epoch second in {@code zone}; "" for none. */
+    static String day(long epochSec, java.time.ZoneId zone) {
+        if (epochSec <= 0) return "";
+        return java.time.Instant.ofEpochSecond(epochSec).atZone(zone).toLocalDate().toString();
+    }
+
     static JSONObject of(JSONObject info, Backend backend) throws JSONException {
         JSONObject out = new JSONObject();
         if (info == null) return out;
@@ -75,6 +81,14 @@ final class VideoAbout {
             String seasonTitle = pick(info, meta, "parentTitle").trim();
             if (!seasonTitle.isEmpty()) out.put("seasonTitle", seasonTitle);
         }
+        // A season's show, for the bar of its page.
+        if ("season".equals(kind)) {
+            String show = pick(info, meta, "parentTitle").trim();
+            if (!show.isEmpty()) out.put("show", show);
+        }
+        // A landscape backdrop (Plex's art), when home sends one: the page's hero. The info answer has none today.
+        String backdrop = backend == null ? null : BrowseTree.art(backend, Json.first(Json.str(info, "art"), meta == null ? "" : Json.str(meta, "art")));
+        if (backdrop != null) out.put("backdrop", backdrop);
         // A show's childCount is its episodes; its seasons are metadata.seasonCount (the info path only).
         // A season's childCount is its episodes, which is right.
         if ("show".equals(kind)) {
@@ -94,6 +108,9 @@ final class VideoAbout {
             out.put("watched", watched);
             long place = VideoRows.resumeSec(merged);
             if (place > 0) out.put("resumeSec", place);
+            // The day it was watched: Plex's lastViewedAt (epoch seconds), when the answer carries it.
+            String day = watched ? day(merged.optLong("lastViewedAt", 0), java.time.ZoneId.systemDefault()) : "";
+            if (!day.isEmpty()) out.put("watchedAt", day);
         }
         return out;
     }
