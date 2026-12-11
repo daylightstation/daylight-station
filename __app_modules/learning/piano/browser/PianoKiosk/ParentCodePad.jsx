@@ -19,10 +19,15 @@ const SETTLE_MS = 250;
  * Opaque full-screen surface (the kiosk design standard: no translucency), laid
  * out for 1280x800 landscape: who and why on the left, the keys on the right.
  * Cancel goes back to whoever was playing before.
+ *
+ * `phone`: `ready` offers "Approve on my phone" (the parent's enrolled phone
+ * asks for their fingerprint); `setup` offers "Set up my phone", which makes
+ * the next right code also enrol their phone; `none` shows neither.
  */
 export default function ParentCodePad({
   open, profile, backLabel = 'Back', busy = false, message = null, tone = 'info',
   lockedUntil = null, onSubmit, onCancel, now = () => Date.now(),
+  phone = 'none', phoneWaiting = false, setupPhone = false, onAskPhone, onToggleSetup,
 }) {
   const [entry, setEntry] = useState('');
   const [shake, setShake] = useState(0);
@@ -84,7 +89,11 @@ export default function ParentCodePad({
         <section className="piano-parentcode__who">
           <ProfileAvatar id={profile.id} name={profile.name} size={192} />
           <h2 className="piano-parentcode__title">{name}</h2>
-          <p className="piano-parentcode__hint">Enter the parent code from your authenticator.</p>
+          <p className="piano-parentcode__hint">
+            {phoneWaiting ? 'Approve on your phone, or enter the parent code.'
+              : setupPhone ? 'Enter the code, then approve on your phone.'
+                : 'Enter the parent code from your authenticator.'}
+          </p>
           <div
             key={shake}
             className={`piano-parentcode__slots${shake ? ' is-shaking' : ''}`}
@@ -96,9 +105,34 @@ export default function ParentCodePad({
             ))}
           </div>
           <p className={`piano-parentcode__status is-${locked ? 'error' : tone}`} role="status" aria-live="polite">{status ?? ''}</p>
-          <button type="button" className="piano-parentcode__cancel" onClick={() => onCancel?.()}>
-            {backLabel}
-          </button>
+          <div className="piano-parentcode__actions">
+            {phone === 'ready' && (
+              <button
+                type="button"
+                className="piano-parentcode__phone"
+                disabled={disabled || phoneWaiting}
+                onClick={() => onAskPhone?.()}
+                data-testid="parent-code-phone"
+              >
+                {phoneWaiting ? 'Waiting for your phone…' : 'Approve on my phone'}
+              </button>
+            )}
+            {phone === 'setup' && (
+              <button
+                type="button"
+                className={`piano-parentcode__phone${setupPhone ? ' is-on' : ''}`}
+                aria-pressed={setupPhone}
+                disabled={disabled}
+                onClick={() => onToggleSetup?.()}
+                data-testid="parent-code-setup-phone"
+              >
+                {setupPhone ? 'Phone set-up: on' : 'Set up my phone'}
+              </button>
+            )}
+            <button type="button" className="piano-parentcode__cancel" onClick={() => onCancel?.()}>
+              {backLabel}
+            </button>
+          </div>
         </section>
         <section className="piano-parentcode__pad" aria-label="Number pad">
           {KEYS.map((digit) => (

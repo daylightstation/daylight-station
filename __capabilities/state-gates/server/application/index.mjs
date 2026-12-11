@@ -10,4 +10,3 @@ export * from "./usecases/index.mjs";
 export { IParentCodeVerifier } from "./ports/IParentCodeVerifier.mjs";
 export { IParentDirectory } from "./ports/IParentDirectory.mjs";
 export { IParentPhoneEnrolments } from "./ports/IParentPhoneEnrolments.mjs";
-export { IParentPhoneApprovals } from "./ports/IParentPhoneApprovals.mjs";

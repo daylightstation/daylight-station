@@ -42,6 +42,16 @@ function makeServer({ status = { parents: ['parent_1'], configured: true, idleMs
         this.granted = true;
         return { ok: true, validUntil: Date.now() + 300_000 };
       }
+      if (path === 'api/v1/state-gates/parent-code/phone') {
+        this.phoneAsks = [...(this.phoneAsks ?? []), body];
+        if (!body.enrol && this.status.phones?.[body.subjectId] !== 'ready') return { ok: false, reason: 'not-enrolled' };
+        return { ok: true, requestId: 'apr-000000000001', expiresAt: Date.now() + 120_000 };
+      }
+      if (path.startsWith('api/v1/state-gates/parent-code/phone/')) {
+        const state = this.phoneAnswer ?? 'pending';
+        if (state === 'open') this.granted = true;
+        return state === 'open' ? { state, validUntil: Date.now() + 300_000 } : { state };
+      }
       if (path === 'api/v1/state-gates/parent-code/renew') return { ok: true, validUntil: Date.now() + 300_000 };
       if (path === 'api/v1/state-gates/parent-code/lock') { this.granted = false; return { ok: true }; }
       if (path.startsWith('api/v1/entitlements?')) {
@@ -205,5 +215,63 @@ describe('a parent profile on the open piano kiosk needs the parent code', () =>
     const renewals = server.calls.filter((c) => c.path === 'api/v1/state-gates/parent-code/renew').length;
     expect(renewals).toBeGreaterThan(3);
     expect(renewals).toBeLessThanOrEqual(9); // about once a minute of use, never a storm
+  });
+});
+
+describe('the phone as the other way in', () => {
+  const withPhone = (phones) => makeServer({ status: { parents: ['parent_1'], configured: true, idleMs: 300_000, lockedOutUntil: null, phones } });
+
+  it('a parent with a phone set up approves on it; the kiosk waits, then asks the gate', async () => {
+    server = withPhone({ parent_1: 'ready' });
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    act(() => { ctx.setCurrentUser('parent_1'); });
+    fireEvent.click(await screen.findByTestId('parent-code-phone'));
+    await waitFor(() => expect(screen.getByTestId('parent-code-phone').textContent).toMatch(/Waiting for your phone/));
+    expect(server.phoneAsks).toEqual([{ subjectId: 'parent_1', deviceId: 'piano', enrol: false }]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 2_200)); });
+    expect(current()).toBe('child_1');
+
+    server.phoneAnswer = 'open';
+    await waitFor(() => expect(current()).toBe('parent_1'), { timeout: 4_000 });
+    expect(screen.queryByTestId('parent-code-pad')).toBeNull();
+    expect(server.calls.some((c) => c.path.startsWith('api/v1/entitlements?'))).toBe(true);
+    expect(localStorage.getItem('piano:user:test')).toBe('child_1');
+  });
+
+  it('a phone that says no leaves the child, and the code still works', async () => {
+    server = withPhone({ parent_1: 'ready' });
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    act(() => { ctx.setCurrentUser('parent_1'); });
+    server.phoneAnswer = 'refused';
+    fireEvent.click(await screen.findByTestId('parent-code-phone'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Not approved on the phone/), { timeout: 4_000 });
+    expect(current()).toBe('child_1');
+    await typeCode(RIGHT);
+    await waitFor(() => expect(current()).toBe('parent_1'));
+  });
+
+  it('set-up rides on a right code: the phone is asked to enrol only after it', async () => {
+    server = withPhone({ parent_1: 'setup' });
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    act(() => { ctx.setCurrentUser('parent_1'); });
+    expect(screen.queryByTestId('parent-code-phone')).toBeNull();
+    fireEvent.click(await screen.findByTestId('parent-code-setup-phone'));
+    expect(server.phoneAsks).toBeUndefined();
+    await typeCode(RIGHT);
+    await waitFor(() => expect(current()).toBe('parent_1'));
+    await waitFor(() => expect(server.phoneAsks).toEqual([{ subjectId: 'parent_1', deviceId: 'piano', enrol: true }]));
+  });
+
+  it('no phone offered when none can be used', async () => {
+    server = withPhone({ parent_1: 'none' });
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    act(() => { ctx.setCurrentUser('parent_1'); });
+    await screen.findByTestId('parent-code-pad');
+    expect(screen.queryByTestId('parent-code-phone')).toBeNull();
+    expect(screen.queryByTestId('parent-code-setup-phone')).toBeNull();
   });
 });

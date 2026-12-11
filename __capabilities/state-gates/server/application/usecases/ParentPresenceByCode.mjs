@@ -31,7 +31,9 @@ export const PARENT_PRESENCE_MAX_MS = 60 * 60 * 1000;
  * locked like a code's). A phone is enrolled by an `askPhone({enrol: true})`
  * that is allowed only within two minutes of a right code for that parent on
  * that kiosk. Each request is single use, expires with the approval, and is
- * bound to the parent and the kiosk that asked.
+ * bound to the parent and the kiosk that asked. `phone` is
+ * `{raise({subjectId, deviceId}) -> {ok, requestId, expiresAt} | {ok: false, code},
+ * devicesFor(subjectId) -> deviceIds that can sign with a biometric key}`.
  */
 const METHODS = Object.freeze({
   code: Object.freeze({ claimTypeId: PARENT_CODE_CLAIM_TYPE, prefix: 'parent-code', evidence: 'parent-code:totp' }),

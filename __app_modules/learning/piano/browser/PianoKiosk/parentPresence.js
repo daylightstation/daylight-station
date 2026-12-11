@@ -75,6 +75,23 @@ export function renewParentPresence({ subjectId, deviceId }) {
   return DaylightAPI('api/v1/state-gates/parent-code/renew', { subjectId, deviceId }, 'POST');
 }
 
+/** How often the kiosk asks whether the parent's phone has answered. */
+export const PHONE_POLL_MS = 2_000;
+
+/**
+ * Ask the parent's enrolled phone (or, with `enrol`, right after a right code,
+ * set one up). `{ok: true, requestId, expiresAt}` or `{ok: false, reason}`.
+ */
+export function askParentPhone({ subjectId, deviceId, enrol = false }) {
+  return DaylightAPI('api/v1/state-gates/parent-code/phone', { subjectId, deviceId, enrol }, 'POST');
+}
+
+/** `{state: pending|open|refused|expired, validUntil?}` for a request this kiosk made. */
+export function pollParentPhone({ requestId, subjectId, deviceId }) {
+  const query = new URLSearchParams({ subjectId, deviceId }).toString();
+  return DaylightAPI(`api/v1/state-gates/parent-code/phone/${encodeURIComponent(requestId)}?${query}`);
+}
+
 export function lockParentPresence({ subjectId, deviceId, reason }) {
   return DaylightAPI('api/v1/state-gates/parent-code/lock', { subjectId, deviceId, reason }, 'POST');
 }

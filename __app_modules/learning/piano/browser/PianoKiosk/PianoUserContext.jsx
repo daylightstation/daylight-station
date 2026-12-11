@@ -7,9 +7,20 @@ import { KIOSK_DEVICE_ID } from './kioskDeviceIdentity.js';
 import { activitySignal } from './activitySignal.js';
 import ParentCodePad from './ParentCodePad.jsx';
 import {
-  DEFAULT_IDLE_MS, RENEW_EVERY_MS, fetchParentPresenceStatus, lockParentPresence, presenceDeviceId,
-  readAdultProfileDecision, renewParentPresence, requiresParentPresence, submitParentCode,
+  DEFAULT_IDLE_MS, PHONE_POLL_MS, RENEW_EVERY_MS, askParentPhone, fetchParentPresenceStatus, lockParentPresence,
+  pollParentPhone, presenceDeviceId, readAdultProfileDecision, renewParentPresence, requiresParentPresence, submitParentCode,
 } from './parentPresence.js';
+
+/** What the pad says when the phone does not open the profile. */
+function phoneMessage(reason) {
+  return ({
+    'not-enrolled': 'No phone is set up yet. Enter the code.',
+    'already-open': 'Your phone was asked already. Check it.',
+    limit: 'Too many phone asks today. Enter the code.',
+    refused: 'Not approved on the phone. Try again.',
+    expired: 'No answer from the phone. Try again.',
+  })[reason] ?? "Can't reach your phone. Enter the code.";
+}
 
 /**
  * Piano roster + current player.
@@ -52,6 +63,9 @@ export function PianoUserProvider({ pianoId, children }) {
   // A parent waiting on the pad: { id, then }.
   const [pending, setPending] = useState(null);
   const [padState, setPadState] = useState({ busy: false, message: null, tone: 'info', lockedUntil: null });
+  // The phone method: the request this pad is waiting on, and whether the next right code also sets up a phone.
+  const [phoneWait, setPhoneWait] = useState(null);
+  const [setupPhone, setSetupPhone] = useState(false);
   // Who played before the parent, to go back to.
   const previousRef = useRef(null);
   // When this grant was last renewed (kept across the effect re-running on each renewal).
@@ -167,7 +181,13 @@ export function PianoUserProvider({ pianoId, children }) {
     if (needsPresence(id) && !hasGrant(id)) {
       logger.info('piano.parent-code.asked', { id });
       setPadState({ busy: false, message: null, tone: 'info', lockedUntil: presenceStatus?.lockedOutUntil ?? null });
+      setPhoneWait(null);
+      setSetupPhone(false);
       setPending({ id, then });
+      // Fresh phone states (one may have been set up since), without holding the pad.
+      fetchParentPresenceStatus()
+        .then((s) => { if (s && Array.isArray(s.parents)) setPresenceStatus(s); })
+        .catch(() => { /* the loaded status stands */ });
       return false;
     }
     setCurrent((prev) => {
@@ -186,6 +206,21 @@ export function PianoUserProvider({ pianoId, children }) {
       return null;
     });
   }, [deviceId]);
+
+  /** The gate said yes: the parent is current, with a grant held in memory only. */
+  const openFor = useCallback((id, then, validUntil, method) => {
+    lastRenewRef.current = Date.now();
+    setGrant({ id, validUntil, openedAt: lastRenewRef.current });
+    setPending(null);
+    setPhoneWait(null);
+    setPadState({ busy: false, message: null, tone: 'info', lockedUntil: null });
+    setCurrent((prev) => {
+      if (prev && prev !== id && !needsPresence(prev)) previousRef.current = prev;
+      return id;
+    });
+    logger.info('piano.parent-code.opened', { id, method });
+    then?.();
+  }, [needsPresence, logger]);
 
   const submitCode = useCallback(async (code) => {
     if (!pending) return null;
@@ -206,16 +241,13 @@ export function PianoUserProvider({ pianoId, children }) {
         logger.warn('piano.parent-code.gate-closed', { id });
         return 'closed';
       }
-      lastRenewRef.current = Date.now();
-      setGrant({ id, validUntil: decision.validUntil ?? result.validUntil, openedAt: lastRenewRef.current });
-      setPending(null);
-      setPadState({ busy: false, message: null, tone: 'info', lockedUntil: null });
-      setCurrent((prev) => {
-        if (prev && prev !== id && !needsPresence(prev)) previousRef.current = prev;
-        return id;
-      });
-      logger.info('piano.parent-code.opened', { id });
-      then?.();
+      openFor(id, then, decision.validUntil ?? result.validUntil, 'code');
+      if (setupPhone) {
+        // A right code just now is what lets this parent's phone be enrolled; they approve it on the phone.
+        askParentPhone({ subjectId: id, deviceId, enrol: true })
+          .then((asked) => logger.info('piano.parent-code.phone-setup', { id, ok: asked?.ok === true, reason: asked?.reason ?? null }))
+          .catch((error) => logger.warn('piano.parent-code.phone-setup-failed', { id, status: error?.status ?? null }));
+      }
       return 'open';
     } catch (error) {
       const message = error?.status === 403
@@ -225,12 +257,64 @@ export function PianoUserProvider({ pianoId, children }) {
       logger.warn('piano.parent-code.check-failed', { id, status: error?.status ?? null, error: error?.message ?? String(error) });
       return 'error';
     }
-  }, [pending, deviceId, needsPresence, logger]);
+  }, [pending, deviceId, openFor, setupPhone, logger]);
 
   const cancelPad = useCallback(() => {
     if (pending) logger.info('piano.parent-code.cancelled', { id: pending.id });
     setPending(null);
+    setPhoneWait(null);
+    setSetupPhone(false);
   }, [pending, logger]);
+
+  const askPhone = useCallback(async () => {
+    if (!pending || phoneWait) return;
+    const { id } = pending;
+    setPadState((s) => ({ ...s, message: 'Asking your phone…', tone: 'info' }));
+    try {
+      const asked = await askParentPhone({ subjectId: id, deviceId });
+      if (!asked?.ok) {
+        setPadState((s) => ({ ...s, message: phoneMessage(asked?.reason), tone: 'error' }));
+        logger.info('piano.parent-code.phone-refused', { id, reason: asked?.reason ?? 'unknown' });
+        return;
+      }
+      setPhoneWait({ id, requestId: asked.requestId });
+      setPadState((s) => ({ ...s, message: 'Check your phone.', tone: 'info' }));
+      logger.info('piano.parent-code.phone-asked', { id });
+    } catch (error) {
+      setPadState((s) => ({ ...s, message: phoneMessage(null), tone: 'error' }));
+      logger.warn('piano.parent-code.phone-failed', { id, status: error?.status ?? null, error: error?.message ?? String(error) });
+    }
+  }, [pending, phoneWait, deviceId, logger]);
+
+  // Waiting on the phone: poll until it answers; a yes still goes through the gate.
+  useEffect(() => {
+    if (!phoneWait || !pending || pending.id !== phoneWait.id) return undefined;
+    let cancelled = false;
+    const { id, requestId } = phoneWait;
+    const { then } = pending;
+    const stop = (reason) => {
+      setPhoneWait(null);
+      setPadState((s) => ({ ...s, message: phoneMessage(reason), tone: 'error' }));
+      logger.info('piano.parent-code.phone-ended', { id, reason });
+    };
+    const timer = setInterval(async () => {
+      let answer;
+      try {
+        answer = await pollParentPhone({ requestId, subjectId: id, deviceId });
+      } catch {
+        if (!cancelled) { clearInterval(timer); stop(null); }
+        return;
+      }
+      if (cancelled || answer?.state === 'pending') return;
+      clearInterval(timer);
+      if (answer?.state !== 'open') { stop(answer?.state ?? null); return; }
+      const decision = await readAdultProfileDecision({ subjectId: id, deviceId }).catch(() => null);
+      if (cancelled) return;
+      if (!decision) { stop(null); return; }
+      openFor(id, then, decision.validUntil ?? answer.validUntil, 'phone');
+    }, PHONE_POLL_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [phoneWait, pending, deviceId, openFor, logger]);
 
   // While a parent is current: renew on use, lock after idleMs without any, and
   // let go the moment the server's window ends.
@@ -295,6 +379,11 @@ export function PianoUserProvider({ pianoId, children }) {
         lockedUntil={padState.lockedUntil}
         onSubmit={submitCode}
         onCancel={cancelPad}
+        phone={(pending && presenceStatus?.phones?.[pending.id]) || 'none'}
+        phoneWaiting={!!phoneWait}
+        setupPhone={setupPhone}
+        onAskPhone={askPhone}
+        onToggleSetup={() => setSetupPhone((on) => !on)}
       />
     </PianoUserContext.Provider>
   );
