@@ -724,6 +724,18 @@ A resolve request with `video: true` asks the unfiltered queue directly and keep
 (Phase B passes it from the library kind). Known gap until then: a show whose audio-only
 answer has extras but not the episodes plays only the extras. The saved queue keeps each
 item's `vd` and `mime`, so a restored HLS item still plays and is still known to be video.
+**A restored item is the same item** (`QualityFields`, phone 361): the saved queue also keeps
+the quality it played at (`q`, absent for Auto), its quality request and rungs (`qr`, `qo`),
+the answer's own address, MIME and stream flag (`au`, `am`, `as`) and a stream request
+without its session (`sr`). A restored video at Audio only or a rung is planned again from
+the answer at a fresh stream session, so it comes back a video, at its quality, as HLS, with
+Quality still offered. With no MIME at all, a stream address says its own
+(`QualityRequests.mimeForUrl`): the neutral route at a rung or Audio only and a Plex
+transcode (`start.m3u8`, `start.mpd`) play as HLS or DASH, never progressive; an address
+that may be a file (Auto, a proxied file, an audio rendition) is left to the player.
+A play asked as video that home answers with no video (its audio-only profile) is logged
+"asked as video, answered with sound only" (`TrackAnswer.videoLost`), and `player.play-here`
+carries the video flag.
 Kept collections and the car's lists never take video items. A car controller that asks to play a video is
 refused (`no_video_in_car`). A video already in the phone's own queue is not removed when a car connects.
 
@@ -1969,9 +1981,11 @@ and the screen remote.
   connection that comes back keeps the timer).
   Over its last minute the volume fades to 10%, then it pauses and the volume returns.
 - **Playback errors** (this phone's streamed items; `PlaybackRecovery`). Two causes, two
-  answers. Home not reachable (connection failed or timed out, a 5xx, 401, 403, 408 or
-  429): the player stays on the item at its position, Now playing's status line reads
-  "Lost connection to home · will resume", and the item is prepared again after 2, 5, 10
+  answers. Home not reachable (connection failed or timed out), or home answering a 5xx,
+  401, 403, 408 or 429: the player stays on the item at its position, Now playing's status
+  line reads "Lost connection to home · will resume" when nothing came back, or "Home
+  couldn't send this · trying again" when home answered with an HTTP status (it is there;
+  phone 361 said Lost connection for a 502 home sent), and the item is prepared again after 2, 5, 10
   and 30 s, then every 30 s while the session lives; it plays on where it was if it was
   playing. The item itself will not play (a decode or format error, a 404 or 410 for it):
   the player skips to the next item, at most 3 in a row, then stops on the item with
@@ -1979,7 +1993,9 @@ and the screen remote.
   resets the count. A paused item or the last one is not skipped past ("This item won't
   play"). A kept item plays from the phone, so its errors are never read as a lost
   connection (a damaged kept file: see Keep, "Whole, or not ready"). Each error is logged
-  as `player error <code> -> SKIP|HOLD|STOP`.
+  as `player error <code> -> SKIP|HOLD|STOP`. A video at any quality (Audio only too), or
+  an item with rungs, takes the video path instead (`PlaybackRecovery.videoPath`: the
+  service's `onVideoError`, its waits and retry), never this one.
 - **Crossfade between songs** (⋮ → Crossfade, this phone only; `CrossfadeEngine`, rules in
   `Crossfade`). Off, 2, 4, 6, 8 or 12 s; the person's choice is kept on the phone
   (`daylight.player` prefs) and wins over the household default `media.crossfadeSec` (4).
@@ -2874,7 +2890,15 @@ One screen, `BrowseActivity` (not exported), in three modes:
   `POST /api/v1/playback-settings/choice`, scope `collection`); the next episode of the course starts
   at it. The fullscreen settings button ("Settings: quality, speed") opens the same ⋮ sheet.
 - **Audio only** plays the video's sound (the stream route's `quality=audio`) with the art: no picture
-  surface, no picture-in-picture, and fullscreen ends. The queue still treats it as a video.
+  surface, no picture-in-picture, and fullscreen ends. The queue still treats it as a video, and so
+  does Now playing: the video face (Queue, Speed, Quality, More; ±10; no format line, lyrics or
+  repeat), with the art at its own shape under the header and no empty band above it
+  (`VideoLayout.frameGravity(video, artOnly)`). A restart keeps it at Audio only (`QualityFields`).
+- **A course episode never wears music's face** (`MediaKind.faceOf`). An item that names its show
+  (`ShowContext`) takes the course face even when it plays as its audio rendition (home's
+  audio-only profile): speed and ±10, no lyrics, repeat or "AAC · 131 kbps" line. Resume on this
+  phone asks for it as video whenever it names its show (`ScreenOff.resumesAsVideo`), since a
+  screen at Audio only may report no video format.
 - **The quality badge.** Beside the time left, when the video plays below the best it announced: the
   decoded frame's rung ("240p"), "Audio only", "720p · cellular" when the metered ceiling holds it, and
   "480p ↓" after an automatic step down. Nothing at its best (a 720p item playing 720p). A tap opens the
