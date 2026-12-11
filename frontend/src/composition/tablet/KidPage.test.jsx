@@ -28,19 +28,19 @@ function at(path) {
 }
 
 describe("a child's page on the tablet", () => {
-  it("shows their name, today's school work and a chess board they can play", async () => {
+  it("shows their name and today's school work, and no chess to play alone", async () => {
     at('/tablet/kid/kid-a');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Kid A' })).toBeTruthy());
     expect(screen.getByText('1 of 2 done today')).toBeTruthy();
     expect(screen.getByText('done today')).toBeTruthy();
     expect(screen.getByText('Chapter 3')).toBeTruthy();
-    expect(screen.getByLabelText('Chess board')).toBeTruthy();
-    expect(screen.getByText('Your move')).toBeTruthy();
+    expect(screen.queryByLabelText('Chess board')).toBeNull();
+    expect(screen.queryByText('Your move')).toBeNull();
   });
 
-  it('says so when school work cannot be read, and still offers chess', async () => {
+  it('says so when school work cannot be read, and offers no chess', async () => {
     at('/tablet/kid/kid-b');
     expect(screen.getByText('School work is not available right now.')).toBeTruthy();
-    expect(screen.getByLabelText('Chess board')).toBeTruthy();
+    expect(screen.queryByLabelText('Chess board')).toBeNull();
   });
 });

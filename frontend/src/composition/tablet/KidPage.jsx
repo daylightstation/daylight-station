@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import ProfileAvatar from '../../lib/identity/ProfileAvatar.jsx';
 import { TodaySections, useTodaySections } from '../../../../__app_modules/learning/school/browser/today.mjs';
-import ChessPartner from '../../../../__app_modules/games/chess/browser/ChessPartner.jsx';
 import './KidPage.scss';
 
 /** The household roster entry for this id, or null while it loads or when it is not there. */
@@ -33,7 +32,8 @@ function SchoolToday({ userId }) {
 
 /**
  * One child's page on the tablet, opened by a tap on their photo panel on the
- * locked home: their school work for today and a chess game against the device.
+ * locked home: their school work for today. No game here: chess on the tablet is only
+ * ever partnered (a player at the piano), and only once the day's school work is done.
  * Back or two idle minutes close it (the tablet's page window).
  */
 export default function KidPage({ fetchImpl = globalThis.fetch?.bind(globalThis) }) {
@@ -48,9 +48,6 @@ export default function KidPage({ fetchImpl = globalThis.fetch?.bind(globalThis)
       </header>
       <section className="tablet-kid__school" aria-label="School">
         <SchoolToday userId={userId} />
-      </section>
-      <section className="tablet-kid__chess">
-        <ChessPartner userId={userId} />
       </section>
     </main>
   );
