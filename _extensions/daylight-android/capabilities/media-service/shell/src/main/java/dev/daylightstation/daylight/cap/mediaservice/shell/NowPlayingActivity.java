@@ -5586,6 +5586,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         padToggle.setImageTintList(ColorStateList.valueOf(theme.ink));
         padToggle.setBackground(theme.pressable(DaylightTheme.round(0x00000000, dp(24))));
         padToggle.setContentDescription(padShown ? "Show the player" : "Show the D-pad for " + targetName);
+        if (homeKey != null) homeKey.setContentDescription("Home on " + TargetPicker.shortNameOf(knownTargets(), target));
         if (deviceBox != null && volumeDownButton != null) {
             boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
             boolean vol = chrome && NowPlayingFrame.volumeButtons(zoneControls().volume, padShown);
@@ -6720,8 +6721,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         int ok = ring * 40 / 100;
         wheel.addView(okKey(), new android.widget.FrameLayout.LayoutParams(ok, ok, Gravity.CENTER));
 
-        // Back outside the ring on the left, where a remote keeps it; the same width kept empty on the right, so
-        // the ring is centred. The switch under the rail is the way back to the player.
+        // Back outside the ring on the left, where a remote keeps it; Home the same size on the right, so the ring
+        // is centred. The switch under the rail is the way back to the player.
         LinearLayout keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
         int side = dp(52);
@@ -6730,7 +6731,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams wheelLp = new LinearLayout.LayoutParams(ring, ring);
         wheelLp.setMargins(dp(Space.L), 0, dp(Space.L), 0);
         keys.addView(wheel, wheelLp);
-        keys.addView(new View(this), new LinearLayout.LayoutParams(side, side));
+        keys.addView(homePadKey(), new LinearLayout.LayoutParams(side, side));
         box.addView(keys, new LinearLayout.LayoutParams(-2, -2));
         return box;
     }
@@ -6784,6 +6785,22 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         b.setOnClickListener(v -> { tick(v); press("escape", null); });
         return b;
     }
+
+    /** Home: the screen's own home, the same key as Back (padSurfaces styles it), one press, no repeat. */
+    private View homePadKey() {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(R.drawable.daylight_np_home);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(18), dp(18), dp(18), dp(18));
+        b.setContentDescription("Home on " + TargetPicker.shortNameOf(knownTargets(), target));
+        UiTelemetry.tag(b, "device.pad.home");
+        padSurfaces.add(b);
+        homeKey = b;
+        b.setOnClickListener(v -> { tick(v); press("home", null); });
+        return b;
+    }
+
+    private ImageButton homeKey;
 
     private View okKey() {
         okKey = new TextView(this);

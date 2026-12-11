@@ -1655,10 +1655,12 @@ with a screen's D-pad up, **Vol −** and **Vol +**; the status line; and the **
   picture-in-picture window; the queue and the text stage take the deck and with it the zone,
   so opening them puts the zone back to the player.
 - **The D-pad.** The pad is one ring, as on a TV remote: up, down, left and right on its rim and
-  OK in the middle; Back is outside it on the left (the same width is kept empty on the right).
-  A press's answer is said on the status line. These are the keys the screen's input route takes (`ScreenRemote` `input`:
-  `navigate`, `select`, `escape`); Home, the colour keys and a screen's input are not on the
-  pad, because that route does not take them and no target lists them.
+  OK in the middle; Back is outside it on the left and **Home** (a house, the same size, style and
+  tick) on the right (phone 371). A press's answer is said on the status line. These are the keys
+  the screen's input route takes (`ScreenRemote` `input`: `navigate`, `select`, `escape`, and
+  `home`, which the screen side takes in a separate change).
+  TalkBack: "Home on <screen's short name>"; telemetry `device.pad.home`. The colour keys and a
+  screen's input are not on the pad.
 
 There is no separate remote-control mode, no **Browse on <screen>** row on the idle panel and
 no **Play on** button in the icon row any more. The idle panel's own rows (**Play on another

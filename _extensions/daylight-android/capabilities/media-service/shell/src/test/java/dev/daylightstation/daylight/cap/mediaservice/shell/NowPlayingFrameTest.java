@@ -202,6 +202,19 @@ public class NowPlayingFrameTest {
         assertEquals("Track 3", NowPlayingFrame.musicContext("", 3, 0));
     }
 
+    /** The D-pad's keys: Back on the left, the wheel in the centre, Home on the right (no empty spacer). */
+    @Test public void thePadHasBackWheelHome() throws Exception {
+        String src = activity();
+        int b = src.indexOf("keys.addView(backPadKey()"), w = src.indexOf("keys.addView(wheel"), h = src.indexOf("keys.addView(homePadKey()");
+        assertTrue(b > 0 && w > b && h > w);
+        assertFalse("no spacer where Home goes", src.contains("keys.addView(new View(this)"));
+        int at = src.indexOf("private View homePadKey()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue(body.contains("press(\"home\", null)"));
+        assertTrue(body.contains("\"device.pad.home\""));
+        assertTrue(body.contains("tick(v)"));
+    }
+
     /** No marquee anywhere on Now playing: a title is two lines at most with an ellipsis (phone 371). */
     @Test public void noMarquee() throws Exception {
         String src = activity();
