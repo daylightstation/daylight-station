@@ -327,6 +327,23 @@ export class ProxyService {
         // Stop watching the client once the upstream body is fully delivered.
         proxyRes.once('end', () => res.removeListener('close', onClientClose));
 
+        // A stream session released while this fetch was in flight is gone: answer as
+        // the entry check would (410), not with retries that end in a 503.
+        if (statusCode >= 400 && !res.headersSent) {
+          const gone = adapter.answerWithoutUpstream?.(path);
+          if (gone) {
+            proxyRes.resume();
+            res.removeListener('close', onClientClose);
+            this.#logger.info?.('proxy.answered-without-upstream', {
+              service: serviceName, status: gone.status, reason: gone.body?.reason ?? null, attempt, upstreamStatus: statusCode,
+            });
+            res.writeHead(gone.status, { 'content-type': 'application/json', ...(gone.headers || {}) });
+            res.end(JSON.stringify(gone.body ?? {}));
+            resolve();
+            return;
+          }
+        }
+
         // Check if should retry
         const shouldRetry = adapter.shouldRetry?.(statusCode, attempt, path) ??
           (statusCode >= 500 || statusCode === 429);

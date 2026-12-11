@@ -42,17 +42,18 @@ describe('ProxyService — released stream sessions', () => {
     await close(upstream);
   });
 
-  async function start() {
+  async function start({ status = 200, released = new Set([RELEASED]), onHit = () => {} } = {}) {
     const hits = [];
     upstream = await listen(http.createServer((req, res) => {
       hits.push(req.url.split('?')[0]);
-      res.writeHead(200, { 'content-type': 'video/mp2t' });
-      res.end('segment');
+      onHit(hits.length);
+      res.writeHead(status, { 'content-type': status === 200 ? 'video/mp2t' : 'text/html' });
+      res.end(status === 200 ? 'segment' : 'not found');
     }));
     const service = new ProxyService({ request: memoryRequest, logger: { debug() {}, warn() {}, error() {}, info() {} } });
     service.register(new FastPlexProxyAdapter(
       { host: `http://127.0.0.1:${upstream.address().port}`, token: 't' },
-      { isReleasedSession: (key) => key === RELEASED },
+      { isReleasedSession: (key) => released.has(key) },
     ));
     const app = express();
     app.use('/api/v1/proxy/plex', service.createMiddleware('plex'));
@@ -73,6 +74,15 @@ describe('ProxyService — released stream sessions', () => {
     const { port, hits } = await start();
     const res = await get(port, `/api/v1/proxy/plex/video/:/transcode/universal/session/${LIVE}/base/00003.ts`);
     expect(res.status).toBe(200);
+    expect(hits).toHaveLength(1);
+  });
+
+  it('a session released while its fetch was retrying answers 410, not 503', async () => {
+    const released = new Set();
+    const { port, hits } = await start({ status: 404, released, onHit: () => released.add(LIVE) });
+    const res = await get(port, `/api/v1/proxy/plex/video/:/transcode/universal/session/${LIVE}/base/00505.ts`);
+    expect(res.status).toBe(410);
+    expect(JSON.parse(res.body)).toMatchObject({ reason: 'stream-session-released' });
     expect(hits).toHaveLength(1);
   });
 });
