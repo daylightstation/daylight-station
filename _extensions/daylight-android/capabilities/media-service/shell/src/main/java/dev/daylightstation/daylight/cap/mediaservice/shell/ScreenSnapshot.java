@@ -51,6 +51,8 @@ final class ScreenSnapshot {
         final String textKind;
         /** A talk: a spoken item with a picture (the screen shows it; the phone does not). */
         final boolean picture;
+        /** The item's place in its series ({@code series}, SeriesLine's JSON) when the snapshot says it; "" otherwise. */
+        String series = "";
 
         /**
          * The id the phone knows this item by: a text item's canonical id (a legacy id on the screen asks its
@@ -218,6 +220,7 @@ final class ScreenSnapshot {
                 made.playlistCount = pl.optInt("count", 0);
             }
             made.share(ShareRef.parse(best.optJSONObject("share") != null ? best.optJSONObject("share") : item.optJSONObject("share")));
+            made.series = seriesOf(best.optJSONObject("series") != null ? best : item);
             entries.add(made);
             if (playing) currentIndex = entries.size() - 1;
         }
@@ -235,6 +238,7 @@ final class ScreenSnapshot {
                     currentItem.optString("thumbnail", ""), seconds(currentItem.opt("duration"), -1),
                     first(currentItem, null, "format"), first(currentItem, null, "channel"), first(currentItem, null, "provider"));
             made.share(ShareRef.parse(currentItem.optJSONObject("share")));
+            made.series = seriesOf(currentItem);
             entries.add(0, made);
             currentIndex = 0;
         }
@@ -332,6 +336,12 @@ final class ScreenSnapshot {
         String v = best == null ? "" : best.optString(key, "");
         if (v.isEmpty() && fallback != null) v = fallback.optString(key, "");
         return v == null || "null".equals(v) ? "" : v;
+    }
+
+    /** An item's series block as SeriesLine's JSON; "" when it has none or one with no episode number. */
+    private static String seriesOf(JSONObject item) {
+        SeriesLine line = item == null ? null : SeriesLine.parse(item.optJSONObject("series"));
+        return line == null ? "" : line.json();
     }
 
     private static String originName(JSONObject meta) {

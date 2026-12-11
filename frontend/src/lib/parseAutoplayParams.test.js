@@ -71,3 +71,14 @@ describe('a malformed key is never content', () => {
     expect(parseAutoplayParams('?hymn=198', AUTOPLAY_ACTIONS)).toMatchObject({ play: { contentId: 'hymn:198' } });
   });
 });
+
+describe('a hand-off from the phone (position and speed)', () => {
+  it('startItem, startSeconds and playbackRate ride on the queue op, never as content', () => {
+    expect(parseAutoplayParams('?queue=plex%3A226458&startItem=plex%3A643870&startSeconds=978.4&playbackRate=2&dispatchId=d', AUTOPLAY_ACTIONS))
+      .toEqual({ queue: { contentId: 'plex:226458', startItem: 'plex:643870', startSeconds: '978.4', playbackRate: '2' } });
+    expect(parseAutoplayParams('?play=plex%3A643870&startSeconds=978&playbackRate=2&dispatchId=d', AUTOPLAY_ACTIONS))
+      .toEqual({ queueOp: { op: 'play-now', contentId: 'plex:643870', commandId: 'd', startSeconds: '978', playbackRate: '2' } });
+    expect(parseAutoplayParams('?play=plex%3A643870&startSeconds=978&paused=1&dispatchId=d', AUTOPLAY_ACTIONS))
+      .toEqual({ queueOp: { op: 'play-now', contentId: 'plex:643870', commandId: 'd', startSeconds: '978', paused: true } });
+  });
+});

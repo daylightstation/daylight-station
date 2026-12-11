@@ -12,6 +12,8 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
  *       dimmed and a tap says there is nothing to shuffle (never a missing or a dead control).</li>
  *   <li>A target that refuses shuffle (a hub speaker's {@code config.locked}) keeps it dimmed, and a tap
  *       says why.</li>
+ *   <li>An episode (an item with a show or series context: a course, a show) is watched in order: no
+ *       shuffle at all, on this phone or a screen. A queue shuffled by mistake loses the course's order.</li>
  * </ul>
  */
 final class ShuffleControl {
@@ -31,6 +33,7 @@ final class ShuffleControl {
     }
 
     /**
+     * @param episode   the item has a show or series context (ContextBlock.episode): it is never shuffled
      * @param screen    the target is a screen (a TV), not this phone or a speaker
      * @param jumps     the item seeks and has speed (a video, a book, a talk: MediaKind.controls)
      * @param hasItem   something is loaded
@@ -38,8 +41,8 @@ final class ShuffleControl {
      * @param locked    the target refuses shuffle (config.locked)
      * @param available the player offers the shuffle command
      */
-    static ShuffleControl of(boolean screen, boolean jumps, boolean hasItem, int items, boolean locked, boolean available) {
-        Slot slot = !jumps ? Slot.SHUFFLE : screen ? Slot.BESIDE_SPEED : Slot.NONE;
+    static ShuffleControl of(boolean episode, boolean screen, boolean jumps, boolean hasItem, int items, boolean locked, boolean available) {
+        Slot slot = episode ? Slot.NONE : !jumps ? Slot.SHUFFLE : screen ? Slot.BESIDE_SPEED : Slot.NONE;
         if (slot == Slot.NONE || !hasItem) return new ShuffleControl(slot, false, Why.NONE);
         if (locked) return new ShuffleControl(slot, false, Why.LOCKED);
         if (screen && items <= 1) return new ShuffleControl(slot, false, Why.ONE_ITEM);

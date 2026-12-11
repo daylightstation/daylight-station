@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { queueStartIndex, queueRequestQuery } from './queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './queueStart.js';
 
 describe('queueStartIndex', () => {
   it('is the answer startIndex when it is inside the queue', () => {
@@ -23,5 +23,59 @@ describe('queueRequestQuery', () => {
     expect(queueRequestQuery()).toBe('');
     expect(queueRequestQuery({ startItem: '  ' })).toBe('');
     expect(queueRequestQuery({ shuffle: true })).toBe('?shuffle=true');
+  });
+});
+
+describe('loadStartOf', () => {
+  it('reads a hand-off position and speed from a load (numbers or query strings)', () => {
+    expect(loadStartOf({ startSeconds: '978.4', playbackRate: '2' })).toEqual({ startSeconds: 978.4, playbackRate: 2, paused: false });
+    expect(loadStartOf({ startSeconds: 0, playbackRate: 1.25 })).toEqual({ startSeconds: 0, playbackRate: 1.25, paused: false });
+  });
+  it('reads a paused hand-off', () => {
+    expect(loadStartOf({ paused: '1' }).paused).toBe(true);
+    expect(loadStartOf({ paused: true }).paused).toBe(true);
+    expect(loadStartOf({ paused: '0' }).paused).toBe(false);
+  });
+  it('drops what is missing or out of range', () => {
+    const none = { startSeconds: null, playbackRate: null, paused: false };
+    expect(loadStartOf({})).toEqual(none);
+    expect(loadStartOf(null)).toEqual(none);
+    expect(loadStartOf({ startSeconds: '-3', playbackRate: '9' })).toEqual(none);
+    expect(loadStartOf({ startSeconds: 'abc', playbackRate: '0' })).toEqual(none);
+    expect(loadStartOf({ startSeconds: '', playbackRate: '' })).toEqual(none);
+    // The settings layer's range, 0.5 to 3.
+    expect(loadStartOf({ playbackRate: '0.25' }).playbackRate).toBeNull();
+    expect(loadStartOf({ playbackRate: '3.5' }).playbackRate).toBeNull();
+    expect(loadStartOf({ playbackRate: '3' }).playbackRate).toBe(3);
+  });
+});
+
+describe('withLoadStart', () => {
+  const items = [{ contentId: 'plex:1' }, { contentId: 'plex:2' }, { contentId: 'plex:3' }];
+
+  it('starts the start item at the hand-off position and pins its speed', () => {
+    const out = withLoadStart(items, 1, { startItem: 'plex:2', startSeconds: 978, playbackRate: 2 });
+    expect(out[1]).toEqual({ contentId: 'plex:2', seconds: 978, resume: false, loadPlaybackRate: 2 });
+    expect(out[0]).toBe(items[0]);
+    expect(out[2]).toBe(items[2]);
+    expect(items[1]).toEqual({ contentId: 'plex:2' });
+  });
+  it('only the start item gets the position: the rest start where they would', () => {
+    const out = withLoadStart(items, 0, { startSeconds: 30, playbackRate: null });
+    expect(out[0]).toEqual({ contentId: 'plex:1', seconds: 30, resume: false });
+    expect(out[1]).toBe(items[1]);
+  });
+  it('a speed alone leaves the position to the item', () => {
+    const out = withLoadStart(items, 0, { startSeconds: null, playbackRate: 1.5 });
+    expect(out[0]).toEqual({ contentId: 'plex:1', loadPlaybackRate: 1.5 });
+  });
+  it('a paused hand-off holds the start item paused there', () => {
+    const out = withLoadStart(items, 0, { startSeconds: 30, playbackRate: 2, paused: true });
+    expect(out[0]).toEqual({ contentId: 'plex:1', seconds: 30, resume: false, loadPlaybackRate: 2, loadPaused: true });
+  });
+  it('changes nothing when the start item is not the one named, or nothing was asked', () => {
+    expect(withLoadStart(items, 0, { startItem: 'plex:2', startSeconds: 5, playbackRate: 2 })).toBe(items);
+    expect(withLoadStart(items, 0, { startSeconds: null, playbackRate: null })).toBe(items);
+    expect(withLoadStart([], 0, { startSeconds: 5, playbackRate: 2 })).toEqual([]);
   });
 });

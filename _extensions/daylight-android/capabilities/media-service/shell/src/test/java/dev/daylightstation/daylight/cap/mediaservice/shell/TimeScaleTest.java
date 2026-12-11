@@ -153,4 +153,28 @@ public class TimeScaleTest {
         assertEquals("5:00", m.get(0).label);
         assertTrue(TimeScale.restLabels(30 * TimeScale.S, 900, 60, 90).isEmpty());
     }
+
+    /** The resting axis (the approved frame): "0:00" and the length at its ends, a tick under every label between. */
+    @Test public void theRestingAxisHasItsEndsAndATickUnderEveryLabel() {
+        long length = 24 * TimeScale.M + 31 * TimeScale.S;
+        TimeScale.Axis a = TimeScale.restAxis(length, 900, 60, text -> text.length() * 10f);
+        assertEquals("0:00", a.start);
+        assertEquals("24:31", a.end);
+        assertEquals(4, a.labels.size());
+        assertEquals("5:00", a.labels.get(0).label);
+        assertEquals("20:00", a.labels.get(3).label);
+        assertEquals("one tick per label, at the label", a.labels.size(), a.ticks.size());
+        for (int i = 0; i < a.labels.size(); i++) assertEquals(a.labels.get(i).x, a.ticks.get(i), 0.0001f);
+    }
+
+    @Test public void anHourOrMoreSaysItsLengthWithHours() {
+        TimeScale.Axis a = TimeScale.restAxis(2 * TimeScale.H + 5 * TimeScale.M, 900, 60, text -> text.length() * 10f);
+        assertEquals("2:05:00", a.end);
+        assertEquals(a.labels.size(), a.ticks.size());
+    }
+
+    @Test public void aShortClipHasNoAxis() {
+        assertTrue(TimeScale.restAxis(30 * TimeScale.S, 900, 60, text -> 10f).isEmpty());
+        assertTrue(TimeScale.restAxis(0, 900, 60, text -> 10f).isEmpty());
+    }
 }

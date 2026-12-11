@@ -49,6 +49,31 @@ final class ScreenCommands {
     }
 
     /**
+     * A speed as a screen is sent it: the settings layer's range (0.5 to 3, {@link LongForm#MIN_SPEED}),
+     * on 0.05 steps. One rule for a speed change and a hand-off alike.
+     */
+    static double screenSpeed(float speed) {
+        return Math.round(Math.max(LongForm.MIN_SPEED, Math.min(LongForm.MAX_SPEED, speed)) * 20) / 20.0;
+    }
+
+    /**
+     * A hand-off's load with what the phone was doing: {@code startSeconds}, where it was in the
+     * item (tenths; none at the start or when unknown, so the item starts as it would),
+     * {@code playbackRate}, its live speed ({@link #screenSpeed}), so a speed set on the phone
+     * carries over (1.0 too: the phone's own choice, over any default the screen has), and
+     * {@code paused} when the phone was paused: the screen holds the item paused there.
+     */
+    static JSONObject handedOff(JSONObject load, long positionMs, float speed, boolean paused) {
+        JSONObject o = load;
+        if (paused) o = with(o, "paused", true);
+        if (positionMs > 0) o = with(o, "startSeconds", Math.round(positionMs / 100.0) / 10.0);
+        if (Float.isFinite(speed) && speed > 0) {
+            o = with(o, "playbackRate", screenSpeed(speed));
+        }
+        return o;
+    }
+
+    /**
      * SimpleBasePlayer turns every seek-like call into (target index, position, the
      * command that asked). The command says what was meant; the index is only used to
      * pick the queue entry for a jump, from the ids as they were shown.
@@ -123,9 +148,9 @@ final class ScreenCommands {
         return with(base(device, "repeat"), "mode", word);
     }
 
-    /** Playback speed on the screen: {@code transport} action {@code rate}, 0.5 to 2.0 in steps of 0.05. */
+    /** Playback speed on the screen: {@code transport} action {@code rate}, {@link #screenSpeed}. */
     static JSONObject rate(String device, float value) {
-        return transport(device, "rate", Math.max(0.5, Math.min(2.0, Math.round(value * 20) / 20.0)));
+        return transport(device, "rate", screenSpeed(value));
     }
 
     static JSONObject volume(String device, int level) {

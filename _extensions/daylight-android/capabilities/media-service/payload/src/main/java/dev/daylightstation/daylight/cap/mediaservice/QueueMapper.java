@@ -71,6 +71,8 @@ final class QueueMapper {
         if (resumeMs(item) > 0) t.lastPlayedAtMs = lastPlayedAtMs(item);
         // An episode's place in its series: the player's series line (spec S6).
         t.series = Series.of(item);
+        // Its show and season: Now playing's chips open them.
+        t.context = Series.context(item);
         qualityOptions(t, item.optJSONArray("qualityOptions"));
         return t;
     }

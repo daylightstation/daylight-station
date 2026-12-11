@@ -108,27 +108,37 @@ describe('PlexAdapter.mintStream — the neutral request', () => {
 });
 
 describe('PlexAdapter.mintStream — audio only', () => {
-  it('a video plays its sound alone as HLS from Plex\'s music transcoder', async () => {
+  it('a video plays its sound alone: the video transcoder told to send no video', async () => {
     const { plex, decisions } = plexWith();
     const result = await plex.mintStream('42', { quality: 'audio', session: 'phone-1', streamSessionId: 'abcd-1234-efgh' });
     expect(result).toMatchObject({ kind: 'found', deliveredQuality: 'audio', streamSessionId: 'abcd-1234-efgh' });
     const url = new URL(result.url, 'http://x');
-    expect(url.pathname).toBe('/api/v1/proxy/plex/music/:/transcode/universal/start.m3u8');
+    // The music transcoder still sends a video item's video (2026-12-10, plex:643870):
+    // the item's own kind picks the profile, so only a video target with no video codec works.
+    expect(url.pathname).toBe('/api/v1/proxy/plex/video/:/transcode/universal/start.m3u8');
     const q = url.searchParams;
     expect(q.get('path')).toBe('/library/metadata/42');
     expect(q.get('protocol')).toBe('hls');
     expect(q.get('directStreamAudio')).toBe('0');
     expect(q.get('X-Plex-Session-Identifier')).toBe('abcd-1234-efgh');
     expect(q.get('X-Plex-Client-Identifier')).toBe('phone-1-audio');
+    // Generic has no HLS target of its own, so the one below is the only one Plex can pick.
+    expect(q.get('X-Plex-Client-Profile-Name')).toBe('Generic');
+    const extra = q.get('X-Plex-Client-Profile-Extra');
+    expect(extra).toContain('add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=&audioCodec=aac)');
+    expect(extra).toContain('add-limitation(scope=videoAudioCodec&scopeName=aac&type=upperBound&name=audio.bitrate&value=128)');
+    expect(extra).toContain('add-limitation(scope=videoAudioCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2)');
+    expect(extra).not.toContain('musicProfile');
     // Content time 0 = stream time 0: never an offset, never video caps.
     expect(q.has('offset')).toBe(false);
     expect(q.has('maxVideoBitrate')).toBe(false);
-    expect(q.get('X-Plex-Client-Profile-Extra')).toContain('audioCodec=aac');
     expect(q.has('X-Plex-Token')).toBe(false);
-    // The decision authorizes the same session on the music endpoint.
+    // The decision authorizes the same session, with the same query, on the same endpoint.
     const decision = decisions.at(-1);
-    expect(decision.pathname).toBe('/music/:/transcode/universal/decision');
+    expect(decision.pathname).toBe('/video/:/transcode/universal/decision');
     expect(decision.searchParams.get('X-Plex-Session-Identifier')).toBe('abcd-1234-efgh');
+    expect(decision.searchParams.get('X-Plex-Client-Profile-Name')).toBe('Generic');
+    expect(decision.searchParams.get('X-Plex-Client-Profile-Extra')).toBe(extra);
   });
 
   it('ignores startSec: the phone seeks after load', async () => {

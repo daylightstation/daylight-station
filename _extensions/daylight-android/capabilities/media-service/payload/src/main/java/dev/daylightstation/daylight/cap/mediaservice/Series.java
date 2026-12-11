@@ -25,6 +25,28 @@ final class Series {
         }
     }
 
+    /**
+     * An episode's show and season as home presents them beside it ({@code showId}, {@code seasonId},
+     * {@code showTitle}, {@code seasonTitle}: a /queue item or a /play answer), for Now playing's chips;
+     * null when it names neither id.
+     */
+    static JSONObject context(JSONObject item) {
+        if (item == null) return null;
+        String show = Json.str(item, "showId"), season = Json.str(item, "seasonId");
+        if (show.isEmpty() && season.isEmpty()) return null;
+        try {
+            JSONObject out = new JSONObject();
+            if (!show.isEmpty()) out.put("showId", show);
+            if (!season.isEmpty()) out.put("seasonId", season);
+            String st = Json.str(item, "showTitle"), et = Json.str(item, "seasonTitle");
+            if (!st.isEmpty()) out.put("showTitle", st);
+            if (!et.isEmpty()) out.put("seasonTitle", et);
+            return out;
+        } catch (JSONException unreadable) {
+            return null;
+        }
+    }
+
     private static JSONObject normal(JSONObject block) throws JSONException {
         JSONObject ep = block.optJSONObject("episode");
         int number = ep == null ? 0 : ep.optInt("number", 0);

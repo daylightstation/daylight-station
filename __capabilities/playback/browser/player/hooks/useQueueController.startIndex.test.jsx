@@ -66,3 +66,30 @@ describe('useQueueController: a show begun at an episode', () => {
     expect(result.current.playQueue[0].contentId).toBe('plex:2');
   });
 });
+
+// A hand-off from the phone (`queue=<course>&startItem=<lecture>&startSeconds=978&playbackRate=2`
+// on a cold screen URL): the lecture starts where the phone was, at the phone's speed;
+// the lectures after it start where they would.
+describe('useQueueController: a hand-off position and speed', () => {
+  const course = [1, 2, 3].map((n) => ({ id: `plex:${n}`, contentId: `plex:${n}`, mediaType: 'dash_video', mediaUrl: `/v/${n}` }));
+
+  it('starts the handed-off item at the position, pins its speed, and leaves the rest', async () => {
+    DaylightAPI.mockClear();
+    DaylightAPI.mockResolvedValueOnce({ items: course, startIndex: 1 });
+    const { result } = renderHook(() => useQueueController({
+      queue: { contentId: 'plex:226458', startItem: 'plex:2', startSeconds: '978', playbackRate: '2' },
+    }));
+    await waitFor(() => expect(result.current.playQueue).toHaveLength(2));
+    expect(result.current.playQueue[0]).toMatchObject({ contentId: 'plex:2', seconds: 978, resume: false, loadPlaybackRate: 2 });
+    expect(result.current.playQueue[1].seconds).toBeUndefined();
+    expect(result.current.playQueue[1].loadPlaybackRate).toBeUndefined();
+  });
+
+  it('one item handed off (play=) starts at the position too', async () => {
+    DaylightAPI.mockClear();
+    DaylightAPI.mockResolvedValueOnce({ items: [course[0]] });
+    const { result } = renderHook(() => useQueueController({ play: { contentId: 'plex:1', startSeconds: 61.5, playbackRate: 1.5 } }));
+    await waitFor(() => expect(result.current.playQueue).toHaveLength(1));
+    expect(result.current.playQueue[0]).toMatchObject({ seconds: 61.5, resume: false, loadPlaybackRate: 1.5 });
+  });
+});

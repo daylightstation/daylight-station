@@ -5,7 +5,7 @@ import { guid } from '../lib/helpers.js';
 import { playbackLog } from '../lib/playbackLogger.js';
 import { shouldEmitTrackChanged } from '../lib/shouldEmitTrackChanged.js';
 import { resolveSourceContentKey } from '../utils/mediaIdentity.js';
-import { queueStartIndex, queueRequestQuery } from '../lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from '../lib/queueStart.js';
 import { shareFromParams, withItemShares } from '@shared-contracts/media/shareRef.mjs';
 
 // Module-level signature cache — survives React remounts for the same content.
@@ -324,13 +324,26 @@ export function useQueueController({ play, queue, clear, shuffle, onError, conte
           // An ordered work (a book) is answered in its own order with the part to
           // start at; a show or music list has no startIndex and starts at 0.
           const startAt = queueStartIndex(response, newQueue.length);
+          // A hand-off's position and speed: the item it was on starts there, at that speed.
+          const loadStart = loadStartOf(sourceObj);
+          const beforeStart = newQueue;
+          newQueue = withLoadStart(newQueue, startAt, { startItem: sourceObj.startItem ?? null, ...loadStart });
+          const handedStart = newQueue !== beforeStart && loadStart.startSeconds != null;
+          if (loadStart.startSeconds != null || loadStart.playbackRate != null || loadStart.paused) {
+            playbackLog('queue-load-start', {
+              contentRef, contentId: newQueue[startAt]?.contentId ?? null,
+              applied: newQueue !== beforeStart, ...loadStart,
+            }, { level: 'info' });
+          }
           startGuid = startAt > 0 ? newQueue[startAt].guid : null;
           if (startGuid) {
             playbackLog('queue-start-index', { contentRef, startIndex: startAt, contentId: newQueue[startAt].contentId }, { level: 'info' });
           }
 
           // Inject pre-warmed DASH URL into the queue item that plays first
-          if (prewarmToken && prewarmContentId && newQueue.length > 0) {
+          // Not when a hand-off set where the item starts: the prewarmed stream was minted
+          // at its saved place, and the item asks /play for one minted where it starts.
+          if (prewarmToken && prewarmContentId && newQueue.length > 0 && !handedStart) {
             const firstItem = newQueue[startAt];
             if (firstItem.contentId === prewarmContentId) {
               try {

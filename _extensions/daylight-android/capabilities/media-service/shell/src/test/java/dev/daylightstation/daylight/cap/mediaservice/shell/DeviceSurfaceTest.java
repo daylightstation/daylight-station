@@ -150,10 +150,10 @@ public class DeviceSurfaceTest {
         assertEquals(Arrays.asList(DeviceSurface.Choice.MOVE, DeviceSurface.Choice.CONTROL), DeviceSurface.switchChoices(false, move));
     }
 
-    @Test public void switchingWithNothingPlayingJustControls() {
-        boolean paused = DeviceSurface.canMove(true, false, false, false);
-        assertFalse(paused);
-        assertEquals(Collections.singletonList(DeviceSurface.Choice.CONTROL), DeviceSurface.switchChoices(false, paused));
+    @Test public void switchingWithNothingHereJustControls() {
+        boolean nothing = DeviceSurface.canMove(true, false, false, false);
+        assertFalse(nothing);
+        assertEquals(Collections.singletonList(DeviceSurface.Choice.CONTROL), DeviceSurface.switchChoices(false, nothing));
         assertFalse("this phone to this phone moves nothing", DeviceSurface.canMove(true, true, true, false));
         assertFalse("a screen to another screen: the hand-off moves only this phone's queue", DeviceSurface.canMove(false, true, false, false));
     }
@@ -168,7 +168,7 @@ public class DeviceSurfaceTest {
         assertTrue(DeviceSurface.switchChoices(true, false).isEmpty());
     }
 
-    @Test public void moveToIsInTheQueueMenuOnlyWhileThisPhonePlays() {
+    @Test public void moveToIsInTheQueueMenuOnlyWhileThisPhoneHasAnItem() {
         assertTrue(DeviceSurface.moveOffered(false, true));
         assertFalse(DeviceSurface.moveOffered(false, false));
         assertFalse(DeviceSurface.moveOffered(true, true));
@@ -178,5 +178,14 @@ public class DeviceSurfaceTest {
         assertTrue(DeviceSurface.scopedSearch(DeviceSurface.Kind.SCREEN));
         assertTrue(DeviceSurface.scopedSearch(DeviceSurface.Kind.SPEAKER));
         assertFalse(DeviceSurface.scopedSearch(DeviceSurface.Kind.PHONE));
+    }
+
+    /** Power lives in ⋮: turning a screen off names it and asks first; turning an off one on does not ask. */
+    @Test public void powerIsAMenuRowAndTurningOffAsks() {
+        assertEquals("Turn off Office Screen\u2026", DeviceSurface.powerRow("Office Screen", "PLAYING_OR_PAUSED"));
+        assertTrue(DeviceSurface.powerAsks("PLAYING_OR_PAUSED"));
+        assertEquals("Turn on Office Screen", DeviceSurface.powerRow("Office Screen", "OFF"));
+        assertFalse(DeviceSurface.powerAsks("NOT_ON"));
+        assertEquals("Turn off Office Screen? Playback stops there.", DeviceSurface.powerOffAsk("Office Screen"));
     }
 }

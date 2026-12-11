@@ -93,6 +93,24 @@ final class DeviceSurface {
         return padUp && padAuto ? Boolean.FALSE : null;
     }
 
+    /**
+     * The ⋮ sheet's power row for a screen (power moved off the bare rail button, 2026-12-10): "Turn on Office
+     * Screen" while it is off or not on, else "Turn off Office Screen…", which asks first (see {@link #powerOffAsk}).
+     */
+    static String powerRow(String name, String reach) {
+        return offReach(reach) ? "Turn on " + name : "Turn off " + name + "\u2026";
+    }
+
+    /** Turning off asks; turning on does not (nothing stops for anyone). */
+    static boolean powerAsks(String reach) { return !offReach(reach); }
+
+    /** The confirmation that names the screen and says what turning it off does. */
+    static String powerOffAsk(String name) {
+        return "Turn off " + name + "? Playback stops there.";
+    }
+
+    private static boolean offReach(String reach) { return "OFF".equals(reach) || "NOT_ON".equals(reach); }
+
     /** What the status line says while a power press is out. */
     static String powerAsking(String name) {
         return "Switching " + name + "…";
@@ -144,11 +162,12 @@ final class DeviceSurface {
     enum Choice { MOVE, CONTROL }
 
     /**
-     * Whether what plays can be moved to the picked target: this phone playing, to a screen or speaker
-     * (QueueVerbs.handOff); or a screen's text item back to this phone (the hand-back, {@code handBackReady}).
+     * Whether what is here can be moved to the picked target: this phone's item, playing or paused, to a
+     * screen or speaker (QueueVerbs.handOff: a paused one stays paused there); or a screen's text item back
+     * to this phone (the hand-back, {@code handBackReady}).
      */
-    static boolean canMove(boolean fromPhone, boolean playingHere, boolean toPhone, boolean handBackReady) {
-        if (fromPhone) return playingHere && !toPhone;
+    static boolean canMove(boolean fromPhone, boolean itemHere, boolean toPhone, boolean handBackReady) {
+        if (fromPhone) return itemHere && !toPhone;
         return toPhone && handBackReady;
     }
 
@@ -161,9 +180,12 @@ final class DeviceSurface {
         return canMove ? Arrays.asList(Choice.MOVE, Choice.CONTROL) : Collections.singletonList(Choice.CONTROL);
     }
 
-    /** The queue's ⋮ offers "Move to…" while this phone plays (the hand-off moves only this phone's queue). */
-    static boolean moveOffered(boolean remote, boolean playingHere) {
-        return !remote && playingHere;
+    /**
+     * The queue's ⋮ offers "Move to…" while this phone has an item, playing or paused (the hand-off
+     * moves only this phone's queue; a paused one stays paused there).
+     */
+    static boolean moveOffered(boolean remote, boolean itemHere) {
+        return !remote && itemHere;
     }
 
     /** The header's search: scoped to the target (a tapped result plays there), or this phone's own search. */

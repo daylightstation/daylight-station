@@ -288,6 +288,8 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
     void pause() { player.pause(); }
     boolean ended() { return player.getPlaybackState() == Player.STATE_ENDED; }
     long position() { return player.getCurrentPosition(); }
+    /** The speed playing now (1.0 when none was set). */
+    float speed() { return player.getPlaybackParameters().speed; }
 
     /** The end card's "Play again": the source from its start, your queued kept. */
     void playAgainFromStart() {

@@ -7,7 +7,7 @@ import { fetchMediaInfo } from '../lib/api.js';
 vi.mock('../lib/api.js', () => ({ fetchMediaInfo: vi.fn() }));
 vi.mock('../renderers/VideoPlayer.jsx', () => ({
   VideoPlayer: ({ media }) => (
-    <output data-testid="video-transport">{media.mediaType}|{media.segment ? `${media.segment.start}-${media.segment.end}` : 'whole'}</output>
+    <output data-testid="video-transport" data-url={media.mediaUrl} data-seconds={media.seconds}>{media.mediaType}|{media.segment ? `${media.segment.start}-${media.segment.end}` : 'whole'}</output>
   ),
 }));
 vi.mock('../renderers/ImageFrame.jsx', () => ({
@@ -49,6 +49,19 @@ describe('SinglePlayer transport descriptor', () => {
     render(<SinglePlayer contentId="plex:50897" clear={vi.fn()} advance={vi.fn()} />);
     await screen.findByTestId('video-transport');
     expect(fetchMediaInfo).toHaveBeenLastCalledWith(expect.objectContaining({ resume: undefined }));
+  });
+
+  // A hand-off from the phone (978 s in): the stream is transcoded from there,
+  // as the server does for its own resume, not from 0 with a seek past its head.
+  it('mints a video stream at an explicit start', async () => {
+    fetchMediaInfo.mockResolvedValue({
+      id: 'plex:643870', contentId: 'plex:643870', mediaUrl: '/api/v1/stream/plex:643870?session=s1', mediaType: 'dash_video', format: 'dash_video',
+    });
+    render(<SinglePlayer contentId="plex:643870" seconds={978} resume={false} clear={vi.fn()} advance={vi.fn()} />);
+    const out = await screen.findByTestId('video-transport');
+    expect(out).toHaveAttribute('data-url', '/api/v1/stream/plex:643870?session=s1&start=978');
+    expect(out).toHaveAttribute('data-seconds', '978');
+    expect(fetchMediaInfo).toHaveBeenLastCalledWith(expect.objectContaining({ resume: false }));
   });
 
   it('keeps identity-less direct embeds on the direct-media bypass', async () => {

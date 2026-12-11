@@ -125,29 +125,34 @@ final class QueueVerbs {
     interface Answered { void on(JSONObject reply); }
 
     /**
-     * Moving from this phone to a screen while this phone plays: the screen gets the source
-     * (its list, else the item playing) and this phone pauses with its queue as it was.
+     * Moving from this phone to a screen: the screen gets the source (its list, else the item
+     * here), at the place and speed it had here, paused there when it was paused here; this
+     * phone pauses with its queue as it was.
      * Returns what was handed (Now playing shows it starting there until the screen has it),
      * or null when nothing was.
      */
     static Handed handOff(Activity activity, String device, PayloadMedia media, Answered answered) {
         QueueController q = QueueController.live();
         if (q == null || q.model().nowEntry() == null) return null;
-        if (!q.isPlaying()) return null;
         MediaItem now = q.model().nowEntry().item;
         String sourceId = q.model().sourceId();
         boolean list = sourceId.startsWith("c:") || (sourceId.startsWith("p:") && sourceId.indexOf('|') > 0);
         String content = screenContent(sourceId, now.mediaId);
         if (content.isEmpty()) return null;
+        // Where it was and how fast: read before the pause, the screen starts there at that speed.
+        long positionMs = q.position();
+        float speed = q.speed();
+        boolean paused = !q.isPlaying();
         q.pause();
         handedItem = now;
-        q.event("queue.handoff", "with", list ? "source" : "item");
+        q.event("queue.handoff", "with", list ? "source" : "item", "paused", paused);
         IO.execute(() -> {
             JSONObject reply = null;
             try {
-                // A list starts at the item playing here, not at its own first item.
-                JSONObject request = ScreenCommands.load(device, list ? "queue" : "play", content, q.model().shuffled(),
-                        list ? BrowseActivity.contentIdOf(now.mediaId) : null);
+                // A list starts at the item playing here, not at its own first item; that item
+                // (or the one item) at the place and speed it was playing here.
+                JSONObject request = ScreenCommands.handedOff(ScreenCommands.load(device, list ? "queue" : "play", content,
+                        q.model().shuffled(), list ? BrowseActivity.contentIdOf(now.mediaId) : null), positionMs, speed, paused);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {

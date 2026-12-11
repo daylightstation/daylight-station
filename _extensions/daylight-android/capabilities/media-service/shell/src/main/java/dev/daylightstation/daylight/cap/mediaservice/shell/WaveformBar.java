@@ -11,8 +11,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
  * The seek bar, drawn as the track's loudness (Plexamp's waveform): one rounded bar per
- * sample, mirrored about the middle, the part already played in the accent and the rest
- * in the track color, with a thin playhead. With no curve (none analysed yet, a screen
+ * sample, mirrored about the middle, the part already played in ink and the rest in the
+ * line grey (never the cover's accent, so it reads whatever the cover), with a thin playhead. With no curve (none analysed yet, a screen
  * that plays video) it is a plain line of the same two colors. Touch and drag to scrub;
  * the listener hears every move and the release. For TalkBack it is a slider that steps
  * 10 s.
@@ -23,8 +23,10 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * shows clock labels ("1:42"), its window's ends, a thin strip of the whole item with the
  * window on it, and the finger's time and its distance from where the press began
  * ("1:42:30 · +0:30"); a light tick is felt on each labelled mark the finger crosses there.
- * At rest: chapter starts as small notches on the line, and faint time notches by the item's
- * length (§12c: hourly from 6 h, half-hourly from 1 h, every 10 min from 20 min).
+ * At rest without chapters: an axis under the line ("0:00", round clock labels, the length) with a
+ * tick on the line under every label (TimeScale.restAxis). With chapters: chapter starts as small
+ * notches on the line, and faint time notches by the item's length (§12c: hourly from 6 h,
+ * half-hourly from 1 h, every 10 min from 20 min).
  */
 final class WaveformBar extends View {
     interface Listener {
@@ -197,7 +199,7 @@ final class WaveformBar extends View {
     /** The room under the bars for the rest labels ("0:30", "1:00"): only for an item long enough to have them, with no chapter marks. */
     private boolean hasRestLabels() { return marks.length == 0 && durationMs >= 60_000; }
 
-    private static final int REST_LABEL_DP = 12;
+    private static final int REST_LABEL_DP = 15;
 
     @Override protected void onMeasure(int w, int h) {
         int bars = Math.round(36 * density) + getPaddingTop() + getPaddingBottom() + (hasRestLabels() ? Math.round(REST_LABEL_DP * density) : 0);
@@ -272,8 +274,8 @@ final class WaveformBar extends View {
             }
         }
         // At rest: faint time notches on the line by the item's length (§12c); a chapter notch
-        // at the same spot wins.
-        if (zoom == null && !scrubbing) {
+        // at the same spot wins. Without chapters the axis below draws its own ticks, one per label.
+        if (zoom == null && !scrubbing && !hasRestLabels()) {
             overview.setColor((rest.getColor() & 0x00ffffff) | 0x80000000);
             float tw = 1f * density;
             // Ticks for the span shown (a chapter, or the file), at round times from its start.
@@ -287,16 +289,23 @@ final class WaveformBar extends View {
             }
         }
         drawScale(c, left, w, top, view);
-        // At rest with no chapters: small dim time labels under the bar at round times; chapter marks stay as they are.
+        // At rest with no chapters: the axis under the bar, "0:00" and the length at its ends, round clock labels
+        // between them, and a tick on the line under every label (TimeScale.restAxis).
         if (zoom == null && !scrubbing && hasRestLabels()) {
-            markText.setColor((rest.getColor() & 0x00ffffff) | 0xb0000000);
-            markText.setTextSize(9 * density);
-            markText.setTextAlign(Paint.Align.CENTER);
-            float reserve = 44 * density;
-            for (TimeScale.Mark m : TimeScale.restLabels(durationMs, w, 40 * density, reserve)) {
-                c.drawText(m.label, left + w * m.x, top + h + 10 * density, markText);
-            }
+            markText.setColor(scaleText.getColor());
+            markText.setTextSize(11 * density);
+            TimeScale.Axis axis = TimeScale.restAxis(durationMs, w, 40 * density, markText::measureText);
+            float base = top + h + 11 * density;
             markText.setTextAlign(Paint.Align.LEFT);
+            c.drawText(axis.start, left, base, markText);
+            markText.setTextAlign(Paint.Align.RIGHT);
+            c.drawText(axis.end, left + w, base, markText);
+            markText.setTextAlign(Paint.Align.CENTER);
+            for (TimeScale.Mark m : axis.labels) c.drawText(m.label, left + w * m.x, base, markText);
+            markText.setTextAlign(Paint.Align.LEFT);
+            overview.setColor((scaleText.getColor() & 0x00ffffff) | 0x99000000);
+            float tw = 1f * density, th = 4f * density;
+            for (float tx : axis.ticks) c.drawRect(left + w * tx - tw / 2f, mid - th, left + w * tx + tw / 2f, mid + th, overview);
         }
         float hw = 1f * density;
         c.drawRoundRect(x - hw, top, x + hw, top + h, hw, hw, head);

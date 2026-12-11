@@ -40,6 +40,8 @@ final class TrackAnswer {
         long lastPlayedAtMs;
         /** An episode's place in its series (the payload's "series" block, as JSON text: {@link SeriesLine}); "" for none. */
         String series = "";
+        /** An episode's show and season ({@link ShowContext#encode}); "" for none. */
+        String context = "";
         /** A neutral stream request (the payload's "streamRequest"): it names a stream session (StreamSessions, spec S4). */
         boolean streamRequest;
         /** A video's neutral quality request (the payload's "qualityRequest", QualityRequests), "" when it announced no rungs. */
@@ -98,6 +100,7 @@ final class TrackAnswer {
             track.lastPlayedAtMs = Math.max(0, t.optLong("lastPlayedAtMs", 0));
             SeriesLine series = SeriesLine.parse(t.optJSONObject("series"));
             track.series = series == null ? "" : series.json();
+            track.context = ShowContext.of(t.optJSONObject("context")).encode();
             track.streamRequest = t.optBoolean("streamRequest", false);
             if (track.video && !t.optString("qualityRequest", "").isEmpty()) {
                 track.qualityRequest = t.optString("qualityRequest");

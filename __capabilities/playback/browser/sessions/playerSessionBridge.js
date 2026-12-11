@@ -28,6 +28,7 @@ import getLogger from '../../../../frontend/src/lib/logging/Logger.js';
 import { normalizePlaybackQuality } from '../../../../shared/contracts/media/playbackQuality.mjs';
 import { readItemShare, shareOfItem } from '../../../../shared/contracts/media/shareRef.mjs';
 import { presentedEpisodeContext } from '../../../../shared/contracts/media/episodeContext.mjs';
+import { seriesOf } from '../../../../shared/contracts/media/series.mjs';
 import { withCurrentInitiation } from '../player/lib/playContextFields.js';
 
 let _logger;
@@ -121,7 +122,22 @@ export function normalizePlayableItem(meta, hint = null) {
   // the /play answer and the /queue item present them: a remote can open them.
   Object.assign(item, presentedEpisodeContext(src, fallback));
 
+  // An episode's place in its series ({title?, season?, episode}: shared/contracts/media/series.mjs), as the
+  // /play answer carries it: a remote says "Episode 4 of 12 · <season>" from it, as the phone does locally.
+  const series = presentedSeries(src, fallback);
+  if (series) item.series = series;
+
   return item;
+}
+
+/** The first source's series block (top level, or in its metadata), normalized; null for none. */
+function presentedSeries(...sources) {
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    const series = seriesOf({ metadata: { series: src.series ?? src.metadata?.series } });
+    if (series) return series;
+  }
+  return null;
 }
 
 /**
@@ -636,6 +652,11 @@ export function createPlayerSessionBridge({
     // The queue entry carries the episode's show and season when the media info does not.
     if (entry?.contentId === item.contentId && !item.showId && !item.seasonId) {
       Object.assign(item, presentedEpisodeContext(entry));
+    }
+    // And its series block (Episode N of M), likewise.
+    if (entry?.contentId === item.contentId && !item.series) {
+      const series = presentedSeries(entry);
+      if (series) item.series = series;
     }
     const itemShare = readItemShare(entry?.contentId === item.contentId ? entry.share : null)
       ?? shareOfItem(nowPlaying?.item) ?? shareOfItem(hint);

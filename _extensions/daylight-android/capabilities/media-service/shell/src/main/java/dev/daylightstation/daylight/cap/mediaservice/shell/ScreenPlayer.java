@@ -329,6 +329,24 @@ final class ScreenPlayer extends SimpleBasePlayer {
     /** The current item's show and season (ShowContext.encode) for the session extras; "" for none. */
     String contextWords() { return snap.context.encode(); }
 
+    /** The rate this phone last asked for, and the queue item it asked on ("" for none). */
+    private float askedRate = -1f;
+    private String askedOn = "";
+
+    /**
+     * The screen's rate as it reports it (never the intent the player shows), the rate this phone asked for on the
+     * item playing now (-1 for none: another item, or never asked) and whether that change is still on its way:
+     * SpeedChip.encode, for the session extras. The speed chip shows the actual rate and says when it differs.
+     */
+    String rateWords() {
+        ScreenSnapshot.Entry on = snap.currentEntry();
+        boolean sameItem = on != null && !askedOn.isEmpty() && askedOn.equals(on.queueItemId);
+        return SpeedChip.encode(snap.rate, sameItem ? askedRate : -1f, speedIntent.isOpen());
+    }
+
+    /** The rate report last published with the line. */
+    private String shownRate = "";
+
     /** The context last published with the line. */
     private String shownContext = "";
 
@@ -343,11 +361,13 @@ final class ScreenPlayer extends SimpleBasePlayer {
                 : !intentLine().isEmpty() ? intentLine()
                 : !commandLine.isEmpty() && SystemClock.elapsedRealtime() - commandLineAt < COMMAND_LINE_MS
                 ? commandLine : snap.statusLine(name, startedHere());
-        String locked = lockedWords(), reach = reach().name(), context = contextWords();
+        String locked = lockedWords(), reach = reach().name(), context = contextWords(), rate = rateWords();
         // The reach rides with the line (Now playing's header reads it): a ready screen's line is the same
         // before and after its first answer, so a change of reach alone is published too. So does the item's
         // show and season (View season / View show), which change with the item and not the line.
-        if (line.equals(shownLine) && locked.equals(shownLocked) && reach.equals(shownReach) && context.equals(shownContext)) return;
+        if (line.equals(shownLine) && locked.equals(shownLocked) && reach.equals(shownReach) && context.equals(shownContext)
+                && rate.equals(shownRate)) return;
+        shownRate = rate;
         shownLine = line;
         shownLocked = locked;
         shownReach = reach;
@@ -421,11 +441,14 @@ final class ScreenPlayer extends SimpleBasePlayer {
                 // a compared field nothing draws makes it a change.
                 meta.setStation(upgradeStamp(e.share));
             }
+            // Its place in its series (currentItem.series): the remote's context block says it as the phone does.
+            if (!e.series.isEmpty()) extras.putString(SeriesLine.EXTRA, e.series);
             meta.setExtras(extras);
         } else {
             // A text item carries its kind (and a talk its picture) as the phone's own queue does: Now playing shows
             // its text following the screen, and the preloader warms that text (spec 7.7).
             java.util.Map<String, Object> text = textExtras(e);
+            if (!e.series.isEmpty()) text.put(SeriesLine.EXTRA, e.series);
             if (!text.isEmpty()) {
                 android.os.Bundle extras = new android.os.Bundle();
                 for (java.util.Map.Entry<String, Object> x : text.entrySet()) {
@@ -585,6 +608,10 @@ final class ScreenPlayer extends SimpleBasePlayer {
 
     @Override protected ListenableFuture<?> handleSetPlaybackParameters(androidx.media3.common.PlaybackParameters parameters) {
         speedIntent.ask(parameters.speed);
+        // The rate this phone asked for on this item: the speed chip's measure until the item changes.
+        ScreenSnapshot.Entry on = snap.currentEntry();
+        askedRate = parameters.speed;
+        askedOn = on == null ? "" : on.queueItemId;
         tickIntents();
         return send(ScreenCommands.rate(device, parameters.speed), "speed");
     }

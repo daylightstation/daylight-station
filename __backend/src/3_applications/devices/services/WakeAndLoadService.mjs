@@ -54,6 +54,17 @@ function isBriefQuery(query) {
 }
 
 /**
+ * paused=1|true: a hand-off from a paused phone. The screen holds the item
+ * paused where the phone was, so it never plays by itself: like a paused
+ * adopt, the outcome watchdog is not armed for it.
+ */
+function isPausedQuery(query) {
+  const v = query?.paused;
+  if (v === undefined || v === null || v === '' || v === false) return false;
+  return !['0', 'false', 'no', 'off'].includes(String(v).toLowerCase());
+}
+
+/**
  * What the screen does when this load's programme plays through — the
  * `endOfQueue` the screen's session controls apply from the queue op
  * (screenSessionControls.applyCastEnd), or null to leave the screen's own.
@@ -267,7 +278,7 @@ export class WakeAndLoadService {
     const adopt = options.adoptSnapshot ?? null;
     const watched = adopt
       ? !!adopt.currentItem?.contentId && adopt.state !== 'paused'
-      : !!resolveContentId(query);
+      : !!resolveContentId(query) && !isPausedQuery(query);
     const observer = watched ? this.#observeScreen(deviceId) : UNWATCHED;
     try {
       return await this.#runDispatch(deviceId, query, options, observer);
@@ -1132,7 +1143,9 @@ export class WakeAndLoadService {
     // Arm the receiver-outcome watchdog — non-blocking. A matching command
     // acknowledgement is only receipt/application evidence; the user-facing
     // result waits for a later state from this exact target and owner.
-    if (result.ok && !isAdopt) {
+    if (result.ok && !isAdopt && isPausedQuery(contentQuery)) {
+      this.#logger.info?.('wake-and-load.outcome.unwatched', { deviceId, dispatchId, reason: 'paused' });
+    } else if (result.ok && !isAdopt) {
       this.#armReceiverOutcomeWatchdog({
         deviceId, dispatchId, contentQuery, outcomeBaseline,
         commandAcknowledged: outcomeCommandAcknowledged,

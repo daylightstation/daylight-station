@@ -20,6 +20,7 @@ import { useVideoIntro } from '../../presentation.mjs';
 import { setIntroCovering } from '../../player-support/introCover.js';
 import { shareOfItem } from '@shared-contracts/media/shareRef.mjs';
 import { REVIEW_GOTO } from '../../player-support/reviewParams.js';
+import { withExplicitStart } from '../renderers/dashStreamUrl.js';
 
 /** useVideoIntro arguments that ask for no intro. */
 const NO_INTRO_ARGS = Object.freeze({ media: null, isPlex: false });
@@ -464,9 +465,12 @@ export function SinglePlayer(props = {}) {
         withCap.assetId = play.assetId ?? withCap.id;
       }
 
-      // Override seconds if explicitly provided in play object
+      // Override seconds if explicitly provided in play object. A video stream
+      // is then minted at that place (start=), as the server does for its own
+      // resume: a hand-off's 978 s must not be transcoded from 0.
       if (play?.seconds !== undefined) {
         withCap.seconds = play.seconds;
+        Object.assign(withCap, withExplicitStart(withCap, Number(play.seconds)));
       }
 
       // Override resume if explicitly provided in play object

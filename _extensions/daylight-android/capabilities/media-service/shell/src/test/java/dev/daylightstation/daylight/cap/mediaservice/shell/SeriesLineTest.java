@@ -74,4 +74,13 @@ public class SeriesLineTest {
         assertEquals("Episode 2 of 31", SeriesLine.parse(extra).line());
         assertFalse("a block with no number is not kept", NodeItems.extrasOf(a.tracks.get(1)).containsKey(SeriesLine.EXTRA));
     }
+
+    /** Now playing draws the place in the accent and the season after it: the two parts of the line. */
+    @Test public void theLineSplitsIntoThePlaceAndTheSeason() throws Exception {
+        SeriesLine s = of("{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\",\"of\":5},"
+                + "\"episode\":{\"number\":2,\"of\":31}}");
+        assertEquals("Episode 2 of 31", s.place());
+        assertEquals("Talking With Kids", s.season());
+        assertEquals("", of("{\"episode\":{\"number\":3}}").season());
+    }
 }

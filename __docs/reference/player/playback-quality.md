@@ -643,6 +643,33 @@ classDefaults:
 A file that does not parse is never overwritten: resolving treats it as empty
 and logs `playback.settings.preferences_unreadable`, and saving fails.
 
+**Screens (the web player).** A rate a load gives wins: a hand-off's
+`playbackRate` (the phone's live speed) rides on the start item as
+`loadPlaybackRate`, and the Player sets it as the collection's rate when that
+item starts, over any rate the screen held. Its `startSeconds` becomes the
+item's `seconds` with `resume: false`, and the video stream is minted there
+(`start=`, `withExplicitStart`), as the server does for its own resume; a
+`paused` load holds the item paused at that place (`loadPaused`). Otherwise,
+when a Plex item starts with no rate from the load, the item or the `play` /
+`queue` prop, the Player asks `GET /api/v1/playback-settings?contentId=` once
+per collection (its rate key) and applies the resolved `playbackRate`
+(`player/lib/settingsRate.js`; logs `settings-rate-applied` {value, source}).
+An answer is dropped when the item changed or someone set the rate meanwhile (a
+remote, the rate button, an adopted session). A collection whose first item had a
+given rate is not asked about, so a hand-off's speed holds for the next items.
+Screens do not record choices (`/choice`); only the phone does.
+
+Who a screen plays for: its `X-Daylight-Device: fleet:<name>` header resolves to
+that device's `owner` in `hardware/devices.yml`. A household screen has no owner
+(the office screen `office-tv` has none), so it resolves with no person: the
+collection, library and class defaults, never a person's remembered choice.
+
+A remote reads the speed a screen actually plays: the Player's `getPlaybackRate`
+(the session snapshot's `config.playbackRate`) is the mounted media element's
+`playbackRate`, falling back to the asked rate when no element is mounted (and
+for a remote-timeline item, whose element clock is a live stream's). A speed the
+screen did not apply then shows as not applied on the phone.
+
 ## Implementation and verification
 
 The shared contract is `shared/contracts/media/playbackQuality.mjs`. Device and

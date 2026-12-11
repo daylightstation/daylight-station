@@ -57,7 +57,8 @@ import { REVIEW_ACTIVE } from "../player-support/reviewParams.js";
 import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
-import { queueStartIndex, queueRequestQuery } from './lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './lib/queueStart.js';
+import { settingsRateRequest, settingsRateOf } from './lib/settingsRate.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
   hasNativePlaybackRenderer,
@@ -977,7 +978,11 @@ const Player = forwardRef(function Player(props, ref) {
     issueOwnerRevision({ queue: true });
     setSessionVolume(value);
   }, [issueOwnerRevision, setSessionVolume]);
+  // Counts the rate changes someone made (a remote, the rate button, an adopted
+  // session): a settings answer that lands after one is dropped.
+  const rateChoiceEpochRef = useRef(0);
   const setOwnerPlaybackRate = useCallback((value) => {
+    rateChoiceEpochRef.current += 1;
     issueOwnerRevision({ queue: true });
     setSessionPlaybackRate(value);
   }, [issueOwnerRevision, setSessionPlaybackRate]);
@@ -990,6 +995,7 @@ const Player = forwardRef(function Player(props, ref) {
     if (!pending || currentMediaGuid !== pending.queueItemId) return;
     pendingAdoptedConfigRef.current = null;
     setSessionVolume(pending.config.volume / 100);
+    rateChoiceEpochRef.current += 1;
     setSessionPlaybackRate(pending.config.playbackRate);
   }, [adoptedConfigEpoch, currentMediaGuid, prefsSessionKey, rateSessionKey, setSessionVolume, setSessionPlaybackRate]);
 
@@ -2133,6 +2139,65 @@ const Player = forwardRef(function Player(props, ref) {
     setSessionPlaybackRate(seed);
   }, [hasExternalPlaybackRate, sessionPlaybackRate, currentItemPlaybackRate, queuePlaybackRate, setSessionPlaybackRate]);
 
+  // A load that names a speed (a hand-off from the phone: `loadPlaybackRate` on
+  // the item it starts) sets this collection's rate when that item starts, over
+  // any rate the screen held: the speed set on the phone carries over. Once per
+  // item and rate key (the key can move when the item's metadata arrives).
+  const loadPlaybackRate = activeSource?.loadPlaybackRate;
+  const pinnedLoadRateRef = useRef(null);
+  useEffect(() => {
+    if (!Number.isFinite(loadPlaybackRate) || !currentMediaGuid) return;
+    const pin = `${currentMediaGuid}|${rateSessionKey}`;
+    if (pinnedLoadRateRef.current === pin) return;
+    pinnedLoadRateRef.current = pin;
+    setSessionPlaybackRate(loadPlaybackRate);
+    playbackLog('load-rate-applied', { value: loadPlaybackRate, contentId: activeSource?.contentId ?? null }, { level: 'info' });
+  }, [loadPlaybackRate, currentMediaGuid, rateSessionKey, setSessionPlaybackRate, activeSource?.contentId]);
+
+  // A Plex item that starts with no rate from anywhere (no hand-off, item or
+  // queue rate) plays at the speed the playback settings layer resolves for it:
+  // the collection's remembered or configured speed, else the class default.
+  // Asked once per collection (rate key) in this Player, so a speed changed on
+  // the screen, or carried in by a hand-off, holds for the collection's next
+  // items. The session rate is no signal here: the seed above sets it to the
+  // queue default (1) on every item. An answer is dropped when the item changed
+  // or someone set the rate meanwhile (rateChoiceEpochRef).
+  const ownerRateProp = [play, queue].map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? (o.playbackRate ?? o.playbackrate) : null))
+    .find((v) => v != null) ?? null;
+  const settingsContentId = activeSource?.contentId ?? effectiveMeta?.contentId ?? null;
+  const explicitStartRate = loadPlaybackRate ?? currentItemPlaybackRate ?? ownerRateProp ?? null;
+  const settingsRatePath = auxiliary || isRemoteTimelineItem ? null : settingsRateRequest({
+    contentId: settingsContentId,
+    isLive: effectiveMeta?.isLive === true || activeSource?.isLive === true,
+  });
+  const settingsDecidedRef = useRef({ guids: new Set(), keys: new Set() });
+  const settingsGuidRef = useRef(currentMediaGuid);
+  settingsGuidRef.current = currentMediaGuid;
+  // The setter of the rate key current when the answer lands (the key can move as metadata arrives).
+  const setSessionRateRef = useRef(setSessionPlaybackRate);
+  setSessionRateRef.current = setSessionPlaybackRate;
+  useEffect(() => {
+    const decided = settingsDecidedRef.current;
+    if (!settingsRatePath || !currentMediaGuid || decided.guids.has(currentMediaGuid) || decided.keys.has(rateSessionKey)) return;
+    decided.guids.add(currentMediaGuid);
+    decided.keys.add(rateSessionKey);
+    if (explicitStartRate != null) return;
+    const askedFor = currentMediaGuid;
+    const epochWhenAsked = rateChoiceEpochRef.current;
+    const contentId = settingsContentId;
+    Promise.resolve().then(() => DaylightAPI(settingsRatePath)).then((answer) => {
+      const value = settingsRateOf(answer);
+      if (settingsGuidRef.current !== askedFor || value == null) return;
+      if (rateChoiceEpochRef.current !== epochWhenAsked) return;
+      if (value !== sessionPlaybackRateRef.current) setSessionRateRef.current(value);
+      playbackLog('settings-rate-applied', {
+        value, source: answer?.settings?.playbackRate?.source ?? null, contentId,
+      }, { level: 'info' });
+    }).catch((error) => {
+      playbackLog('settings-rate-unavailable', { contentId, error: error?.message ?? String(error) }, { level: 'debug' });
+    });
+  }, [settingsRatePath, currentMediaGuid, rateSessionKey, explicitStartRate, settingsContentId]);
+
   // Get shader from the current item, falling back to queue/play level, then default
   // Shader aliases: legacy names map to canonical shader classes (must match useQueueController)
   // The queue item owns presentation policy. Resolved transport metadata can
@@ -2623,6 +2688,29 @@ const Player = forwardRef(function Player(props, ref) {
     );
   }, [issueOwnerRevision, withTransport, acceptRecoveryIntent]);
 
+  // A paused hand-off (`loadPaused` on the item it starts): the item is held
+  // paused at its start, as it was on the phone. The renderer starts it as any
+  // item (the stream minted, the start seek applied); the first time it plays,
+  // the owner pauses it. Once per item.
+  const loadPaused = activeSource?.loadPaused === true;
+  const loadPausedHeldRef = useRef(null);
+  useEffect(() => {
+    if (!loadPaused || !currentMediaGuid || loadPausedHeldRef.current === currentMediaGuid) return undefined;
+    const el = _getMediaElFallback();
+    if (!el || typeof el.addEventListener !== 'function') return undefined;
+    const guid = currentMediaGuid;
+    const hold = () => {
+      if (loadPausedHeldRef.current === guid) return;
+      loadPausedHeldRef.current = guid;
+      pauseOwner();
+      playbackLog('load-paused-applied', { contentId: activeSource?.contentId ?? null }, { level: 'info' });
+    };
+    if (el.paused === false) { hold(); return undefined; }
+    el.addEventListener('playing', hold);
+    return () => el.removeEventListener('playing', hold);
+    // nativeRegistrationEpoch: the element registers after the item does.
+  }, [loadPaused, currentMediaGuid, nativeRegistrationEpoch, pauseOwner, activeSource?.contentId]);
+
   // While a video is HELD (recovery stopped), play/pause means "try again":
   // the element has nothing to play, and the office keypad has no other way
   // to say it (heldRecoveryModel names this key).
@@ -2930,7 +3018,14 @@ const Player = forwardRef(function Player(props, ref) {
     setPlaybackRate: setOwnerPlaybackRate,
     getVolume: () => sessionVolume,
     // What the element actually plays at (session > item > queue > 1).
-    getPlaybackRate: () => effectivePlaybackRate,
+    // The rate the mounted media element plays at, not only the one asked for: a
+    // remote (the phone's speed chip) can then see a speed the screen did not apply.
+    // A remote-timeline item's element clock is a live stream's, so it says the asked rate.
+    getPlaybackRate: () => {
+      if (readRemoteTimelineState() != null) return effectivePlaybackRate;
+      const actual = Number(_getMediaElFallback()?.playbackRate);
+      return Number.isFinite(actual) && actual > 0 ? actual : effectivePlaybackRate;
+    },
     getMediaElement: _getMediaElFallback,
     // What the installed intro holds this title's play request for, or null.
     getRequestHold: readRequestHold,
@@ -3217,10 +3312,14 @@ const Player = forwardRef(function Player(props, ref) {
     }
 
     const { queue: resolvedQueue, info } = resolved;
+    // A hand-off's position and speed (startSeconds, playbackRate): the item it was on starts there.
+    const loadStart = loadStartOf(payload);
     if (resolvedQueue) {
       ownerStoppedRef.current = false;
       setQueueHasAdvanced(true);
-      replaceQueue(withItemShares(resolvedQueue.items, share, payload.origin ?? null), { audio: resolvedQueue.audio, startIndex: resolvedQueue.startIndex });
+      const startIndex = resolvedQueue.startIndex ?? 0;
+      const items = withLoadStart(resolvedQueue.items, startIndex, { startItem: payload.startItem ?? null, ...loadStart });
+      replaceQueue(withItemShares(items, share, payload.origin ?? null), { audio: resolvedQueue.audio, startIndex: resolvedQueue.startIndex });
       const aliased = SHADER_ALIASES[requestedShader] ?? requestedShader;
       if (aliased && classes.includes(aliased)) {
         setShader(aliased);
@@ -3242,6 +3341,7 @@ const Player = forwardRef(function Player(props, ref) {
       // share keeps its items' own resume (`shareResume`, a shared book).
       ...(share ? { share: itemShare(share, 0, payload.origin ?? null), ...(share.resume ? {} : { resume: false }) } : {}),
     };
+    if (op !== 'add') Object.assign(item, withLoadStart([item], 0, loadStart)[0]);
 
     // Add mutates only the queue tail. In particular, it must not run the
     // external play/play-next shader reset below: that changes the active

@@ -6,11 +6,14 @@ import java.util.List;
 
 /**
  * The seek bar's time scale (ops:docs/superpowers/specs/2026-11-26-phone-lookup-and-browse.md
- * §12, as revised by §12b after the owner saw an always-on ruler: "too ugly, too crowded").
+ * §12, §12b and §12c, and the approved Now playing frame of 2026-12-10).
  *
  * <ul>
- *   <li>At rest there are no labels: chapter notches, and faint time notches on the line by
- *       the item's length alone (§12c, {@link #restTicks}).</li>
+ *   <li>At rest, an item of a minute or more without chapters has an axis under the line
+ *       ({@link #restAxis}): "0:00" and its length at the two ends, a few clock labels at
+ *       round times between them ("5:00", "1:30"), and a tick on the line under every one of
+ *       those labels, never a tick without its label. With chapters, the chapter notches and
+ *       faint time notches by the item's length alone ({@link #restTicks}).</li>
  *   <li>While a finger is on the bar, 2 to 4 labels at round points fade in above it in
  *       words ("30 m", "1 h", "2 h 30", never "1:00:00"), with one row of short ticks
  *       between the labels only.</li>
@@ -18,9 +21,9 @@ import java.util.List;
  *       ("1:42"); seconds appear only there, and in the finger's readout
  *       ("1:42:30 · +0:30").</li>
  * </ul>
- * Spacing: labels at least three times their own width apart (centre to centre), ticks at
- * least 12 dp apart. Items under 10 minutes have no scale (songs). Pure: the text width is
- * handed in.
+ * Spacing: touched labels at least three times their own width apart (centre to centre),
+ * ticks at least 12 dp apart. Items under 10 minutes have no touched scale (songs). Pure: the
+ * text width is handed in.
  */
 final class TimeScale {
     static final long S = 1000, M = 60 * S, H = 60 * M;
@@ -222,6 +225,37 @@ final class TimeScale {
         }
         out.clear();
         return out;
+    }
+
+    /** The resting axis: its two end labels, the labels between them, and a tick (0..1) under each of those. */
+    static final class Axis {
+        static final Axis NONE = new Axis("", "", Collections.emptyList());
+        final String start, end;
+        final List<Mark> labels;
+        /** One per label, at the label's place: no tick without a label, no label without a tick. */
+        final List<Float> ticks;
+
+        Axis(String start, String end, List<Mark> labels) {
+            this.start = start;
+            this.end = end;
+            this.labels = labels;
+            List<Float> t = new ArrayList<>();
+            for (Mark m : labels) t.add(m.x);
+            this.ticks = Collections.unmodifiableList(t);
+        }
+
+        boolean isEmpty() { return end.isEmpty(); }
+    }
+
+    /**
+     * The axis under a bar at rest: "0:00" and the length ("24:31", "2:05:00") at the ends, the round labels of
+     * {@link #restLabels} between them clear of both ends, and a tick for every label. NONE under a minute.
+     */
+    static Axis restAxis(long durationMs, float widthPx, float minGapPx, Width width) {
+        if (durationMs < 60 * S || widthPx <= 0) return Axis.NONE;
+        String start = "0:00", end = format(durationMs, durationMs);
+        float reserve = Math.max(width.of(start), width.of(end)) + minGapPx / 2f;
+        return new Axis(start, end, restLabels(durationMs, widthPx, minGapPx, reserve));
     }
 
     /** "1:30" on an hour or more, "5:00" or "0:30" under. */

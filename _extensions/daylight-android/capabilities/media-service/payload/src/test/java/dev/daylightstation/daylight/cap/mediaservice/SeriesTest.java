@@ -53,4 +53,22 @@ public class SeriesTest {
         assertEquals("kept by a copy", 31, t.withId("plex:9").toJson().getJSONObject("series").getJSONObject("episode").getInt("of"));
         assertFalse(new Track("plex:1", "https://h/s", "Song", "", "", null, "", 1).toJson().has("series"));
     }
+
+    /** An episode's show and season (home's showId/seasonId beside it) ride to the shell: Now playing's chips open them. */
+    @Test public void anEpisodesShowAndSeasonRideToTheShell() throws Exception {
+        JSONObject item = new JSONObject("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\","
+                + "\"seasonTitle\":\"Talking With Kids\",\"series\":" + BLOCK + "}");
+        JSONObject c = Series.context(item);
+        assertEquals("plex:800", c.getString("showId"));
+        assertEquals("plex:801", c.getString("seasonId"));
+        assertEquals("Sample Courses", c.getString("showTitle"));
+        assertEquals("Talking With Kids", c.getString("seasonTitle"));
+        Track t = new Track("plex:1002", "https://h/s", "Lecture 2", "", "", null, "", 600_000);
+        t.context = c;
+        assertEquals("plex:801", t.toJson().getJSONObject("context").getString("seasonId"));
+        assertEquals("kept by a copy", "plex:800", t.withId("plex:9").toJson().getJSONObject("context").getString("showId"));
+        assertNull("a song has none", Series.context(new JSONObject("{\"parentTitle\":\"An Album\"}")));
+        assertNull(Series.context(null));
+        assertFalse(new Track("plex:1", "https://h/s", "Song", "", "", null, "", 1).toJson().has("context"));
+    }
 }

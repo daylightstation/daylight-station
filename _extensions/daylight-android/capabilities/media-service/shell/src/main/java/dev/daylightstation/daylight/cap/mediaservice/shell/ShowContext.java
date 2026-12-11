@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
  */
 final class ShowContext {
     static final ShowContext NONE = new ShowContext("", "", "", "");
+    /** The media item extra that carries it on this phone (encoded), as {@link SeriesLine#EXTRA} carries the series. */
+    static final String EXTRA = "showContext";
     /** A content id a browse page opens: a source, a colon, its own id. */
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_-]{0,31}:[^\\s?&#|]{1,200}");
 

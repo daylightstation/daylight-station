@@ -159,4 +159,17 @@ public class AnswersTest {
         assertEquals(1, entries.size());
         assertEquals("p:talk:ldsgc/ldsgc202510/1|text:talk/ldsgc/ldsgc202510", entries.get(0).id);
     }
+
+    /** An episode's show and season ride on its item (ShowContext.EXTRA): Now playing's chips open them on this phone. */
+    @Test public void anEpisodesShowAndSeasonRideOnItsItem() throws Exception {
+        TrackAnswer answer = TrackAnswer.parse("{\"ok\":true,\"tracks\":["
+                + "{\"id\":\"plex:11\",\"url\":\"https://home.example/s/11\",\"title\":\"Lesson\","
+                + "\"context\":{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Unit One\"}},"
+                + "{\"id\":\"plex:12\",\"url\":\"https://home.example/s/12\",\"title\":\"Song\"}]}");
+        ShowContext c = ShowContext.decode((String) NodeItems.extrasOf(answer.tracks.get(0)).get(ShowContext.EXTRA));
+        assertEquals("plex:800", c.showId);
+        assertEquals("plex:801", c.seasonId);
+        assertEquals("Unit One", c.seasonTitle);
+        assertFalse(NodeItems.extrasOf(answer.tracks.get(1)).containsKey(ShowContext.EXTRA));
+    }
 }
