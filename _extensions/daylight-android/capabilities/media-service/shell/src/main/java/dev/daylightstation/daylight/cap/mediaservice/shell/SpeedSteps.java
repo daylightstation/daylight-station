@@ -47,7 +47,23 @@ final class SpeedSteps {
     /** What the chosen speed is remembered for: a long item's book or series, or one video. */
     enum Scope { NONE, BOOK, VIDEO }
 
-    /** The footnote: what keeps the speed. A screen, or music, remembers none, so it says nothing. */
+    /** The picker's first line: the rate the target actually plays at; "unconfirmed" when it has not said. */
+    static String playingAt(float actual) {
+        return actual > 0 ? "Playing at " + LongForm.speedLabel(actual) : "Playback speed unconfirmed";
+    }
+
+    /**
+     * The picker's second line, from home's settings answer for the item: the rate remembered for its
+     * course (a choice home keeps, source "remembered"), or "No speed remembered" (a default, another
+     * level, or no answer). {@code answered} false: still asking, nothing claimed ("").
+     */
+    static String rememberedLine(ContextSpeed.Answer answer, boolean answered) {
+        if (!answered) return "";
+        if (answer != null && "remembered".equals(answer.rateSource)) return "Remembered for this course: " + LongForm.speedLabel(answer.rate);
+        return "No speed remembered";
+    }
+
+    /** The footnote: what keeps the speed. Music says nothing; a screen's picker has the remembered line instead. */
     static String footnote(Scope scope) {
         if (scope == Scope.BOOK) return "For this book · remembered";
         if (scope == Scope.VIDEO) return "For this video · remembered";

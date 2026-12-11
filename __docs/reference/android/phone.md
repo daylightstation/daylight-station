@@ -1334,6 +1334,15 @@ so the timeline and the transport stay in the same thumb zone when playback move
   its way, the chip turns amber and a line under the times says "Office Screen is playing at
   1×. 2× is saved for this course." (or "You asked for 1.5×.") with **Retry 2×**, which sends
   the wanted rate again (`SpeedChip`).
+- **The speed picker.** A tap on the chip opens the speed sheet (0.5× to 3× in 0.05 steps, the
+  presets, unchanged) with two lines at its top: **Playing at 2×** (the target's actual rate, or
+  **Playback speed unconfirmed** from a screen that has not reported one) and **Remembered for this
+  course: 2×**, or **No speed remembered** when home's settings answer for the item is not a
+  remembered choice (`rateSource` other than `remembered`, or no answer; blank while asking).
+  Home is asked afresh each time it opens (`SpeedSteps.playingAt` / `rememberedLine`). A pick
+  applies at once and is remembered for the course: on this phone by the session's ContextSpeed
+  as before; on a screen, when the sheet closes, through `ContextSpeed.record` (the book page's
+  path), and the chip then measures the screen against it.
 - **The bottom row.** Four even controls in the same place on both: **Queue**, **Speed**,
   **Quality**, **⋮**. Quality reads Auto, a fixed rung ("480p"), Audio only, or amber
   "480p ↓" after an automatic step down, and opens the quality sheet (`QualityChip`). A screen

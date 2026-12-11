@@ -42,4 +42,24 @@ public class SpeedStepsTest {
         assertEquals("For this video · remembered", SpeedSteps.footnote(SpeedSteps.Scope.VIDEO));
         assertEquals("", SpeedSteps.footnote(SpeedSteps.Scope.NONE));
     }
+
+    // The picker's two lines (the approved frame, 2026-12-10).
+
+    @Test public void thePickerSaysTheRateActuallyPlaying() {
+        assertEquals("Playing at 2×", SpeedSteps.playingAt(2f));
+        assertEquals("Playing at 1.25×", SpeedSteps.playingAt(1.25f));
+        assertEquals("Playback speed unconfirmed", SpeedSteps.playingAt(-1f));
+    }
+
+    @Test public void thePickerSaysWhatHomeRemembersForTheCourse() {
+        assertEquals("Remembered for this course: 2×",
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(2f, "remembered", "plex:7", "lecture"), true));
+        assertEquals("No speed remembered",
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1f, "class", "", "lecture"), true));
+        assertEquals("No speed remembered",
+                SpeedSteps.rememberedLine(new ContextSpeed.Answer(1.5f, "rememberedDefault", "", "lecture"), true));
+        assertEquals("No speed remembered", SpeedSteps.rememberedLine(null, true));
+        // Still asking home: nothing is claimed yet.
+        assertEquals("", SpeedSteps.rememberedLine(null, false));
+    }
 }

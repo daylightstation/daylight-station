@@ -168,6 +168,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The rate home remembers for the screen's item's course, and the item it was asked for (-1: none or not yet). */
     private float rememberedRate = -1f;
     private String rememberedFor = "";
+    /** Home's whole settings answer for {@link #rememberedFor} (the speed picker's remembered line); null for none. */
+    private ContextSpeed.Answer rememberedAnswer;
+    /** Home has answered (or failed to) for {@link #rememberedFor}. */
+    private boolean rememberedAnswered;
 
     /** The rate the target actually plays at: this phone's player, or what the screen reports (-1 when it has not). */
     private float actualRate() {
@@ -181,22 +185,38 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone");
         MediaController c = controller;
         MediaItem now = c == null ? null : c.getCurrentMediaItem();
-        askRemembered(now == null ? "" : now.mediaId);
+        askRemembered(now == null ? "" : now.mediaId, "", false);
         return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName);
     }
 
-    /** Asks home, once per item, the rate it remembers for the screen's item's course (the playback settings layer). */
-    private void askRemembered(String contentId) {
-        if (contentId == null || contentId.equals(rememberedFor)) return;
+    /**
+     * Asks home, once per item (again when {@code fresh}), the rate it remembers for the item's course (the playback
+     * settings layer): the screen's chip, and the speed picker's remembered line on either target.
+     */
+    private void askRemembered(String contentId, String listId, boolean fresh) {
+        if (contentId == null || (!fresh && contentId.equals(rememberedFor))) return;
+        if (!contentId.equals(rememberedFor)) { rememberedRate = -1f; rememberedAnswer = null; }
         rememberedFor = contentId;
-        rememberedRate = -1f;
-        if (contentId.isEmpty() || io == null) return;
-        final String asked = contentId;
+        rememberedAnswered = false;
+        if (contentId.isEmpty() || isRequest(contentId) || io == null) { rememberedAnswered = true; return; }
+        final String asked = contentId, list = listId == null ? "" : listId;
         io.execute(() -> {
-            ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(asked, "", "", true, true));
-            if (a == null) return;
-            main.post(() -> { if (asked.equals(rememberedFor)) { rememberedRate = a.rate; render(); } });
+            ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(asked, list, "", true, true));
+            main.post(() -> {
+                if (!asked.equals(rememberedFor)) return;
+                rememberedAnswered = true;
+                rememberedAnswer = a;
+                if (a != null) rememberedRate = a.rate;
+                render();
+            });
         });
+    }
+
+    /** The open speed picker's two lines: what the target plays at, what home remembers for the course. */
+    private void paintSpeedLines() {
+        SpeedSheet s = speedSheet;
+        if (s == null) return;
+        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered));
     }
 
     /** The fixed speed pill: ink with dark words ("2×" over "SPEED"), amber when it differs; never the cover's tint. */
@@ -1181,6 +1201,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteRate = SpeedChip.decode("");
         rememberedFor = "";
         rememberedRate = -1f;
+        rememberedAnswer = null;
+        rememberedAnswered = false;
         remoteContext = ShowContext.NONE;
         earlyExtras = null;
         shownArtwork = null;
@@ -3182,6 +3204,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
         showSpeedLine(hasItem && jumps ? chip : null);
+        paintSpeedLines();
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
                 mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat, off");
@@ -5362,32 +5385,65 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The speed for long items in the speed sheet (D19) over the speed button: it applies as
-     * it moves. The session posts the speed to home as this collection's choice once it rests
-     * (ContextSpeed.QUIET_MS) or when the sheet closes (ContextSpeed.ACTION_SETTLE), and keeps it
-     * on this phone only when home did not save it; music stays at its decided speed.
+     * it moves. At its top, "Playing at 2×" (the target's actual rate) and what home remembers
+     * for the course, asked afresh on each open. On this phone the session posts the speed to
+     * home as this collection's choice once it rests (ContextSpeed.QUIET_MS) or when the sheet
+     * closes (ContextSpeed.ACTION_SETTLE), and keeps it on this phone only when home did not
+     * save it; on a screen the speed picked is posted as the course's choice when the sheet
+     * closes (ContextSpeed.record, the book page's path). Music stays at its decided speed.
      */
     private void chooseSpeed() {
         if (controller == null) return;
         closeSpeedSheet();
-        SpeedSheet sheet = SpeedSheet.show(this, speedButton, controller.getPlaybackParameters().speed, speedScope(), s -> {
+        MediaItem item = controller.getCurrentMediaItem();
+        final String contentId = item == null ? "" : item.mediaId;
+        askRemembered(contentId, remote() || item == null ? "" : NodeItems.listId(item), true);
+        float opened = remote() ? remoteRate[0] : controller.getPlaybackParameters().speed;
+        final float[] picked = { -1f };
+        SpeedSheet sheet = SpeedSheet.show(this, speedButton, opened > 0 ? opened : 1f, speedScope(), s -> {
             if (controller == null) return;
             controller.setPlaybackSpeed(s);
+            picked[0] = s;
             note("player.speed", "speed", s);
             main.postDelayed(this::render, 150);
         });
         speedSheet = sheet;
+        paintSpeedLines();
         sheet.onClose(() -> {
             if (speedSheet == sheet) speedSheet = null;
-            settleSpeed();
+            settleSpeed(contentId, picked[0]);
         });
     }
 
-    /** The speed sheet closed: this phone's session posts the speed chosen in it now. A screen keeps no speed memory. */
-    private void settleSpeed() {
+    /**
+     * The speed sheet closed: this phone's session posts the speed chosen in it now. On a screen the rate picked
+     * there is posted to home for the course (ContextSpeed.record; the screen keeps no memory of its own, and
+     * nothing is kept on this phone for it: the item has no local key).
+     */
+    private void settleSpeed(String contentId, float picked) {
         MediaController c = controller;
-        if (c == null || remote()) return;
-        SessionCommand settle = new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY);
-        if (c.isSessionCommandAvailable(settle)) c.sendCustomCommand(settle, Bundle.EMPTY);
+        if (c == null) return;
+        if (!remote()) {
+            SessionCommand settle = new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY);
+            if (c.isSessionCommandAvailable(settle)) c.sendCustomCommand(settle, Bundle.EMPTY);
+            return;
+        }
+        if (picked <= 0 || contentId.isEmpty() || isRequest(contentId) || io == null) return;
+        final android.content.Context app = getApplicationContext();
+        final float rate = LongForm.clampSpeed(picked);
+        io.execute(() -> {
+            ContextSpeed.Saved saved = ContextSpeed.record(new ContextSpeed.Item(contentId, "", "", true, true), rate,
+                    new PayloadSettings(media), SettingsCache.get(app),
+                    new PrefsSpeedMemory(app.getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)));
+            main.post(() -> {
+                note("player.speed-remembered", "speed", rate, "saved", saved.toString());
+                if (!saved.saved() || !contentId.equals(rememberedFor)) return;
+                rememberedRate = rate;
+                rememberedAnswer = new ContextSpeed.Answer(rate, "remembered", "", "");
+                rememberedAnswered = true;
+                render();
+            });
+        });
     }
 
         /** What the session remembers the speed for: nothing on a screen (it keeps no speed memory), else the video or the book. */
