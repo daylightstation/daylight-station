@@ -12,7 +12,8 @@ const quiet = { info() {}, warn() {}, sampled() {} };
 function app(mintStream, { before } = {}) {
   const a = express();
   const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(new Map([['plex', { mintStream }]])), logger: quiet });
-  const routers = [createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger: quiet })];
+  const releaseStreamSession = { execute: vi.fn(async ({ streamSessionId }) => ({ streamSessionId, released: true, alreadyReleased: false })) };
+  const routers = [createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), releaseStreamSession, logger: quiet })];
   a.use('/api/v1/stream', ...(before ? [before, ...routers] : routers));
   return a;
 }
@@ -89,5 +90,27 @@ describe('GET /api/v1/stream/:contentId', () => {
     await request(a).get('/api/v1/stream/singalong/hymn/2').expect(200);
     await request(a).get('/api/v1/stream/readalong/scripture/x').expect(404);
     expect(mintStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/v1/stream/release', () => {
+  const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  function releaseApp(execute) {
+    const a = express();
+    a.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: { execute: vi.fn() }, releaseStreamSession: { execute }, logger: quiet }));
+    return a;
+  }
+
+  it('releases the named stream session of the item', async () => {
+    const execute = vi.fn(async () => ({ streamSessionId: ID, released: true, alreadyReleased: false }));
+    const res = await request(releaseApp(execute)).post('/api/v1/stream/release').send({ streamSessionId: ID, contentId: 'plex:41' }).expect(200);
+    expect(execute).toHaveBeenCalledWith({ streamSessionId: ID, contentId: 'plex:41' });
+    expect(res.body).toEqual({ streamSessionId: ID, released: true, alreadyReleased: false });
+  });
+
+  it('a malformed id is 400', async () => {
+    const error = Object.assign(new Error('streamSessionId must be ...'), { name: 'ValidationError', field: 'streamSessionId' });
+    const res = await request(releaseApp(vi.fn(async () => { throw error; }))).post('/api/v1/stream/release').send({ streamSessionId: '../x' }).expect(400);
+    expect(res.body.field).toBe('streamSessionId');
   });
 });

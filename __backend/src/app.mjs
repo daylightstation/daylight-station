@@ -10,6 +10,7 @@ import {hostname} from 'node:os';
 import {createKnowledgeRuntime,createAuthoredJournalEvidence,createJournalKnowledgeSource} from '../../__app_modules/personal/lifelog/server/knowledge-runtime.mjs';
 import { createTriageRuntime } from '../../__app_modules/personal/triage/server/composition.mjs';
 import { GoogleGmailClientFactory } from '#adapters/google/GoogleGmailClientFactory.mjs';
+import { InMemoryReleasedStreamSessions } from '#adapters/proxy/InMemoryReleasedStreamSessions.mjs';
 import {createWorkRuntime,resolveWorkHarvestScope} from '../../__app_modules/personal/work/server/runtime.mjs';
 import {createConfiguredMigrationOwnership} from '../../__app_modules/household/agenda/server/composition.mjs';
 import {installParticipantRuntime} from './5_composition/participants/installedRuntime.mjs';
@@ -1226,6 +1227,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // Create proxy service for content domain (used for media library passthrough)
   const komgaProxyAuth = configService.getHouseholdAuth('komga');
   const komgaProxyHost = configService.resolveServiceUrl('komga');
+  // Released stream sessions (spec S4): written by the release route, read by the Plex
+  // proxy (410 for a released session), so one store serves both.
+  const releasedStreamSessions = new InMemoryReleasedStreamSessions();
   const contentProxyService = createProxyService({
     plex: mediaLibConfig,  // Bootstrap key stays 'plex' for now
     immich: immichConfig,  // Photo/video gallery
@@ -1343,6 +1347,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     dataPath: dataBasePath,
     mediaBasePath,
     proxyService: contentProxyService,
+    releasedStreamSessions,
     retroarchProxy,
     composePresentationUseCase,
     configService,

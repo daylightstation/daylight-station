@@ -7,10 +7,13 @@
  *
  * `quality` is a ladder id, 'auto' or 'audio' (`#shared/contracts/media/playbackQuality.mjs`);
  * `deliveredQuality` is the rung the source will send, or 'source' when it sends the item as it is.
- * release({ streamSessionId }) -> { released: boolean } arrives with released sessions (Phase D).
+ * release({ streamSessionId, contentId? }) -> { released: boolean, providerKeys: string[] }
+ *   Ends the stream at the item's source when it can (spec S4). `providerKeys` are the names
+ *   the proxy will see the stream by; a source that cannot release answers released: false.
  */
 export class IPlaybackStreamGateway {
   async mint(_request) { throw new Error('IPlaybackStreamGateway.mint not implemented'); }
+  async release(_request) { throw new Error('IPlaybackStreamGateway.release not implemented'); }
 }
 
 export default IPlaybackStreamGateway;

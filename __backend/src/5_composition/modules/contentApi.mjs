@@ -64,7 +64,7 @@ import { createWatchCompletionRules } from "#shared/contracts/media/watchComplet
  * @returns {Object} Router configuration
  */
 export function createApiRouters(config) {
-  const { viewerForRequest, resourceAliases, registry, sequenceStore = null, mediaProgressMemory, progressSyncService, progressSyncSources, menuMemoryRepository, cacheBasePath, dataPath, mediaBasePath, proxyService, retroarchProxy, composePresentationUseCase, configService, prefixAliases = {}, savedQueryService = null, eventBus = null, lessonGoodFaithGateway = null, presenceLadderNotifier = null, economyService = null, reportPlaybackSession = null, playLedger = null, isKnownSpotDevice = null, libbyStreamService = null, libbyCoverService = null, playbackRiskMemory = null, logger = console } = config;
+  const { viewerForRequest, resourceAliases, registry, sequenceStore = null, mediaProgressMemory, progressSyncService, progressSyncSources, menuMemoryRepository, cacheBasePath, dataPath, mediaBasePath, proxyService, retroarchProxy, composePresentationUseCase, configService, prefixAliases = {}, savedQueryService = null, eventBus = null, lessonGoodFaithGateway = null, presenceLadderNotifier = null, economyService = null, reportPlaybackSession = null, playLedger = null, isKnownSpotDevice = null, libbyStreamService = null, libbyCoverService = null, playbackRiskMemory = null, releasedStreamSessions = null, logger = console } = config;
 
   const { contentCatalog, contentIdResolver, aliasResolver, contentQueryService, siblingsService } = createContentQueryContext({ prefixAliases, registry, logger, configService, mediaProgressMemory });
 
@@ -113,7 +113,7 @@ export function createApiRouters(config) {
 
   const { playbackReadService } = createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory, configService, riskMemory: playbackRiskMemory?.riskMemory ?? null, admission: playbackRiskMemory?.admission ?? null, logger });
 
-  const { proxyLogger, proxyMediaService, mintPlaybackStream, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService } = createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy });
+  const { proxyLogger, proxyMediaService, mintPlaybackStream, releaseStreamSession, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService } = createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy, releasedStreamSessions });
   const passthroughHandlers = createProxyPassthroughHandlers(proxyService);
   const { legacyLocalContentService } = createLegacyContentOperations({ registry, dataPath, mediaBasePath, mediaProgressMemory, logger });
   // Readalong text for the phone (blocks + timing + anchors): /api/v1/text.
@@ -148,7 +148,7 @@ export function createApiRouters(config) {
       // neutral stream request (GET /stream/:contentId, spec S1) for `source:` ids.
       stream: [
         createStreamRouter({ getContentMediaResource, logger }),
-        createNeutralStreamRouter({ mintPlaybackStream, logger: proxyLogger }),
+        createNeutralStreamRouter({ mintPlaybackStream, releaseStreamSession, logger: proxyLogger }),
       ],
       ...(savedQueryService ? { queries: createQueriesRouter({ savedQueryService }) } : {}),
     },

@@ -12,6 +12,9 @@
  * opaque id), streamSession (the stream session to name), the web ladder's caps
  * (maxResolution, maxVideoBitrate, transcode, adaptive) and the track choice
  * (audioStreamID, subtitleStreamID).
+ *
+ * POST /api/v1/stream/release { streamSessionId, contentId? } — the player left an item, so
+ * its stream session is released (spec S4); a later fetch for it answers 410.
  */
 import express from 'express';
 import { asyncHandler } from '#system/http/middleware/index.mjs';
@@ -31,11 +34,27 @@ function contentIdOf(req) {
 /**
  * @param {object} deps
  * @param {{ execute: Function }} deps.mintPlaybackStream
+ * @param {{ execute: Function }} [deps.releaseStreamSession] - mounts POST /release
  * @param {object} [deps.logger]
  */
-export function createNeutralStreamRouter({ mintPlaybackStream, logger = console } = {}) {
+export function createNeutralStreamRouter({ mintPlaybackStream, releaseStreamSession, logger = console } = {}) {
   if (typeof mintPlaybackStream?.execute !== 'function') throw new Error('createNeutralStreamRouter requires mintPlaybackStream');
   const router = express.Router();
+
+  if (releaseStreamSession) router.post('/release', express.json(), asyncHandler(async (req, res) => {
+    try {
+      const result = await releaseStreamSession.execute({
+        streamSessionId: req.body?.streamSessionId,
+        contentId: req.body?.contentId,
+      });
+      return res.json(result);
+    } catch (error) {
+      if (error?.name === 'ValidationError') {
+        return res.status(400).json({ error: error.message, field: error.field ?? null });
+      }
+      throw error;
+    }
+  }));
 
   router.get('/:contentId{/*splat}', asyncHandler(async (req, res, next) => {
     if (!CONTENT_ID_HEAD.test(req.params.contentId)) return next();

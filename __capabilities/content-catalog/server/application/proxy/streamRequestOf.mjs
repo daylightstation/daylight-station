@@ -73,4 +73,18 @@ export function streamRequestOf(raw = {}) {
   return request;
 }
 
+/**
+ * A release of a stream session (spec S4): its id, and the item it streamed when known
+ * (so its source can end it). A bad value is the caller's error.
+ * @returns {{ streamSessionId: string, contentId?: string }}
+ */
+export function releaseRequestOf(raw = {}) {
+  if (typeof raw.streamSessionId !== 'string' || !STREAM_SESSION_ID.test(raw.streamSessionId)) {
+    reject('streamSessionId', 'streamSessionId must be 8 to 64 of A-Z a-z 0-9 -', raw.streamSessionId);
+  }
+  const request = { streamSessionId: raw.streamSessionId };
+  if (present(raw.contentId)) request.contentId = contentIdOf(raw.contentId);
+  return request;
+}
+
 export default streamRequestOf;

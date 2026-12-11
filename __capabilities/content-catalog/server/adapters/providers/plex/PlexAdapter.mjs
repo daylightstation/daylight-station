@@ -2984,6 +2984,29 @@ export class PlexAdapter {
   }
 
   /**
+   * End a stream session (spec S4): `universal/stop?session=<id>` ends the transcode a
+   * mint named (transcodeSessionParam), so its segment path carries the same id, which is
+   * the one provider key the proxy will see. Best effort: Plex answers 404 for a transcode
+   * that already ended, and its own idle timeout ends one that a failed stop leaves.
+   * @param {string} streamSessionId
+   * @returns {Promise<{released: boolean, providerKeys: string[]}>}
+   */
+  async releaseStream(streamSessionId) {
+    const named = transcodeSessionParam(streamSessionId);
+    if (!named) return { released: false, providerKeys: streamSessionId ? [String(streamSessionId)] : [] };
+    try {
+      await this.client.request(
+        `/video/:/transcode/universal/stop?session=${encodeURIComponent(named)}`,
+        { deadline: 5_000 },
+      );
+      return { released: true, providerKeys: [named] };
+    } catch (error) {
+      this.logger.info?.('plex.releaseStream.stop-refused', { streamSessionId: named, error: error.message });
+      return { released: false, providerKeys: [named] };
+    }
+  }
+
+  /**
    * Audio only on this item (spec S5). A track is already audio: it plays as it is.
    * A video plays through `_buildAudioOnlyUrl`; one with no sound track has none.
    */

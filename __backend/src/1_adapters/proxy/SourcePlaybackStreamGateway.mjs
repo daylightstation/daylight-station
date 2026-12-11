@@ -48,6 +48,21 @@ export class SourcePlaybackStreamGateway extends IPlaybackStreamGateway {
     }, { maxPerMinute: 20 });
     return result;
   }
+
+  /**
+   * Ends a stream session at its item's source through the optional
+   * `releaseStream(streamSessionId)` hook. No content id, or a source without the hook,
+   * releases nothing here (the session is still recorded by the caller).
+   */
+  async release({ streamSessionId, contentId = null } = {}) {
+    const adapter = contentId ? this.#registry.resolve(contentId)?.adapter : null;
+    if (typeof adapter?.releaseStream !== 'function') return { released: false, providerKeys: [] };
+    const answer = await adapter.releaseStream(streamSessionId);
+    return {
+      released: answer?.released === true,
+      providerKeys: Array.isArray(answer?.providerKeys) ? answer.providerKeys : [],
+    };
+  }
 }
 
 export default SourcePlaybackStreamGateway;

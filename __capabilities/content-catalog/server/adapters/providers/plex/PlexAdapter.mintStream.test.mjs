@@ -158,3 +158,27 @@ describe('PlexAdapter.mintStream — audio only', () => {
     expect(result.url).toContain('/library/parts/8/file.mp3');
   });
 });
+
+describe('PlexAdapter.releaseStream', () => {
+  const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it('stops the transcode the stream session named, and names it as the provider key', async () => {
+    const { plex, decisions } = plexWith();
+    await expect(plex.releaseStream(ID.toUpperCase())).resolves.toEqual({ released: true, providerKeys: [ID] });
+    const stop = decisions.at(-1);
+    expect(stop.pathname).toBe('/video/:/transcode/universal/stop');
+    expect(stop.searchParams.get('session')).toBe(ID);
+  });
+
+  it('a session it never named is not stopped, but is still a key', async () => {
+    const { plex, decisions } = plexWith();
+    await expect(plex.releaseStream('abcd-1234-efgh')).resolves.toEqual({ released: false, providerKeys: ['abcd-1234-efgh'] });
+    expect(decisions).toHaveLength(0);
+  });
+
+  it('a stop Plex refuses (already ended) is not a failure', async () => {
+    const { plex } = plexWith();
+    plex.client.request = vi.fn(async () => { throw new Error('404'); });
+    await expect(plex.releaseStream(ID)).resolves.toEqual({ released: false, providerKeys: [ID] });
+  });
+});

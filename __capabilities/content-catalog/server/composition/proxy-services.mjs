@@ -3,6 +3,7 @@ import { CompositeHeroService } from "../application/proxy/CompositeHeroService.
 import { RemoteThumbnailService } from "../application/proxy/RemoteThumbnailService.mjs";
 import { DynamicStreamService } from "../application/proxy/DynamicStreamService.mjs";
 import { MintPlaybackStream } from "../application/proxy/MintPlaybackStream.mjs";
+import { ReleaseStreamSession } from "../application/proxy/ReleaseStreamSession.mjs";
 import { GetSubtitleSidecar } from "../application/proxy/GetSubtitleSidecar.mjs";
 import { openFileAudioStream, openProviderAudioStream } from "#adapters/content/media/files/FileAudioRendition.mjs";
 import { FilesystemProxyMediaRepository } from "#adapters/proxy/FilesystemProxyMediaRepository.mjs";
@@ -15,7 +16,7 @@ import { SourcePlaybackStreamGateway } from "#adapters/proxy/SourcePlaybackStrea
 import { RegistrySubtitleStreamGateway } from "#adapters/proxy/RegistrySubtitleStreamGateway.mjs";
 import { compositeHeroImage } from "#rendering/canvas/compositeHero.mjs";
 
-export function createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy }) {
+export function createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy, releasedStreamSessions = null }) {
   const proxyLogger = logger.child?.({ module: 'proxy-api' }) || logger;
   const proxyAssetCache = new FilesystemProxyAssetCache({ mediaBasePath });
   const proxyMediaService = new ProxyMediaService({
@@ -26,9 +27,13 @@ export function createCatalogProxyServices({ logger, mediaBasePath, registry, pr
     }),
     talkAudio: mediaBasePath ? new TalkAudioRendition({ mediaBasePath, logger: proxyLogger }) : null,
   });
-  const mintPlaybackStream = new MintPlaybackStream({
-    gateway: new SourcePlaybackStreamGateway({ registry, logger: proxyLogger }),
-  });
+  const playbackStreamGateway = new SourcePlaybackStreamGateway({ registry, logger: proxyLogger });
+  const mintPlaybackStream = new MintPlaybackStream({ gateway: playbackStreamGateway });
+  // Released stream sessions (spec S4): the store is shared with the Plex proxy, which
+  // answers 410 for them, so composition creates it once and hands it to both.
+  const releaseStreamSession = releasedStreamSessions
+    ? new ReleaseStreamSession({ gateway: playbackStreamGateway, store: releasedStreamSessions, logger: proxyLogger })
+    : null;
   const getSubtitleSidecar = new GetSubtitleSidecar({
     gateway: new RegistrySubtitleStreamGateway({ registry }),
     logger: proxyLogger,
@@ -56,7 +61,7 @@ export function createCatalogProxyServices({ logger, mediaBasePath, registry, pr
       logger: proxyLogger,
     })
     : null;
-  return { proxyLogger, proxyMediaService, mintPlaybackStream, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService };
+  return { proxyLogger, proxyMediaService, mintPlaybackStream, releaseStreamSession, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService };
 }
 
 // The Plex transcode-policy version, for consumers keyed by it (playback risk
