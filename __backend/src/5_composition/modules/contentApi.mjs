@@ -18,6 +18,7 @@ import { createQueriesRouter } from "../../../../__capabilities/content-catalog/
 
 import { createSiblingsRouter } from "../../../../__capabilities/content-catalog/server/api/siblings.mjs";
 import { createStreamRouter } from "../../../../__app_modules/media/media/server/api/stream.mjs";
+import { createNeutralStreamRouter } from "../../../../__capabilities/content-catalog/server/api/stream.mjs";
 
 import { ContentAlternatesService } from "../../../../__capabilities/content-catalog/server/application/ContentAlternatesService.mjs";
 
@@ -63,7 +64,7 @@ import { createWatchCompletionRules } from "#shared/contracts/media/watchComplet
  * @returns {Object} Router configuration
  */
 export function createApiRouters(config) {
-  const { viewerForRequest, resourceAliases, registry, sequenceStore = null, mediaProgressMemory, progressSyncService, progressSyncSources, menuMemoryRepository, cacheBasePath, dataPath, mediaBasePath, proxyService, retroarchProxy, composePresentationUseCase, configService, prefixAliases = {}, savedQueryService = null, eventBus = null, lessonGoodFaithGateway = null, presenceLadderNotifier = null, economyService = null, reportPlaybackSession = null, playLedger = null, isKnownSpotDevice = null, libbyStreamService = null, libbyCoverService = null, playbackRiskMemory = null, logger = console } = config;
+  const { viewerForRequest, resourceAliases, registry, sequenceStore = null, mediaProgressMemory, progressSyncService, progressSyncSources, menuMemoryRepository, cacheBasePath, dataPath, mediaBasePath, proxyService, retroarchProxy, composePresentationUseCase, configService, prefixAliases = {}, savedQueryService = null, eventBus = null, lessonGoodFaithGateway = null, presenceLadderNotifier = null, economyService = null, reportPlaybackSession = null, playLedger = null, isKnownSpotDevice = null, libbyStreamService = null, libbyCoverService = null, playbackRiskMemory = null, releasedStreamSessions = null, logger = console } = config;
 
   const { contentCatalog, contentIdResolver, aliasResolver, contentQueryService, siblingsService } = createContentQueryContext({ prefixAliases, registry, logger, configService, mediaProgressMemory });
 
@@ -112,7 +113,7 @@ export function createApiRouters(config) {
 
   const { playbackReadService } = createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory, configService, riskMemory: playbackRiskMemory?.riskMemory ?? null, admission: playbackRiskMemory?.admission ?? null, logger });
 
-  const { proxyLogger, proxyMediaService, mintPlaybackStream, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService } = createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy });
+  const { proxyLogger, proxyMediaService, mintPlaybackStream, releaseStreamSession, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService } = createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy, releasedStreamSessions });
   const passthroughHandlers = createProxyPassthroughHandlers(proxyService);
   const { legacyLocalContentService } = createLegacyContentOperations({ registry, dataPath, mediaBasePath, mediaProgressMemory, logger });
   // Readalong text for the phone (blocks + timing + anchors): /api/v1/text.
@@ -123,7 +124,6 @@ export function createApiRouters(config) {
       content: createContentQueryRouter({ cacheBasePath, composePresentationUseCase, contentQueryService, contentAccessPolicy, contentDiscovery, updateContentProgress, contentAlternatesService, validateSearchQuery, logger, aliasResolver }),
       proxy: createProxyRouter({
         proxyMediaService,
-        mintPlaybackStream,
         getSubtitleSidecar,
         compositeHeroService,
         remoteThumbnailService,
@@ -144,10 +144,12 @@ export function createApiRouters(config) {
       siblings: createSiblingsRouter({ siblingsService, contentIdResolver, logger }),
       queue: createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore, dataPath, configService, logger }),
       local: createLocalMediaRouter({ localMediaAdapter, getLocalMediaResource, getLocalMediaThumbnail, logger }),
-      stream: createStreamRouter({
-        getContentMediaResource,
-        logger
-      }),
+      // /api/v1/stream: the singalong, readalong and ambient files first, then the
+      // neutral stream request (GET /stream/:contentId, spec S1) for `source:` ids.
+      stream: [
+        createStreamRouter({ getContentMediaResource, logger }),
+        createNeutralStreamRouter({ mintPlaybackStream, releaseStreamSession, logger: proxyLogger }),
+      ],
       ...(savedQueryService ? { queries: createQueriesRouter({ savedQueryService }) } : {}),
     },
     // Expose services for other routers that need them

@@ -10,8 +10,6 @@ import java.util.List;
 
 /** Maps queue items and play responses to tracks. Audio and video. Pure. */
 final class QueueMapper {
-    private static final String PLEX_STREAM = "/proxy/plex/stream/";
-
     private QueueMapper() { }
 
     static List<Track> fromQueue(JSONObject response, Backend backend, String session) {
@@ -47,14 +45,14 @@ final class QueueMapper {
         String id = id(item);
         String url;
         String raw = mediaUrl(item);
-        // A Plex stream's offset= starts it server-side; the phone seeks instead (resumeMs).
-        if (raw.contains(PLEX_STREAM)) raw = withoutParam(raw, "offset");
+        // A stream request's start= starts it server-side; the phone seeks instead (resumeMs).
+        if (StreamUrls.isStreamRequest(raw)) raw = withoutParam(raw, "start");
         try { url = backend.absolute(raw); }
         catch (RuntimeException notConfigured) { return null; }
         if (id.isEmpty() || url == null) return null;
-        // The Plex proxy mints a new client for every request unless the URL names a
+        // The stream route mints a new client for every request unless the URL names a
         // session. The play route adds one when asked; the queue route never does.
-        if (url.contains(PLEX_STREAM) && !hasParam(url, "session")) {
+        if (StreamUrls.isStreamRequest(url) && !hasParam(url, "session")) {
             url += (url.indexOf('?') >= 0 ? "&" : "?") + "session=" + ContentPath.encode(session);
         }
         Track t = new Track(id, url, Json.first(Json.str(item, "title"), "Untitled"),
@@ -73,6 +71,7 @@ final class QueueMapper {
         if (resumeMs(item) > 0) t.lastPlayedAtMs = lastPlayedAtMs(item);
         // An episode's place in its series: the player's series line (spec S6).
         t.series = Series.of(item);
+        qualityOptions(t, item.optJSONArray("qualityOptions"));
         return t;
     }
 
@@ -154,7 +153,7 @@ final class QueueMapper {
      * Where the backend says to resume, in milliseconds; 0 for the beginning. A play
      * response says resume_position; a queue item says resumePosition beside resumable.
      * Both are seconds. The player always seeks there itself: an audio stream is the file
-     * (byte ranges), and a server-side start (an older backend's offset= on the URL, which
+     * (byte ranges), and a server-side start (a stream request's start= on the URL, which
      * fromItem strips) would make the player's clock, and every progress report, count
      * from 0 instead of the real place. An item whose source said {@code resume: false} starts at 0.
      */
@@ -166,9 +165,25 @@ final class QueueMapper {
         if (at == 0 && item.optBoolean("resumable", false)) at = Json.seconds(item, "resumePosition");
         String mediaUrl = mediaUrl(item);
         // Another stream (a signed one) that starts at its offset is not sought again.
-        if (at == 0 || (!mediaUrl.contains(PLEX_STREAM) && hasParam(mediaUrl, "offset"))) return 0;
+        if (at == 0 || (!StreamUrls.isStreamRequest(mediaUrl) && hasParam(mediaUrl, "offset"))) return 0;
         long duration = Json.seconds(item, "duration");
         return duration > 0 && at >= duration ? 0 : at;
+    }
+
+    /**
+     * The qualities home announced for this item ({@code [{id, format?}]}, spec S2): their ids in
+     * order, and the audio-only stream's format when one is offered. None announced leaves both empty.
+     */
+    static void qualityOptions(Track t, JSONArray options) {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; options != null && i < options.length(); i++) {
+            JSONObject o = options.optJSONObject(i);
+            String id = o == null ? "" : Json.str(o, "id");
+            if (id.isEmpty() || ids.contains(id)) continue;
+            ids.add(id);
+            if ("audio".equals(id)) t.audioFormat = Json.str(o, "format");
+        }
+        t.qualityOptions = java.util.Collections.unmodifiableList(ids);
     }
 
     /** {@code url} without the query parameter {@code name}; unchanged when it has none. */

@@ -250,10 +250,12 @@ final class BackendMediaApi implements MediaApi {
         try { return new JSONObject(r.body); } catch (Exception notJson) { throw new Refused("media-source check", 502); }
     }
 
-    @Override public void stopPlexSession(String uuid) throws Exception {
-        if (uuid == null || !uuid.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) throw new IllegalArgumentException("session");
-        Http.Reply r = http.get(backend.url("/api/v1/proxy/plex/video/:/transcode/universal/stop?session=" + uuid));
-        if (!r.ok()) throw new Refused("plex session stop", r.status);
+    @Override public void releaseStream(String streamSessionId, String contentId) throws Exception {
+        if (!MediaServiceCapability.isStreamSessionId(streamSessionId)) throw new IllegalArgumentException("streamSession");
+        JSONObject body = new JSONObject().put("streamSessionId", streamSessionId);
+        if (contentId != null && !contentId.isEmpty()) body.put("contentId", ContentId.checked(contentId));
+        Http.Reply r = http.postJson(backend.url("/api/v1/stream/release"), body.toString());
+        if (!r.ok()) throw new Refused("stream release", r.status);
     }
 
     @Override public JSONObject playbackSettings(String path) throws Exception {

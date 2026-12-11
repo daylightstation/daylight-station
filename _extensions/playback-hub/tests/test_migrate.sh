@@ -62,7 +62,7 @@ central_565437_ino_before="$(inode_of "$(cache_path 565437)")"
 assert_eq "" "$(cache_meta_get 111 content_length)" "111 content_length null/empty (head_fetch absent)"
 assert_eq "" "$(cache_meta_get 565437 content_length)" "565437 content_length null/empty (head_fetch absent)"
 # Source URL should still be recorded.
-assert_eq "${API_BASE}/api/v1/proxy/plex/stream/111" "$(cache_meta_get 111 source_url)" "111 source_url recorded"
+assert_eq "${API_BASE}/api/v1/stream/plex:111" "$(cache_meta_get 111 source_url)" "111 source_url recorded"
 
 # --- Case 3: idempotency — second run is a no-op, no error, no cache.migrated ---
 mig_out_2=$(migrate_per_slot_caches 2>&1); mig_rc2=$?

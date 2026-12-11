@@ -33,9 +33,15 @@ the same fields, including `adaptive=false`; quality changes also distinguish
 Media deep-link dedupe tokens. Links without quality fields retain the legacy
 saved token, preventing an unchanged Play URL from replaying after an upgrade.
 
-The same quality query is accepted by `/api/v1/proxy/plex/stream/<rating-key>`
-and the legacy `/api/v1/play/plex/mpd/<rating-key>` endpoint. The proxy stream
-path remains opaque to callers; Plex authentication stays on the server.
+The same quality query is accepted by the neutral stream request
+`GET /api/v1/stream/:contentId` and the legacy `/api/v1/play/plex/mpd/<rating-key>`
+endpoint. The stream request also takes `quality` (`auto`, `audio` or a ladder id:
+`2160`…`240`), `start` (seconds), `rate`, `session` and `streamSession` (the stream
+session to name), and redirects to what the item's source minted, with
+`X-Delivered-Quality` (and `X-Stream-Session` when one was named) on the answer. A
+source with no mint hook answers 404 `{reason: 'unsupported'}`. The stream path
+remains opaque to callers; Plex authentication stays on the server. It replaced
+`/api/v1/proxy/plex/stream/<rating-key>` (2026-12-10).
 
 ## Selected items and current playback
 
@@ -631,7 +637,7 @@ and logs `playback.settings.preferences_unreadable`, and saving fails.
 The shared contract is `shared/contracts/media/playbackQuality.mjs`. Device and
 play routes normalize once at their boundary; `PlaybackReadService`,
 `PlayResponseService`, `RegistryContentCatalogGateway` and
-`RegistryPlaybackStreamGateway` preserve intent through `PlexAdapter` decision
+`SourcePlaybackStreamGateway` preserve intent through `PlexAdapter` decision
 and start requests. Browser fetches, Player props and queue projections retain
 all four fields, including explicit `false`.
 

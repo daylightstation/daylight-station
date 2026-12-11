@@ -65,7 +65,7 @@ describe('toListItem', () => {
       title: 'Eccentric Upper',
       type: 'episode',
       metadata: { type: 'episode' },
-      mediaUrl: '/api/v1/proxy/plex/stream/600174',
+      mediaUrl: '/api/v1/stream/plex:600174',
       watchProgress: 100,
       watchSeconds: 1960,
       isWatched: true,

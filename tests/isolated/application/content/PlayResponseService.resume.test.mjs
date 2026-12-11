@@ -20,7 +20,7 @@ function makeItem(overrides = {}) {
     id: 'plex:662039',
     title: 'Test Song',
     mediaType: 'video',
-    mediaUrl: '/proxy/plex/stream/662039',
+    mediaUrl: '/api/v1/stream/plex:662039',
     duration: 200,
     resumable: true,
     metadata: {},
@@ -45,7 +45,7 @@ describe('PlayResponseService.toPlayResponse — resume override', () => {
     const service = makeService();
     const response = service.toPlayResponse(makeItem(), makeWatchState(), { resume: false });
 
-    expect(response.mediaUrl).toBe('/proxy/plex/stream/662039');
+    expect(response.mediaUrl).toBe('/api/v1/stream/plex:662039');
     expect(response.mediaUrl).not.toContain('offset=');
   });
 
@@ -54,6 +54,6 @@ describe('PlayResponseService.toPlayResponse — resume override', () => {
     const response = service.toPlayResponse(makeItem(), makeWatchState(), {});
 
     expect(response.resume_position).toBe(90);
-    expect(response.mediaUrl).toBe('/proxy/plex/stream/662039?offset=90');
+    expect(response.mediaUrl).toBe('/api/v1/stream/plex:662039?start=90');
   });
 });

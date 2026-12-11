@@ -123,8 +123,11 @@ interface MediaApi {
      */
     default JSONObject mediaSourceCheck(String contentId) throws Exception { throw new Refused("media-source check", 404); }
 
-    /** GET /api/v1/proxy/plex/video/:/transcode/universal/stop?session=<uuid>: ends a Plex HLS transcode session. */
-    default void stopPlexSession(String uuid) throws Exception { throw new Refused("plex session stop", 404); }
+    /**
+     * POST /api/v1/stream/release {streamSessionId, contentId?}: the player left an item, so its stream session
+     * is released (spec S4); home ends the stream at its source and answers 410 for any later fetch of it.
+     */
+    default void releaseStream(String streamSessionId, String contentId) throws Exception { throw new Refused("stream release", 404); }
 
     /**
      * The playback settings layer's answer for an item ({@code path}: PlaybackSettingsApi.query). A home

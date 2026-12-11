@@ -36,7 +36,7 @@ describe('useReviewPlayback', () => {
   });
 
   it('an uncapped remux decides stream', async () => {
-    const api = vi.fn().mockResolvedValue(filmInfo('mkv', '/api/v1/proxy/plex/stream/655107', 'dash_video'));
+    const api = vi.fn().mockResolvedValue(filmInfo('mkv', '/api/v1/stream/plex:655107', 'dash_video'));
     const { result } = renderHook(() => useReviewPlayback('655107', { api, probe: () => 'probably' }));
     await waitFor(() => expect(result.current.mode).toBe('stream'));
     expect(logged('content-filter.review-playback.decided')).toMatchObject({ mode: 'stream', reason: 'server-no-direct' });
@@ -78,7 +78,7 @@ describe('useReviewPlayback', () => {
   });
 
   it('a failed stream falls back once to transcode, and a second fallBack does nothing', async () => {
-    const api = vi.fn().mockResolvedValue(filmInfo('mkv', '/api/v1/proxy/plex/stream/655107', 'dash_video'));
+    const api = vi.fn().mockResolvedValue(filmInfo('mkv', '/api/v1/stream/plex:655107', 'dash_video'));
     const { result } = renderHook(() => useReviewPlayback('655107', { api, probe: () => 'probably' }));
     await waitFor(() => expect(result.current.mode).toBe('stream'));
     act(() => result.current.fallBack({ cause: 'decode-error', code: 3, at: 5 }));

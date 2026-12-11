@@ -592,7 +592,7 @@ const FitnessShow = ({ showId: rawShowId, episodeId: preSelectEpisodeId, onBack:
       let episodeUrl = episode.url || episode.mediaUrl;
       if (!episodeUrl && plexId) {
         // Construct the URL using the new API proxy path
-        episodeUrl = `/api/v1/proxy/plex/stream/${plexId}`;
+        episodeUrl = `/api/v1/stream/plex:${plexId}`;
       }
 
       const { resolvedSeconds, normalizedProgress } = deriveResumeMeta(episode);

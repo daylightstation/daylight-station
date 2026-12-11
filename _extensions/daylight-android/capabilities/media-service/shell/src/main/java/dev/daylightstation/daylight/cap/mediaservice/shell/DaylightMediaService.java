@@ -384,8 +384,8 @@ public class DaylightMediaService extends MediaLibraryService {
     /** The next retry prefers software decoders (set by a decoder error, cleared with the item). */
     private volatile boolean preferSoftwareDecoders;
     private final Runnable retryVideo = this::retryVideoNow;
-    /** The Plex transcode sessions the player opened, stopped when their video is left, ends or is released. */
-    private final PlexSession.Ledger plexSessions = new PlexSession.Ledger();
+    /** The stream sessions of the items played (spec S4), released when their item is left, ends or the player stops. */
+    private final StreamSessions.Ledger streamSessions = new StreamSessions.Ledger();
     private MediaItem heldItem;
     private final Runnable retryHeld = this::retryHeld;
 
@@ -429,6 +429,7 @@ public class DaylightMediaService extends MediaLibraryService {
         Log.w(TAG, "video error " + error.getErrorCodeName() + (status > 0 ? " (HTTP " + status + ")" : "") + " -> " + d.action
                 + (d.check ? ", checking the file" : "") + (d.software ? ", software decoders" : ""));
         if (d.action == VideoErrorLadder.Action.GIVE_UP) return;   // the stage shows the error and Try again
+        if (d.action == VideoErrorLadder.Action.REMINT) { remint(failed); return; }
         if (d.check) {
             final String id = failed.mediaId;
             io.execute(() -> {
@@ -450,27 +451,61 @@ public class DaylightMediaService extends MediaLibraryService {
         player.play();
     }
 
-    /** Notes the Plex transcode session of the playlist the player resolved, for the current item. */
-    private void observePlexSession() {
-        try {
-            MediaItem item = player.getCurrentMediaItem();
-            Object manifest = player.getCurrentManifest();
-            if (item == null || item.localConfiguration == null || !(manifest instanceof androidx.media3.exoplayer.hls.HlsManifest)) return;
-            android.net.Uri own = item.localConfiguration.uri;
-            String origin = own.getScheme() + "://" + own.getAuthority();
-            androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist playlist = ((androidx.media3.exoplayer.hls.HlsManifest) manifest).mediaPlaylist;
-            String uuid = PlexSession.uuidOf(origin, playlist.baseUri);
-            if (uuid != null) plexSessions.observe(item.mediaId, uuid);
-        } catch (RuntimeException unreadable) { /* nothing is owned */ }
-    }
-
-    private void stopPlexSessions(java.util.List<String> sessions) {
-        for (String uuid : sessions) {
-            io.execute(() -> {
-                try { media.plexSessionStop(uuid, 5000); Log.i(TAG, "video: stopped a Plex transcode session"); }
-                catch (Exception bestEffort) { /* the server's own timeout ends it */ }
+    /**
+     * Releases stream sessions (spec S4): home ends each stream and answers 410 for it from now on. With
+     * {@code refresh}, every released item still in the queue (not the one playing) takes a fresh session
+     * in place, so a return to it builds a new source and home mints a new stream at once.
+     */
+    private void releaseStreams(java.util.List<StreamSessions.Released> released, boolean refresh) {
+        if (released.isEmpty()) return;
+        ExecutorService work = io;
+        for (StreamSessions.Released r : released) {
+            if (work == null) break;
+            work.execute(() -> {
+                try { media.streamRelease(r.sessionId, r.itemId, 5000); Log.i(TAG, "stream: released the session of " + r.itemId); }
+                catch (Exception bestEffort) { /* the source's own timeout ends it */ }
             });
         }
+        if (refresh) widgetUpdates.post(() -> refreshReleased(released));
+    }
+
+    /** Main thread: each released item still queued names a new stream session. */
+    private void refreshReleased(java.util.List<StreamSessions.Released> released) {
+        ExoPlayer p = player;
+        if (current != this || p == null || queue == null) return;
+        java.util.Set<String> gone = new java.util.HashSet<>();
+        for (StreamSessions.Released r : released) gone.add(r.sessionId);
+        int now = p.getCurrentMediaItemIndex();
+        for (int i = 0; i < p.getMediaItemCount(); i++) {
+            if (i == now) continue;
+            MediaItem item = p.getMediaItemAt(i);
+            if (!gone.contains(NodeItems.streamSession(item))) continue;
+            MediaItem fresh = NodeItems.withFreshStreamSession(item);
+            if (fresh == null) continue;
+            swapping = true;
+            try { queue.replaceAt(i, fresh); } finally { swapping = false; }
+        }
+    }
+
+    /**
+     * Home answered 410 for the item's stream session (released, spec S4): the item plays on from its place
+     * with a new session, at once. Main thread.
+     */
+    private void remint(MediaItem failed) {
+        MediaItem fresh = NodeItems.withFreshStreamSession(failed);
+        if (fresh == null) return;
+        widgetUpdates.post(() -> {
+            ExoPlayer p = player;
+            if (current != this || p == null || p.getCurrentMediaItem() != failed) return;
+            long at = Math.max(0, p.getCurrentPosition());
+            boolean swapped;
+            swapping = true;
+            try { swapped = queue.replaceNow(fresh, at); } finally { swapping = false; }
+            if (!swapped) return;
+            streamSessions.observe(fresh.mediaId, NodeItems.streamSession(fresh));
+            Log.i(TAG, "stream: the session was released, asking again at " + at / 1000 + " s");
+            if (p.getPlayerError() != null) p.prepare();
+        });
     }
 
     private static int httpStatus(PlaybackException error) {
@@ -607,7 +642,8 @@ public class DaylightMediaService extends MediaLibraryService {
                 videoLadder.reset();
                 preferSoftwareDecoders = false;
                 widgetUpdates.removeCallbacks(retryVideo);
-                stopPlexSessions(plexSessions.leaving(item == null ? "" : item.mediaId));
+                releaseStreams(streamSessions.leaving(item == null ? "" : item.mediaId), true);
+                if (item != null) streamSessions.observe(item.mediaId, NodeItems.streamSession(item));
                 applyVideoTrack("item");
                 audioKind(item);
                 level(item);
@@ -636,12 +672,10 @@ public class DaylightMediaService extends MediaLibraryService {
             @Override public void onPlaybackStateChanged(int state) {
                 preloader.playing(player.isPlaying(), state);
                 if (state == Player.STATE_BUFFERING) meter.buffering(SystemClock.elapsedRealtime());
-                if (state == Player.STATE_ENDED) stopPlexSessions(plexSessions.all());
-                else if (state == Player.STATE_READY) observePlexSession();
+                if (state == Player.STATE_ENDED) releaseStreams(streamSessions.all(), true);
             }
 
             @Override public void onTimelineChanged(Timeline timeline, int reason) {
-                if (reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) observePlexSession();
                 // A queue that arrived after its first track (a first tap) has a next item now.
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prefetchNext();
             }
@@ -672,6 +706,11 @@ public class DaylightMediaService extends MediaLibraryService {
                 MediaItem failed = player.getCurrentMediaItem();
                 if (failed != null && NodeItems.isVideo(failed)) { onVideoError(failed, error); return; }
                 if (skipDamagedKept(failed, error)) return;
+                // A released stream session (spec S4) is a fresh stream, for audio as for video.
+                if (failed != null && PlaybackRecovery.isReleased(error.errorCode, httpStatus(error), !NodeItems.streamSession(failed).isEmpty())) {
+                    remint(failed);
+                    return;
+                }
                 if (failed == null || failed.localConfiguration == null
                         || !"audio".equals(failed.localConfiguration.uri.getQueryParameter("stream"))) return;
                 int kept;
@@ -965,7 +1004,7 @@ public class DaylightMediaService extends MediaLibraryService {
     /** Stop keeps the queue (spec §7): it comes back paused; only Clear removes it. */
     private void stopPlayer() {
         cancelRadioHandoff();
-        stopPlexSessions(plexSessions.all());
+        releaseStreams(streamSessions.all(), true);
         if (seamless != null) seamless.leave();
         player.pause();
         player.stop();
@@ -1203,7 +1242,7 @@ public class DaylightMediaService extends MediaLibraryService {
         // A choice still waiting for the quiet period is posted before the speed thread stops taking work.
         if (longFormPolicy != null) longFormPolicy.settleChoice();
         if (speedWork != null) { speedWork.shutdown(); speedWork = null; }
-        if (io != null) { stopPlexSessions(plexSessions.all()); io.shutdown(); io = null; }
+        if (io != null) { releaseStreams(streamSessions.all(), false); io.shutdown(); io = null; }
         foreground = false;
         Log.i(TAG, "media service destroyed");
         super.onDestroy();

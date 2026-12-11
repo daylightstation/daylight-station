@@ -1387,12 +1387,12 @@ export function useCommonMediaController({
 
       mediaEl.dataset.key = assetId;
 
-      // DASH resume: Plex appends ?offset=<seconds> to start transcoding from the resume
-      // position, but the MPD still declares the full timeline (0 to full duration).
-      // Segments before the offset are empty/0-byte, so we MUST client-side seek.
-      // Use startTime if provided, otherwise extract offset from the stream URL.
+      // DASH resume: the stream request carries ?start=<seconds> so Plex transcodes from
+      // the resume position, but the MPD still declares the full timeline (0 to full
+      // duration). Segments before it are empty/0-byte, so we MUST client-side seek.
+      // Use startTime if provided, otherwise extract start from the stream URL.
       const streamSrc = isDash ? (containerRef.current?.getAttribute?.('src') || meta.mediaUrl || '') : '';
-      const urlOffsetMatch = isDash ? streamSrc.match(/[?&]offset=(\d+)/) : null;
+      const urlOffsetMatch = isDash ? streamSrc.match(/[?&]start=(\d+)/) : null;
       const urlOffset = urlOffsetMatch ? Number(urlOffsetMatch[1]) : 0;
       const dashSeekTarget = (Number.isFinite(startTime) && startTime > 0) ? startTime : urlOffset;
 

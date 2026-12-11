@@ -6,7 +6,8 @@ import { ContentCategory } from "../../../domain/value-objects/ContentCategory.m
 import { PlexClient } from "./PlexClient.mjs";
 import { InfrastructureError } from '#system/utils/errors/index.mjs';
 import { subtitleKind } from '#shared/contracts/media/subtitles.mjs';
-import { resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, canDirectPlayH264, canDirectStreamVideo, needsAudioDownmix, expectedConversion } from "./transcodeProfile.mjs";
+import { QUALITY_RUNGS, capsForQuality, qualityRung, rungOfFrame } from '#shared/contracts/media/playbackQuality.mjs';
+import { DEFAULT_MAX_RESOLUTION, resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, canDirectPlayH264, canDirectStreamVideo, needsAudioDownmix, expectedConversion } from "./transcodeProfile.mjs";
 
 /**
  * Characters that may appear unescaped in a Plex session identifier.
@@ -19,6 +20,38 @@ import { resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, can
  * truncates it at that point, taking every later parameter with it.
  */
 const PLEX_SESSION_UNSAFE = /[^A-Za-z0-9._~:-]+/g;
+
+/** Audio only on a video is an HLS audio stream from Plex's music transcoder (see `_buildAudioOnlyUrl`). */
+const PLEX_AUDIO_ONLY_FORMAT = 'hls';
+/** The audio-only target: stereo AAC in HLS (Plex client-profile-extra syntax). */
+const PLEX_AUDIO_ONLY_PROFILE = [
+  'add-transcode-target(type=musicProfile&context=streaming&protocol=hls&container=mpegts&audioCodec=aac)',
+  'add-limitation(scope=musicCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2)',
+].join('+');
+
+/** Two sets of caps as one: the lower resolution and the lower bitrate win. */
+function lowerCaps(a = {}, b = {}) {
+  const out = { ...b, ...a };
+  for (const key of ['maxResolution', 'maxVideoBitrate']) {
+    if (a[key] != null && b[key] != null) out[key] = String(Math.min(Number(a[key]), Number(b[key])));
+  }
+  if (out.maxVideoBitrate != null) out.maxVideoBitrate = Number(out.maxVideoBitrate);
+  return out;
+}
+
+/**
+ * The rung a minted URL delivers: the item's own picture for a direct part or a
+ * stream copy ('source'); else the transcode's resolution, never above the source.
+ */
+function deliveredRungOf(url, item) {
+  const query = new URL(url, 'http://plex.local').searchParams;
+  if (!url.includes('/transcode/universal/') || query.get('directStream') === '1') return 'source';
+  const cap = query.get('maxVideoResolution');
+  const media = item?.Media?.[0];
+  const source = rungOfFrame(media?.width, media?.height);
+  if (!cap) return source ?? 'source';
+  return source && Number(source) < Number(cap) ? source : cap;
+}
 
 /** Keep identifiers short enough that no upstream truncates them for us. */
 const PLEX_SESSION_MAX_LENGTH = 96;
@@ -129,6 +162,32 @@ export function sanitizePlexSessionId(raw) {
   const head = replaced.slice(0, PLEX_SESSION_MAX_LENGTH - (digest.length + 2));
   return `${head}-x${digest}`;
 }
+
+/**
+ * The `session=` that names a Plex transcode, from a named stream session (spec S4).
+ *
+ * Verified 2026-12-10 from the server's own log (no transcode started for it):
+ * - `X-Plex-Session-Identifier` does NOT name the transcode. DS starts sent
+ *   `X-Plex-Session-Identifier=daylight-phone-<id>` and no `session=`; Plex logged
+ *   "Using session GUID <its own uuid> for new transcode session", the segments
+ *   came from `/video/:/transcode/universal/session/<that uuid>/base/<n>.ts`, and
+ *   `universal/stop?session=<that uuid>` answered 200 ("Stopping transcode session").
+ *   Segment fetches after that stop answered 404 (E4).
+ * - The Plex Android app sends `session=<uuid>` on both `decision` and `start.m3u8`;
+ *   Plex logged "Found session GUID of <uuid> in session start" and served that
+ *   uuid's segments under `session/<uuid>/`.
+ * So a stream session named here is the transcode's id end to end: the segment
+ * path carries ours, and `universal/stop?session=<ours>` (PlexAdapter.releaseStream)
+ * ends exactly it. Only uuid-shaped names were seen accepted, so only those are sent.
+ * @param {string|null|undefined} streamSessionId
+ * @returns {string|null}
+ */
+export function transcodeSessionParam(streamSessionId) {
+  return typeof streamSessionId === 'string' && PLEX_TRANSCODE_SESSION.test(streamSessionId)
+    ? streamSessionId.toLowerCase()
+    : null;
+}
+const PLEX_TRANSCODE_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Which of a Plex item's art fields to display.
@@ -304,7 +363,8 @@ export class PlexAdapter {
   #partMisses = new Map();
   // Plex's transcode session uuid (TranscodeSession.key) -> rating key. Segments
   // of a refused transcode arrive at `/video/:/transcode/universal/session/<uuid>/...`
-  // with PLEX's uuid, not the X-Plex-Session-Identifier we mint, so it is learned
+  // named by the start's `session=`: PLEX's own GUID unless the mint named a stream
+  // session (transcodeSessionParam), never the X-Plex-Session-Identifier. It is learned
   // lazily from GET /status/sessions on a refusal (resolveRatingKeyForPath).
   #sessionIndex = new Map();
   // uuids /status/sessions could not place (uuid -> time asked).
@@ -1517,7 +1577,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: mergedE?.title || item.title || item.titleSort || `[${item.type || 'Untitled'}]`,
       mediaType: directPart ? 'video' : this._determineMediaType(item.type),
-      mediaUrl: directPart ? `${this.proxyPath}${directPart}` : `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: directPart ? `${this.proxyPath}${directPart}` : `/api/v1/stream/plex:${item.ratingKey}`,
       duration: item.duration ? Math.floor(item.duration / 1000) : null,
       // Video resumes; so does long audio (a talk, a lecture, an audiobook chapter): the
       // same 20-minute line the phone and the car use for long-form. Songs start over.
@@ -2090,7 +2150,7 @@ export class PlexAdapter {
    * @returns {{clientIdentifier: string, sessionIdentifier: string, sessionUUID: string}}
    * @private
    */
-  _generateSessionIds(session = null, variant = null) {
+  _generateSessionIds(session = null, variant = null, streamSessionId = null) {
     // Generate a unique UUID for this request
     const sessionUUID = Math.random().toString(36).substring(2, 15) +
       Math.random().toString(36).substring(2, 15);
@@ -2111,7 +2171,10 @@ export class PlexAdapter {
 
     // sessionIdentifier: Always unique per request. If we have a stable client session,
     // append the UUID so Plex can track it's from the same client but a new segment request.
-    const sessionIdentifier = clientSession ? `${clientSession}-${sessionUUID}` : sessionUUID;
+    // A stream session the caller named (the neutral request's streamSessionId, spec S1)
+    // IS the Plex session, so the caller can later release exactly that transcode.
+    const given = sanitizePlexSessionId(streamSessionId);
+    const sessionIdentifier = given || (clientSession ? `${clientSession}-${sessionUUID}` : sessionUUID);
 
     return { clientIdentifier, sessionIdentifier, sessionUUID };
   }
@@ -2158,10 +2221,11 @@ export class PlexAdapter {
       downmixAudio = false,
       burnSubtitles = false,
       adaptive = undefined,
-      deadline = undefined
+      deadline = undefined,
+      streamSessionId = null
     } = opts;
 
-    const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session);
+    const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, null, streamSessionId);
 
     // Build decision endpoint URL with URLSearchParams for proper encoding
     const params = new URLSearchParams();
@@ -2170,6 +2234,9 @@ export class PlexAdapter {
     params.append('X-Plex-Client-Identifier', clientIdentifier);
     params.append('X-Plex-Session-Identifier', sessionIdentifier);
     params.append('X-Plex-Platform', this.platform);
+    // A named stream session names the transcode itself (see transcodeSessionParam).
+    const transcodeSession = transcodeSessionParam(streamSessionId);
+    if (transcodeSession) params.append('session', transcodeSession);
     // Cap the transcode so software libx264 stays ahead of realtime (June 8 fix).
     const caps = resolveTranscodeCaps({ maxVideoBitrate, maxResolution });
     // Mirror the codec advertisement used by _buildTranscodeUrl so Plex makes
@@ -2279,6 +2346,29 @@ export class PlexAdapter {
 
   /**
    * Build a transcode URL for video streaming
+   *
+   * Segment pacing (E1/E3, read from the 2026-12-10 Plex debug log; not yet
+   * confirmed by an A/B). Plex held back segments it had already made:
+   * `Throttling 7.ts for 1.02 s`, `8.ts for 4.03 s`, then `6.00 s` (two
+   * segments' worth) for every later 3 s segment, in each phone session
+   * that played past segment 7. Delivery fell to 0.42 media-s per wall-s
+   * while the transcoder ran 100 segments ahead and the bytes left Plex in
+   * 6.02 s whatever their size, so neither production nor bandwidth paced it.
+   * - The pacing comes from Plex's runtime "Streaming Resource" bandwidth
+   *   estimator ("changing to client buffered ... estimate of 0kbps"). In
+   *   that log it ran only for sessions that sent `autoAdjustQuality=1`
+   *   (ours). Plex's own apps, which do not send it, got no per-segment delay.
+   * - It never measured more than 0 kbps for our sessions: the stream runs
+   *   under the phone's client identity, while the playback timelines reach
+   *   Plex as another client (`daylight-web`).
+   * - The reported playhead does not gate it. An unplayed session fetched
+   *   49 s past its reported playhead without a delay; a played one was
+   *   delayed 10 s past it.
+   * - `mediaBufferSize` is the same in paced and unpaced sessions.
+   * Strongest suspect: `autoAdjustQuality=1`. It is confounded with the
+   * identity split, so the one-line change waits for a controlled play with
+   * `adaptive=false` (already plumbed to `autoAdjustQuality=0`).
+   *
    * @param {string} key - Plex rating key
    * @param {string} clientIdentifier - Client identifier
    * @param {string} sessionIdentifier - Session identifier
@@ -2287,7 +2377,7 @@ export class PlexAdapter {
    * @returns {string} Transcode URL
    * @private
    */
-  _buildTranscodeUrl(key, clientIdentifier, sessionIdentifier, maxVideoBitrate = null, maxResolution = null, startOffset = 0, allowDirectStream = false, downmixAudio = false, { burnSubtitles = false, adaptive } = {}) {
+  _buildTranscodeUrl(key, clientIdentifier, sessionIdentifier, maxVideoBitrate = null, maxResolution = null, startOffset = 0, allowDirectStream = false, downmixAudio = false, { burnSubtitles = false, adaptive, streamSessionId = null } = {}) {
     const mediaBufferSize = 102400; // Plex uses KiB: 100 MiB, not 100 GiB.
     // Cap the transcode so software libx264 stays ahead of realtime (June 8 fix).
     const caps = resolveTranscodeCaps({ maxVideoBitrate, maxResolution });
@@ -2330,6 +2420,8 @@ export class PlexAdapter {
       baseParams.push(`offset=${Math.floor(startOffset)}`);
     }
     if (burnSubtitles) baseParams.push('subtitles=burn');
+    const transcodeSession = transcodeSessionParam(streamSessionId);
+    if (transcodeSession) baseParams.push(`session=${encodeURIComponent(transcodeSession)}`);
     if (!allowDirectStream) {
       baseParams.push(`maxVideoBitrate=${encodeURIComponent(caps.maxVideoBitrate)}`);
       baseParams.push(`maxVideoResolution=${encodeURIComponent(caps.maxResolution)}`);
@@ -2348,7 +2440,7 @@ export class PlexAdapter {
    * details (rating key, raw Media metadata, type) from the entity itself
    * rather than asking callers to know Plex internals.
    *
-   * For HTTP routes that only have a rating-key string (e.g. /plex/stream/:id),
+   * For callers that only have a rating-key string,
    * use {@link getMediaUrl} which fetches the item first.
    *
    * For video: uses the decision API to authorize the session, then returns
@@ -2508,7 +2600,8 @@ export class PlexAdapter {
         adaptive,
         session = null,
         startOffset = 0,
-        tracks = null
+        tracks = null,
+        streamSessionId = null
       } = opts;
       const resolvedMaxResolution = maxResolution ?? maxVideoResolution;
       // An explicit ceiling is an instruction, including on copyable sources.
@@ -2523,7 +2616,7 @@ export class PlexAdapter {
         // Passing 'audio' as a variant (rather than pre-concatenating it onto
         // the raw session) keeps the result derivable: it is exactly
         // `resolveClientIdentifier(session)` plus `-audio`.
-        const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, 'audio');
+        const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, 'audio', streamSessionId);
 
         const mediaKey = playableItem.metadata?.Media?.[0]?.Part?.[0]?.key;
         if (!mediaKey) {
@@ -2576,6 +2669,7 @@ export class PlexAdapter {
           downmixAudio,
           burnSubtitles,
           adaptive,
+          streamSessionId,
           // A mint holding the household's track selection must settle (and
           // restore) before the lock's safety expiry can release it.
           ...(selection ? { deadline: TRACK_DECISION_DEADLINE_MS } : {})
@@ -2604,7 +2698,7 @@ export class PlexAdapter {
             startOffset,
             allowDirectStream,
             downmixAudio,
-            { burnSubtitles, adaptive }
+            { burnSubtitles, adaptive, streamSessionId }
           )
         };
       }
@@ -2630,7 +2724,7 @@ export class PlexAdapter {
           startOffset,
           allowDirectStream,
           downmixAudio,
-          { burnSubtitles, adaptive }
+          { burnSubtitles, adaptive, streamSessionId }
         )
       };
     } catch (error) {
@@ -2754,6 +2848,29 @@ export class PlexAdapter {
    * @param {Object} [opts] - Same shape as loadMediaUrl opts
    * @returns {Promise<{ url: string|null, reason?: string }>}
    */
+  /**
+   * The qualities this item can be played at (spec S5 "Announcing"), from the
+   * metadata already in hand. A video offers auto, every transcodable rung no
+   * higher than its own frame (and never above DEFAULT_MAX_RESOLUTION), and
+   * audio only when it carries a sound track. Anything else offers auto.
+   */
+  qualityOptions(item) {
+    const raw = item?.metadata ?? item;
+    const mediaType = item?.mediaType ?? this._determineMediaType(raw?.type);
+    if (!['video', 'hls_video', 'dash_video'].includes(mediaType)) return [{ id: 'auto' }];
+    const media = raw?.Media?.[0];
+    const sourceRung = rungOfFrame(media?.width, media?.height) ?? DEFAULT_MAX_RESOLUTION;
+    const top = Math.min(qualityRung(sourceRung).height, qualityRung(DEFAULT_MAX_RESOLUTION).height);
+    const rungs = QUALITY_RUNGS
+      .filter((rung) => rung.maxVideoBitrate != null && rung.height <= top)
+      .map((rung) => ({ id: rung.id, format: this.protocol }));
+    return [
+      { id: 'auto' },
+      ...rungs,
+      ...(this.#audioPart(raw) ? [{ id: 'audio', format: PLEX_AUDIO_ONLY_FORMAT }] : []),
+    ];
+  }
+
   describePlayback(item, quality = {}) {
     // Native originals and the current DASH / zero-offset HLS streams expose
     // the full content timeline. Resume seeks do not move either origin.
@@ -2767,7 +2884,7 @@ export class PlexAdapter {
       || quality.maxResolution != null || quality.maxVideoBitrate != null)) return contentTimeline ? { contentTimeline, ...conversion } : {};
     const mediaType = this._determineMediaType(item.metadata?.type ?? item.type);
     if (!['video', 'hls_video', 'dash_video'].includes(mediaType)) return {};
-    return { mediaUrl: `${this.proxyPath}/stream/${item.localId}`, mediaType, format: mediaType, contentTimeline, ...conversion };
+    return { mediaUrl: `/api/v1/stream/plex:${item.localId}`, mediaType, format: mediaType, contentTimeline, ...conversion };
   }
 
   /**
@@ -2819,6 +2936,134 @@ export class PlexAdapter {
       });
       return status === 404 ? { kind: 'not_found', reason: 'stream-missing' } : { kind: 'transient', reason: 'stream-unavailable' };
     }
+  }
+
+  /**
+   * Mint a stream for the neutral request (spec S1, `IPlaybackStreamGateway`).
+   * - A ladder rung caps the transcode at that rung, merged with any web-ladder caps
+   *   (the lower of each wins). `auto` keeps today's policy (direct play, copy or a
+   *   bounded transcode). `audio` is the HLS audio-only stream (`_buildAudioOnlyUrl`).
+   * - `streamSessionId`, when given, is the Plex session identifier.
+   * - `deliveredQuality` is the rung Plex will send, or 'source' when it sends the
+   *   item's own video (direct play or stream copy).
+   * @param {string} ratingKey
+   * @param {{ quality?: string, startSec?: number, session?: string|null,
+   *   streamSessionId?: string|null, caps?: object, tracks?: object|null }} request
+   */
+  async mintStream(ratingKey, { quality = 'auto', startSec = 0, session = null, streamSessionId = null, caps = {}, tracks = null } = {}) {
+    const key = String(ratingKey).replace(/^plex:/, '');
+    let item;
+    try {
+      const data = await this.client.getMetadata(key);
+      item = data?.MediaContainer?.Metadata?.[0];
+    } catch (error) {
+      this.logger.warn?.('plex.mintStream.metadata-failed', { ratingKey: key, error: error.message });
+      return { kind: 'transient', reason: 'metadata-unavailable' };
+    }
+    if (!item) return { kind: 'not_found', reason: 'metadata-missing' };
+    const playableItem = this._toPlayableItem(item);
+    const isVideo = ['video', 'hls_video', 'dash_video'].includes(playableItem?.mediaType);
+
+    if (quality === 'audio') return this.#mintAudioOnly(key, item, { isVideo, session, streamSessionId });
+
+    const ceiling = isVideo ? lowerCaps(capsForQuality(quality), caps) : caps;
+    const result = await this.loadMediaUrl(playableItem, {
+      ...ceiling, session, startOffset: startSec, streamSessionId, ...(tracks ? { tracks } : {}),
+    });
+    if (!result?.url) {
+      return result?.reason === 'transient'
+        ? { kind: 'transient', reason: 'transient' }
+        : { kind: 'not_found', reason: result?.reason ?? 'no-url' };
+    }
+    return {
+      kind: 'found',
+      url: result.url,
+      streamSessionId: streamSessionId ?? null,
+      deliveredQuality: isVideo ? deliveredRungOf(result.url, item) : 'source',
+    };
+  }
+
+  /**
+   * End a stream session (spec S4): `universal/stop?session=<id>` ends the transcode a
+   * mint named (transcodeSessionParam), so its segment path carries the same id, which is
+   * the one provider key the proxy will see. Best effort: Plex answers 404 for a transcode
+   * that already ended, and its own idle timeout ends one that a failed stop leaves.
+   * @param {string} streamSessionId
+   * @returns {Promise<{released: boolean, providerKeys: string[]}>}
+   */
+  async releaseStream(streamSessionId) {
+    const named = transcodeSessionParam(streamSessionId);
+    if (!named) return { released: false, providerKeys: streamSessionId ? [String(streamSessionId)] : [] };
+    try {
+      await this.client.request(
+        `/video/:/transcode/universal/stop?session=${encodeURIComponent(named)}`,
+        { deadline: 5_000 },
+      );
+      return { released: true, providerKeys: [named] };
+    } catch (error) {
+      this.logger.info?.('plex.releaseStream.stop-refused', { streamSessionId: named, error: error.message });
+      return { released: false, providerKeys: [named] };
+    }
+  }
+
+  /**
+   * Audio only on this item (spec S5). A track is already audio: it plays as it is.
+   * A video plays through `_buildAudioOnlyUrl`; one with no sound track has none.
+   */
+  async #mintAudioOnly(ratingKey, item, { isVideo, session, streamSessionId }) {
+    if (!isVideo) {
+      const result = await this.loadMediaUrl(this._toPlayableItem(item), { session, streamSessionId });
+      return result?.url
+        ? { kind: 'found', url: result.url, streamSessionId: streamSessionId ?? null, deliveredQuality: 'source' }
+        : { kind: result?.reason === 'transient' ? 'transient' : 'not_found', reason: result?.reason ?? 'no-url' };
+    }
+    if (!this.#audioPart(item)) return { kind: 'not_found', reason: 'no-audio-track' };
+    const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, 'audio', streamSessionId);
+    const query = this._audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier, streamSessionId);
+    try {
+      // The decision authorizes the session, as for video; a refused one still
+      // gets the start URL (Plex decides again on start), as loadMediaUrl does.
+      await this.client.request(`/music/:/transcode/universal/decision?${query}&X-Plex-Token=${encodeURIComponent(this.token)}`);
+    } catch (error) {
+      this.logger.warn?.('plex.mintStream.audio-decision-failed', { ratingKey, error: error.message });
+    }
+    return {
+      kind: 'found',
+      url: `${this.proxyPath}/music/:/transcode/universal/start.m3u8?${query}`,
+      streamSessionId: streamSessionId ?? null,
+      deliveredQuality: 'audio',
+    };
+  }
+
+  /**
+   * The query of Plex's music transcoder for a video item: an HLS stream of its
+   * sound alone (spec S5 "audio only"). Verified 2026-12-10 from Plex's documented
+   * universal-transcode parameters and read-only metadata only; no transcode was
+   * started. The live check is the phone's (see the playback quality doc).
+   * - The music endpoint sends no video stream, whatever the item.
+   * - HLS from 0 with no offset: stream time 0 is content time 0, so progress
+   *   stays right, and the VOD playlist makes the whole item seekable.
+   * - The sound is re-encoded (directStreamAudio=0) to the stereo AAC every phone
+   *   decodes; a film's EAC3 5.1 could not be copied safely. A course's 131 kbps
+   *   AAC is ~1/15 of the 480 rung's 2000 kbps.
+   * @private
+   */
+  _audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier, streamSessionId = null) {
+    const transcodeSession = transcodeSessionParam(streamSessionId);
+    return [
+      `path=%2Flibrary%2Fmetadata%2F${ratingKey}`,
+      'protocol=hls',
+      `X-Plex-Client-Identifier=${clientIdentifier}`,
+      `X-Plex-Session-Identifier=${sessionIdentifier}`,
+      `X-Plex-Platform=${this.platform}`,
+      'directPlay=0',
+      'directStream=0',
+      'directStreamAudio=0',
+      'fastSeek=1',
+      'secondsPerSegment=3',
+      `X-Plex-Client-Profile-Extra=${encodeURIComponent(PLEX_AUDIO_ONLY_PROFILE)}`,
+      ...(transcodeSession ? [`session=${encodeURIComponent(transcodeSession)}`] : []),
+    ].join('&');
   }
 
   async getMediaUrl(id, opts = {}) {
@@ -3223,7 +3468,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: item.title || '[Untitled]',
       mediaType: 'audio',
-      mediaUrl: `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: `/api/v1/stream/plex:${item.ratingKey}`,
       resumable: false,
       thumbnail: thumbPath ? `${this.proxyPath}${thumbPath}` : null,
       metadata: {
@@ -3261,7 +3506,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: item.title || '[Untitled]',
       mediaType: 'video',
-      mediaUrl: `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: `/api/v1/stream/plex:${item.ratingKey}`,
       resumable: true,
       thumbnail: thumbPath ? `${this.proxyPath}${thumbPath}` : null,
       metadata: {

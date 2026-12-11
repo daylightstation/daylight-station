@@ -33,7 +33,7 @@ public class BookPlaceTest {
 
     private static JSONObject part(String id, String title, long seconds) throws Exception {
         return new JSONObject().put("contentId", id).put("title", title).put("mediaType", "audio")
-                .put("mediaUrl", "/api/v1/proxy/plex/stream/" + id.substring(5)).put("duration", seconds)
+                .put("mediaUrl", "/api/v1/stream/plex:" + id.substring(5)).put("duration", seconds)
                 .put("album", "Henry VI Part 3").put("resumable", true);
     }
 

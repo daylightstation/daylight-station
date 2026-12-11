@@ -3,7 +3,7 @@ import express from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import request from '../../../../tests/_lib/memory-http/request.mjs';
 import { createPlayRouter } from './play.mjs';
-import { createProxyRouter } from '../../../../__backend/src/4_api/v1/routers/proxy.mjs';
+import { createNeutralStreamRouter } from '../../../content-catalog/server/api/stream.mjs';
 import { PlaybackReadService } from '../application/services/PlaybackReadService.mjs';
 import { PlayResponseService } from '../application/services/PlayResponseService.mjs';
 import { PlaybackRiskRepository } from '../adapters/playback/PlaybackRiskRepository.mjs';
@@ -13,7 +13,8 @@ import { normalizeAdmission } from '../domain/playback/decideAdmission.mjs';
 import { normalizeQualityLadder } from '#shared/contracts/media/qualityLadder.mjs';
 import { RegistryContentCatalogGateway } from '../../../content-catalog/server/adapters/RegistryContentCatalogGateway.mjs';
 import { PlexAdapter } from '../../../content-catalog/server/adapters/providers/plex/PlexAdapter.mjs';
-import { RegistryPlaybackStreamGateway } from '../../../../__backend/src/1_adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '../../../../__backend/src/1_adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from '../../../../tests/_lib/resolvingRegistry.mjs';
 import { MintPlaybackStream } from '../../../content-catalog/server/application/proxy/MintPlaybackStream.mjs';
 
 /**
@@ -77,7 +78,7 @@ async function setup({ enabled = true, admission = { enabled: true }, activeEnco
   });
   const app = express();
   app.use('/api/v1/play', createPlayRouter({ playbackReadService, logger: quiet }));
-  app.use('/api/v1/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new RegistryPlaybackStreamGateway({ registry, logger: quiet }) }), logger: quiet }));
+  app.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry), logger: quiet }) }), logger: quiet }));
   app.use((error, _req, res, _next) => res.status(error.status ?? 500).json({ code: error.code, error: error.message }));
   return { app, decisions, log, countActiveEncodes };
 }

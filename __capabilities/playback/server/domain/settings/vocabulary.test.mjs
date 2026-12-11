@@ -66,3 +66,12 @@ describe('settingsOf', () => {
   });
 });
 
+
+describe('the settings ladder is the shared table', () => {
+  it('names the same ids as the quality ladder table', async () => {
+    const { QUALITY_IDS } = await import('#shared/contracts/media/playbackQuality.mjs');
+    expect(QUALITY_LADDER_IDS).toEqual(QUALITY_IDS);
+    expect(qualityOf('240p')).toBe('240');
+    expect(qualityOf('360')).toBe('360');
+  });
+});

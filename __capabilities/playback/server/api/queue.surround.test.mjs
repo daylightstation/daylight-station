@@ -23,7 +23,7 @@ const PAYLOAD = {
 
 const makeItem = (id, title) => ({
   id, title, source: 'plex',
-  mediaUrl: `/api/v1/proxy/plex/stream/${id}`,
+  mediaUrl: `/api/v1/stream/plex:${id}`,
   mediaType: 'video', duration: 3223, thumbnail: '/thumb.jpg',
   resumable: true, metadata: {}
 });

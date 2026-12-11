@@ -22,12 +22,12 @@ describe('SinglePlayer transport descriptor', () => {
   it('uses the authoritative HLS descriptor instead of a stale opaque stream queue format', async () => {
     fetchMediaInfo.mockResolvedValue({
       id: 'plex:55854', contentId: 'plex:55854', title: 'Arrival',
-      mediaUrl: '/api/v1/proxy/plex/stream/55854', mediaType: 'hls_video', format: 'hls_video',
+      mediaUrl: '/api/v1/stream/plex:55854', mediaType: 'hls_video', format: 'hls_video',
     });
 
     render(<SinglePlayer
       contentId="plex:55854"
-      mediaUrl="/api/v1/proxy/plex/stream/55854"
+      mediaUrl="/api/v1/stream/plex:55854"
       mediaType="dash_video"
       format="dash_video"
       clear={vi.fn()}
@@ -40,7 +40,7 @@ describe('SinglePlayer transport descriptor', () => {
 
   it('asks the server not to resume when the request fixes its own start', async () => {
     fetchMediaInfo.mockResolvedValue({
-      id: 'plex:50896', contentId: 'plex:50896', mediaUrl: '/api/v1/proxy/plex/stream/50896', mediaType: 'dash_video', format: 'dash_video',
+      id: 'plex:50896', contentId: 'plex:50896', mediaUrl: '/api/v1/stream/plex:50896', mediaType: 'dash_video', format: 'dash_video',
     });
     const { unmount } = render(<SinglePlayer contentId="plex:50896" seconds={0} clear={vi.fn()} advance={vi.fn()} />);
     await screen.findByTestId('video-transport');

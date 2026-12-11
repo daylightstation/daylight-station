@@ -33,12 +33,12 @@ public class KeepVideoTest {
 
     private static JSONObject video(String id) throws Exception {
         return new JSONObject().put("contentId", id).put("title", "E").put("mediaType", "hls_video")
-                .put("mediaUrl", "/api/v1/proxy/plex/stream/" + id.substring(5)).put("duration", 1500);
+                .put("mediaUrl", "/api/v1/stream/plex:" + id.substring(5)).put("duration", 1500);
     }
 
     private static JSONObject song(String id) throws Exception {
         return new JSONObject().put("contentId", id).put("title", "S").put("mediaType", "audio")
-                .put("mediaUrl", "/api/v1/proxy/plex/stream/" + id.substring(5)).put("duration", 200);
+                .put("mediaUrl", "/api/v1/stream/plex:" + id.substring(5)).put("duration", 200);
     }
 
     private JSONObject keep(String id) throws Exception {

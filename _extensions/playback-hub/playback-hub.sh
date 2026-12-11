@@ -4412,6 +4412,7 @@ monitor() {
     # and runs exactly once at daemon start (NOT in any loop). Config is already
     # materialized by the refresh_config_cache call in the dispatch guard.
     migrate_per_slot_caches || true
+    migrate_source_urls || true
 
     local count idx
     count=$(jq '.devices | length' "$CONFIG_FILE")

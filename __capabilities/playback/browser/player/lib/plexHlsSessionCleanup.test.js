@@ -34,7 +34,7 @@ describe('Plex HLS observed-session teardown', () => {
       `http://user:secret@localhost:5174${sessionPath(sessionA)}index.m3u8`,
       `/other/session/${sessionA}/index.m3u8`,
       `${sessionPath('not-a-uuid')}index.m3u8`,
-      `/api/v1/proxy/plex/stream/697368?session=${sessionA}`,
+      `/api/v1/stream/plex:697368?session=${sessionA}`,
       `/api/v1/proxy/plex/video/:/transcode/universal/start.m3u8?X-Plex-Session-Identifier=${sessionA}`,
       `//foreign.test${sessionPath(sessionA)}index.m3u8`,
       null,

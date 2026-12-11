@@ -26,7 +26,7 @@ function makePlexPlayable(localId = '1') {
     localId: String(localId),
     title: 'Test',
     mediaType: 'audio',
-    mediaUrl: `/api/v1/proxy/plex/stream/${localId}`,
+    mediaUrl: `/api/v1/stream/plex:${localId}`,
     duration: 200,
     resumable: false,
     metadata: { type: 'track', Media: [{ Part: [{ key: '/p/1.mp3' }] }] },

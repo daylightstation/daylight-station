@@ -4,12 +4,13 @@
  * collection. These are the values every layer above speaks; provider words stay in adapters.
  */
 import { ValidationError } from '#domains/core/errors/index.mjs';
+import { QUALITY_IDS } from '#shared/contracts/media/playbackQuality.mjs';
 
 export const CONTENT_CLASS = Object.freeze({
   spoken: 'spoken', screen: 'screen', homeVideo: 'home-video', music: 'music',
 });
 /** High to low. `audio` is below every picture. `auto` is not a rung: it means "best announced". */
-export const QUALITY_LADDER_IDS = Object.freeze(['2160', '1440', '1080', '720', '480', '360', '240', 'audio']);
+export const QUALITY_LADDER_IDS = QUALITY_IDS;
 export const AUTO_ADJUST = Object.freeze({ off: 'off', down: 'down', both: 'both' });
 export const DEFAULT_INTENT = 'default';
 export const RATE_MIN = 0.5;

@@ -23,7 +23,7 @@ test('[RELY.7a] a track Plex refuses for a few seconds starts playing once it re
   receiver.page.on('response', (response) => {
     if (response.url().includes('/api/v1/media-source/check')) checks.push(response.status());
   });
-  await receiver.page.route('**/api/v1/proxy/plex/stream/584614**', async (route) => {
+  await receiver.page.route('**/api/v1/stream/plex:584614**', async (route) => {
     firstRefusal ??= Date.now();
     if (Date.now() - firstRefusal < REFUSED_FOR_MS) {
       refusals += 1;

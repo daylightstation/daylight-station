@@ -82,7 +82,7 @@ describe('PlayerBridge decoder restoration', () => {
           id: contentId,
           assetId: contentId,
           mediaType: 'hls_video',
-          mediaUrl: `/api/v1/proxy/plex/stream/${contentId.split(':')[1]}?session=fixture`,
+          mediaUrl: `/api/v1/stream/plex:${contentId.split(':')[1]}?session=fixture`,
           metadata: { type: 'movie', Media: [{ Part: [{ Stream: [
             { id: 7, streamType: 2, languageCode: 'eng', displayTitle: 'English', selected: true },
             { id: 8, streamType: 2, languageCode: 'spa', displayTitle: 'Spanish' },

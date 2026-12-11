@@ -29,7 +29,7 @@ const streams = (ids) => [
 ];
 const info = (ratingKey, ids) => ({
   id: `plex:${ratingKey}`, format: 'dash_video', mediaType: 'dash_video',
-  mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}?session=s1`,
+  mediaUrl: `/api/v1/stream/plex:${ratingKey}?session=s1`,
   metadata: { type: 'episode', grandparentId: '665636', Media: [{ Part: [{ id: 1, Stream: streams(ids) }] }] },
 });
 const EP1 = info('665638', { audio: 1278356, eng: 1278358, ell: 1278377 });
@@ -128,7 +128,7 @@ describe('Player tracks — an opted-in owner', () => {
 describe('Player tracks — sidecar subtitles (plex:655577)', () => {
   const GODZILLA = {
     id: 'plex:655577', format: 'hls_video', mediaType: 'hls_video',
-    mediaUrl: '/api/v1/proxy/plex/stream/655577?session=s1',
+    mediaUrl: '/api/v1/stream/plex:655577?session=s1',
     metadata: { type: 'movie', Media: [{ Part: [{ id: 825811, Stream: [
       { id: 1444226, streamType: 2, codec: 'aac', languageCode: 'jpn', displayTitle: 'Japanese', selected: true },
       { id: 1444227, streamType: 3, codec: 'pgs', languageCode: 'eng', displayTitle: 'English', extendedDisplayTitle: 'English (PGS)' },

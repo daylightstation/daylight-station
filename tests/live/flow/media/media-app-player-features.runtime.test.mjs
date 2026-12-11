@@ -160,7 +160,7 @@ const streamMints = (page) => {
   page.on('request', (r) => {
     const url = new URL(r.url());
     if (/\/transcode\/universal\/start\.(mpd|m3u8)$/.test(url.pathname)) mints.manifests.push(r.url());
-    if (url.pathname.startsWith('/api/v1/proxy/plex/stream/')) mints.push({ ratingKey: url.pathname.split('/').at(-1), params: Object.fromEntries(url.searchParams), url: r.url() });
+    if (url.pathname.startsWith('/api/v1/stream/plex:')) mints.push({ ratingKey: url.pathname.split('/').at(-1), params: Object.fromEntries(url.searchParams), url: r.url() });
   });
   return mints;
 };

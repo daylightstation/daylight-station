@@ -18,7 +18,7 @@ public class KeepOfflineTest {
 
     private static JSONArray tracks(String... ids) throws Exception {
         JSONArray a = new JSONArray();
-        for (String id : ids) a.put(new JSONObject().put("id", id).put("url", "https://home.example/api/v1/proxy/plex/stream/" + id.substring(5))
+        for (String id : ids) a.put(new JSONObject().put("id", id).put("url", "https://home.example/api/v1/stream/plex:" + id.substring(5))
                 .put("title", "T " + id).put("durationMs", 600_000));
         return a;
     }

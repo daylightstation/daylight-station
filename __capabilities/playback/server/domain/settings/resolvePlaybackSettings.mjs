@@ -5,6 +5,7 @@
  * Every layer value is normalized; an invalid one is skipped and the next level answers.
  */
 import { applyCeiling } from './applyCeiling.mjs';
+import { fitQuality, bestOf } from './fitQuality.mjs';
 import { settingsOf } from './vocabulary.mjs';
 
 export const SETTING_NAMES = Object.freeze(['playbackRate', 'quality', 'autoAdjust']);
@@ -18,14 +19,22 @@ function classDefault(name, contentClass) {
   return { value: 'down', source: 'class' };
 }
 
-export function resolvePlaybackSettings({ contentClass, layers = {}, ceiling = null }) {
+/**
+ * `options` are the quality ids the item announced; the ceiling is applied first, then the
+ * value is fitted to them. Null (nothing announced) leaves the value as resolved.
+ */
+export function resolvePlaybackSettings({ contentClass, layers = {}, ceiling = null, options = null }) {
   const valid = Object.fromEntries(LEVELS.map((l) => [l, settingsOf(Object.hasOwn(layers, l) ? layers[l] : null)]));
   const out = {};
   for (const name of SETTING_NAMES) {
     const level = LEVELS.find((l) => valid[l][name] != null);
     out[name] = level ? { value: valid[level][name], source: level } : classDefault(name, contentClass);
   }
-  const { value, capped } = applyCeiling(out.quality.value, ceiling);
-  out.quality = { ...out.quality, value, requested: out.quality.value, capped };
+  const { value: ceiled, capped } = applyCeiling(out.quality.value, ceiling);
+  const { value, fitted } = fitQuality(ceiled, options);
+  out.quality = {
+    ...out.quality, value, requested: out.quality.value, capped,
+    ...(Array.isArray(options) ? { best: bestOf(options), fitted } : {}),
+  };
   return out;
 }

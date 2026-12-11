@@ -36,7 +36,7 @@ public class GroupKeepOpsTest {
 
     private static JSONObject part(String id, String album, long seconds) throws Exception {
         return new JSONObject().put("contentId", id).put("title", id).put("mediaType", "audio")
-                .put("mediaUrl", "/api/v1/proxy/plex/stream/" + id.substring(5)).put("duration", seconds)
+                .put("mediaUrl", "/api/v1/stream/plex:" + id.substring(5)).put("duration", seconds)
                 .put("album", album).put("resumable", true);
     }
 

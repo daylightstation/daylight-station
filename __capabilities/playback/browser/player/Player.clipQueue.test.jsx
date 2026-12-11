@@ -21,7 +21,7 @@ const TIMELINE = {
 // The `/queue` item shapes, as the queue router projects them.
 const plexClip = (n, start, end, { timeline = true } = {}) => ({
   id: `plex:1001#${n}`, contentId: `plex:1001#${n}`, title: `Carol ${n}`, source: 'plex',
-  mediaUrl: '/api/v1/proxy/plex/stream/1001', mediaType: 'video', format: 'video',
+  mediaUrl: '/api/v1/stream/plex:1001', mediaType: 'video', format: 'video',
   duration: RECORDING, resumable: false, resumePosition: null, shuffle: false, continuous: false,
   resume: false, active: true, subtitle: 'Winter Concert (2001)', segment: { start, end },
   surroundPart: 0, metadata: {},
@@ -71,7 +71,7 @@ async function mountQueue(items, { via = 'queue' } = {}) {
     if (String(path).includes('/queue/')) return { items };
     // `/play` describes the recording a clip was cut from, under its own id.
     if (String(path).startsWith('api/v1/play/plex:')) {
-      return { id: 'plex:1001', assetId: 'plex:1001', title: 'Winter Concert', mediaUrl: '/api/v1/proxy/plex/stream/1001',
+      return { id: 'plex:1001', assetId: 'plex:1001', title: 'Winter Concert', mediaUrl: '/api/v1/stream/plex:1001',
         mediaType: 'video', format: 'video', duration: RECORDING, contentTimeline: TIMELINE };
     }
     return {};

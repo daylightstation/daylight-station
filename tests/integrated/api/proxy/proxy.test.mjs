@@ -3,7 +3,8 @@ import express from 'express';
 import request from 'supertest';
 import { createProxyRouter } from '#backend/src/4_api/v1/routers/proxy.mjs';
 import { FilesystemProxyMediaRepository } from '#adapters/proxy/FilesystemProxyMediaRepository.mjs';
-import { RegistryPlaybackStreamGateway } from '#adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '#adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from '../../../_lib/resolvingRegistry.mjs';
 import { ProxyMediaService } from "../../../../__capabilities/content-catalog/server/application/proxy/ProxyMediaService.mjs";
 import { MintPlaybackStream } from "../../../../__capabilities/content-catalog/server/application/proxy/MintPlaybackStream.mjs";
 import path from 'path';
@@ -27,7 +28,7 @@ describe('Proxy Router', () => {
     };
     const registry = { get: (name) => (name === 'files' ? files : null) };
     const repository = new FilesystemProxyMediaRepository({ registry, mediaBasePath: fixturesPath });
-    const gateway = new RegistryPlaybackStreamGateway({ registry });
+    const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry) });
 
     app = express();
     app.use('/proxy', createProxyRouter({
@@ -67,14 +68,6 @@ describe('Proxy Router', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('video/mp4');
   });
-
-  test('GET /proxy/plex/stream/:ratingKey returns 404 when plex not configured', async () => {
-    const res = await request(app)
-      .get('/proxy/plex/stream/12345');
-
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Plex adapter not configured');
-  });
 });
 
 // Media-tree assets (fitness/ux/fireball.mp3 and friends) are replaced in place
@@ -96,7 +89,7 @@ describe('Proxy Router — media tree revalidation', () => {
     app = express();
     app.use('/proxy', createProxyRouter({
       proxyMediaService: new ProxyMediaService({ repository }),
-      mintPlaybackStream: new MintPlaybackStream({ gateway: new RegistryPlaybackStreamGateway({ registry }) }),
+      mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry) }) }),
     }));
   });
 
@@ -171,7 +164,7 @@ describe('Proxy Router — compressed MusicXML', () => {
     app = express();
     app.use('/proxy', createProxyRouter({
       proxyMediaService: new ProxyMediaService({ repository }),
-      mintPlaybackStream: new MintPlaybackStream({ gateway: new RegistryPlaybackStreamGateway({ registry }) }),
+      mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry) }) }),
     }));
   });
 
@@ -207,7 +200,7 @@ describe('Proxy Router — SVG posters are sandboxed', () => {
     app = express();
     app.use('/proxy', createProxyRouter({
       proxyMediaService: new ProxyMediaService({ repository }),
-      mintPlaybackStream: new MintPlaybackStream({ gateway: new RegistryPlaybackStreamGateway({ registry }) }),
+      mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry) }) }),
     }));
   });
 

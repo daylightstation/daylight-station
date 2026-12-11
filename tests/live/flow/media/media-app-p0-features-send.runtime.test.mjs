@@ -228,7 +228,7 @@ test('[PLACE.7a/AC4] [HOUSE.2a/AC2+AC4] if it cannot move, the person is told wh
     expect((await routineLoad(request, `play=${HOSPITAL}`)).body?.ok).toBe(true);
     await expect.poll(async () => (await state(request))?.state, { timeout: 120000 }).toBe('playing');
     // This device's network refuses the stream: it genuinely cannot start the item here.
-    await sender.route('**/api/v1/proxy/plex/stream/**', (route) => route.abort());
+    await sender.route('**/api/v1/stream/plex:**', (route) => route.abort());
     await openMedia(sender, '/media');
     await sender.getByTestId('app-nav-fleet').click();
     await sender.getByTestId(`fleet-takeover-${DEVICE}`).click();

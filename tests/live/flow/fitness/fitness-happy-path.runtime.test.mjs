@@ -458,7 +458,7 @@ test.describe('Fitness Happy Path', () => {
       console.log(`dash-video src: ${dashSrc ? dashSrc.substring(0, 80) + '...' : 'none'}`);
       // DASH video should have an MPD URL or proxy stream URL as its src
       if (dashSrc) {
-        const isDashStream = dashSrc.includes('.mpd') || dashSrc.includes('/proxy/plex/stream/');
+        const isDashStream = dashSrc.includes('.mpd') || dashSrc.includes('/api/v1/stream/plex:');
         expect(isDashStream, `Expected DASH stream URL, got: ${dashSrc}`).toBe(true);
       }
     }

@@ -27,6 +27,8 @@ import { stampIso } from '../../domain/stampEpoch.mjs';
 /** Audio resumes from this far in (seconds): listening has no "peek" to protect against. */
 export const AUDIO_RESUME_MIN_SEC = 30;
 const AUDIO_TYPES = new Set(['audio', 'track', 'audiobook', 'podcast']);
+/** The neutral stream request (GET /api/v1/stream/:contentId, spec S1), not singalong/readalong files. */
+const NEUTRAL_STREAM = /\/api\/v1\/stream\/[a-z][a-z0-9-]*:/;
 
 export class PlayResponseService {
   #mediaProgressMemory;
@@ -78,9 +80,11 @@ export class PlayResponseService {
    * @param {string|null} [options.containerId] - The container playback was
    *   started FROM, when it was started from one. Absent for a direct play of a
    *   media item, which is what keeps a standalone étude a whole work.
+   * @param {Array<{id: string, format?: string}>|null} [options.qualityOptions] - What the
+   *   item announces it can be played at (spec S5), from the catalog.
    * @returns {Object} Play response DTO
    */
-  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {} } = {}) {
+  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {}, qualityOptions = null } = {}) {
     const normalizedQuality = normalizePlaybackQuality(quality);
     const response = {
       ...normalizedQuality,
@@ -112,6 +116,7 @@ export class PlayResponseService {
       metadata: item.metadata,
       // Which file the audio is (a kept copy on the phone re-downloads when it changes).
       ...(item.fileVersion ? { fileVersion: item.fileVersion } : {}),
+      ...(Array.isArray(qualityOptions) && qualityOptions.length ? { qualityOptions } : {}),
     };
 
     // Add resume position if in progress (use domain entity)
@@ -126,29 +131,30 @@ export class PlayResponseService {
         const lastPlayedAt = stampIso(progress.lastPlayed, this.#timeZone);
         if (lastPlayedAt) response.lastPlayedAt = lastPlayedAt;
 
-        // For Plex DASH (video) streams, append offset so Plex starts transcoding at
-        // the resume position — avoids client-side seeking which corrupts buffers.
+        // A video stream request carries start= so a source that starts server-side
+        // (DASH) begins at the resume position — avoids client-side seeking which
+        // corrupts buffers; an HLS source ignores it and the player seeks.
         // Never for audio: an audio stream is the file itself (byte ranges), the
         // player seeks in it, and a server-side start would make the player's clock
         // (and so every progress report) count from 0 instead of the real place.
-        if (response.mediaUrl && response.mediaUrl.includes('/proxy/plex/stream/')
+        if (response.mediaUrl && NEUTRAL_STREAM.test(response.mediaUrl)
             && !AUDIO_TYPES.has(String(response.mediaType || '').toLowerCase())) {
           const sep = response.mediaUrl.includes('?') ? '&' : '?';
-          response.mediaUrl = `${response.mediaUrl}${sep}offset=${Math.floor(progress.playhead)}`;
+          response.mediaUrl = `${response.mediaUrl}${sep}start=${Math.floor(progress.playhead)}`;
         }
       }
     }
 
-    // Plex stream urls carry the client session.
+    // Stream requests carry the client session.
     //
     // It rides in the URL rather than a header because the request is issued by
     // the <video>/dash element itself, and a media element cannot be given
     // custom headers. Without it the proxy route has nothing to pass to Plex
     // and PlexAdapter mints a fresh random identifier per request — which is
     // how one tablet retrying came to look like 495 distinct Plex clients.
-    if (typeof response.mediaUrl === 'string' && response.mediaUrl.includes('/proxy/plex/stream/')) {
+    if (typeof response.mediaUrl === 'string' && NEUTRAL_STREAM.test(response.mediaUrl)) {
       // Two absences, deliberately kept apart:
-      //   field missing  → this response is not a Plex stream at all
+      //   field missing  → this response is not a stream request at all
       //   field === null → it is, but the caller sent no `?session=`, so Plex
       //                    will see a fresh random client for every request
       response.plexClientIdentifier = descriptor.clientIdentifier ?? null;

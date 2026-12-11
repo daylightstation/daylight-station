@@ -384,6 +384,16 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
         return ok;
     }
 
+    /**
+     * The item at {@code index} (not the one playing) in another form: a fresh stream session after its old
+     * one was released (spec S4), so a return to it builds a new source. False when it is another item. Main thread.
+     */
+    boolean replaceAt(int index, MediaItem item) {
+        boolean ok = model.replaceAt(index, item);
+        if (ok) changed();
+        return ok;
+    }
+
     /** The first tap's list arrived after its track: the rest of the list becomes the source. */
     boolean splice(List<MediaItem> list, int at) {
         boolean ok = model.spliceSource(list, at);
@@ -527,6 +537,11 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
             player.replaceMediaItem(index, item);
             player.seekTo(index, positionMs);
         } finally { applying = false; }
+    }
+
+    @Override public void refresh(int index, MediaItem item) {
+        applying = true;
+        try { player.replaceMediaItem(index, item); } finally { applying = false; }
     }
 
     @Override public void repeatOne(boolean on) {

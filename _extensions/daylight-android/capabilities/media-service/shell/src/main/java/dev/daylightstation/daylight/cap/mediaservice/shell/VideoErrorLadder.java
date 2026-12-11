@@ -16,6 +16,8 @@ import java.util.function.LongSupplier;
  *       file. The screen says "Fixing this video… · m:ss", the backend is asked once to check
  *       ({@code POST /api/v1/media-source/check}), and playback is prepared again after
  *       {@code Retry-After} (5 s when none). The player keeps its place.</li>
+ *   <li>A 410 (the item's stream session was released, spec S4): a fresh stream at once
+ *       ({@link Action#REMINT}), with no wait and no file check.</li>
  *   <li>A decoder error: one retry preferring software decoders.</li>
  *   <li>A stream error (the network): a retry in 2 s.</li>
  *   <li>Anything else (a 404, an unsupported format): the plain error with Try again, at once.</li>
@@ -24,7 +26,7 @@ import java.util.function.LongSupplier;
  * of stable play starts the count over. It never loops.
  */
 final class VideoErrorLadder {
-    enum Action { WAIT_RETRY, RETRY_NOW, RETRY_SOFTWARE, GIVE_UP }
+    enum Action { WAIT_RETRY, RETRY_NOW, RETRY_SOFTWARE, GIVE_UP, REMINT }
 
     static final int MAX_TRIES = 3;
     static final long BUDGET_MS = 90_000, STABLE_MS = 30_000;
@@ -61,6 +63,9 @@ final class VideoErrorLadder {
         if (playingSince >= 0 && now - playingSince >= STABLE_MS) reset();
         if (episodeStart < 0) episodeStart = now;
         tries++;
+        if (errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus == 410 && tries <= MAX_TRIES) {
+            return new Decision(Action.REMINT, 0, false, softwareUsed, "");
+        }
         boolean refusal = errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                 && (httpStatus == 502 || httpStatus == 503 || httpStatus == 504);
         boolean decoder = isDecoder(errorCode);

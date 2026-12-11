@@ -10,7 +10,7 @@ function setup(fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({
   const adapter = {
     source: 'plex', prefixes: [],
     getItem: async () => ({ id: 'plex:55854', title: 'Arrival', mediaType: 'hls_video',
-      mediaUrl: '/api/v1/proxy/plex/stream/55854', duration: 6982, resumable: true, metadata: {} }),
+      mediaUrl: '/api/v1/stream/plex:55854', duration: 6982, resumable: true, metadata: {} }),
     getList() {}, resolvePlayables() {}, resolveSiblings() {},
   };
   return createAcceptancePlaybackRead({ adapter, upstream: 'http://127.0.0.1:3111', fetchImpl });

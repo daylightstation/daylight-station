@@ -23,7 +23,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 // `grandparentTitle`, and the album only in `metadata.album` (a track has no parentTitle).
 const plexTrack = {
   id: 'plex:9001', assetId: 'plex:9001', plex: '9001',
-  title: 'Test Song', mediaUrl: '/api/v1/proxy/plex/stream/9001', mediaType: 'audio', format: 'audio',
+  title: 'Test Song', mediaUrl: '/api/v1/stream/plex:9001', mediaType: 'audio', format: 'audio',
   duration: 200, grandparentTitle: 'Test Artist',
   metadata: { type: 'track', artist: 'Test Artist', albumArtist: 'Test Artist', album: 'Test Album',
     albumId: '9000', artistId: '8000', grandparentTitle: 'Test Artist' },

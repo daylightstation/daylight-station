@@ -98,3 +98,37 @@ describe('resolvePlaybackSettings — layer values are validated', () => {
   });
 });
 
+
+describe('resolvePlaybackSettings — fitted to the announced options', () => {
+  const to = (top) => ['auto', ...['1080', '720', '480', '360', '240'].filter((id) => Number(id) <= Number(top)), 'audio'];
+
+  it('a 720p source asked for 1080 plays auto, fitted', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { remembered: { quality: '1080' } }, options: to('720') });
+    expect(r.quality).toMatchObject({ value: 'auto', requested: '1080', fitted: true, best: '720' });
+  });
+
+  it('asked for 480 plays 480', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { remembered: { quality: '480' } }, options: to('720') });
+    expect(r.quality).toMatchObject({ value: '480', fitted: false });
+  });
+
+  it('asked for 240 with options down to 360 plays 360', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { remembered: { quality: '240' } }, options: ['auto', '720', '480', '360'] });
+    expect(r.quality).toMatchObject({ value: '360', fitted: true });
+  });
+
+  it('audio not announced plays the best', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { intent: drive }, options: ['auto', '720', '480'] });
+    expect(r.quality).toMatchObject({ value: 'auto', requested: 'audio', fitted: true, best: '720' });
+  });
+
+  it('a ceiling of 720 on auto with a 1080 source plays 720, capped', () => {
+    const r = resolvePlaybackSettings({ contentClass: 'screen', layers: {}, ceiling: '720', options: to('1080') });
+    expect(r.quality).toMatchObject({ value: '720', capped: true, fitted: false });
+  });
+
+  it('a ceiling of 720 on auto with a 480 source plays auto', () => {
+    const r = resolvePlaybackSettings({ contentClass: 'screen', layers: {}, ceiling: '720', options: to('480') });
+    expect(r.quality).toMatchObject({ value: 'auto', capped: true, fitted: true, best: '480' });
+  });
+});

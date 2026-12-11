@@ -213,7 +213,7 @@ describe('PlexAdapter', () => {
           source: 'plex',
           title: 'Test Movie',
           mediaType: 'video',
-          mediaUrl: '/api/v1/proxy/plex/stream/12345',
+          mediaUrl: '/api/v1/stream/plex:12345',
           metadata: { type: 'movie', rating: 8 }
         });
 

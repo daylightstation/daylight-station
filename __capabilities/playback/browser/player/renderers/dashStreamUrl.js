@@ -25,22 +25,23 @@ export function appendRefreshParam(url, nonce) {
 }
 
 /**
- * Rewrite (or add) the Plex transcode `offset=` (start position, in seconds) on a
- * stream URL. Critical for recovering a far-forward-seek stall: a plain URL refresh
- * re-mints the transcode at the ORIGINAL offset, so the seek target is still past
- * the transcoder's head and stalls again. Pointing offset at the seek target makes
- * Plex transcode FROM there, so the seeked position is immediately available.
- * Preserves other params + fragment. No-op for a non-positive/NaN offset.
+ * Rewrite (or add) the stream request's `start=` (start position, in seconds,
+ * GET /api/v1/stream/:contentId). Critical for recovering a far-forward-seek stall:
+ * a plain URL refresh re-mints the transcode at the ORIGINAL start, so the seek
+ * target is still past the transcoder's head and stalls again. Pointing start at
+ * the seek target makes Plex transcode FROM there, so the seeked position is
+ * immediately available. Preserves other params + fragment. No-op for a
+ * non-positive/NaN start.
  */
-export function withOffsetParam(url, offsetSec) {
-  if (!url || !Number.isFinite(offsetSec) || offsetSec <= 0) return url;
-  const off = Math.floor(offsetSec);
+export function withStartParam(url, startSec) {
+  if (!url || !Number.isFinite(startSec) || startSec <= 0) return url;
+  const start = Math.floor(startSec);
   const hashIndex = url.indexOf('#');
   const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
   const hash = hashIndex >= 0 ? url.slice(hashIndex) : '';
-  if (/[?&]offset=/.test(base)) {
-    return `${base.replace(/([?&]offset=)[^&]*/, `$1${off}`)}${hash}`;
+  if (/[?&]start=/.test(base)) {
+    return `${base.replace(/([?&]start=)[^&]*/, `$1${start}`)}${hash}`;
   }
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}offset=${off}${hash}`;
+  return `${base}${sep}start=${start}${hash}`;
 }

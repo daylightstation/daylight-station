@@ -17,6 +17,7 @@ export class PlexProxyAdapter {
   #token;
   #logger;
   #fetch;
+  #isReleasedSession;
   /** Rating key -> the ancestor thumb path its missing image falls back to (or null). */
   #ancestorThumbs = new Map();
 
@@ -34,12 +35,15 @@ export class PlexProxyAdapter {
    * @param {Object} [options]
    * @param {Object} [options.logger] - Logger instance
    * @param {Function} [options.fetch] - fetch, for the ancestor-thumb lookup (test injection)
+   * @param {(key: string) => boolean} [options.isReleasedSession] - whether a stream session
+   *   was released (spec S4); composition passes the released-sessions store's isReleased
    */
   constructor(config, options = {}) {
     this.#host = config.host;
     this.#token = config.token;
     this.#logger = options.logger || console;
     this.#fetch = options.fetch || ((...args) => globalThis.fetch(...args));
+    this.#isReleasedSession = typeof options.isReleasedSession === 'function' ? options.isReleasedSession : () => false;
     this.#shutoff = {
       enabled: false,
       mode: 'block',  // 'block' | 'delay'
@@ -283,9 +287,27 @@ export class PlexProxyAdapter {
   }
 
   /**
-   * Longer timeout for media operations
-   * @returns {number}
+   * A fetch for a released stream session (spec S4) answers 410 at once, with no
+   * upstream request and no retries: the player left that stream, so Plex would only
+   * 404 it (the transcode was stopped) and the retries would turn that into a 503 the
+   * player waits out. Any other 404 keeps the retry-then-503 path (2026-09-28).
+   * @param {string} path
+   * @returns {{status: number, headers: Object, body: Object}|null}
    */
+  answerWithoutUpstream(path) {
+    const pathname = String(path || '').split('?')[0];
+    const key = TRANSCODE_SESSION_PATH.exec(pathname)?.[1];
+    if (!key) return null;
+    let id;
+    try { id = decodeURIComponent(key); } catch { id = key; }
+    if (!this.#isReleasedSession(id)) return null;
+    return {
+      status: 410,
+      headers: { 'cache-control': 'no-store' },
+      body: { error: 'Stream session released', reason: 'stream-session-released' },
+    };
+  }
+
   /** Direct-play part files get delivery-rate telemetry (ProxyService#meterStream). */
   isMeteredStreamPath(path) {
     return isMediaPartFile(path);
@@ -336,8 +358,17 @@ const ANCESTOR_THUMB_CACHE_MAX = 500;
 /** Must match `secondsPerSegment` in PlexAdapter._buildTranscodeUrl (HLS). */
 const HLS_REQUESTED_SECONDS_PER_SEGMENT = 3;
 
-/** `session/<id>/<variant>/<n>.ts|.m4s` — a numbered media segment (not `header`, not `init.m4s`). */
+/**
+ * `session/<id>/<variant>/<n>.ts|.m4s` — a numbered media segment (not `header`, not `init.m4s`).
+ * `<id>` is the transcode's `session=` name (verified 2026-12-10 from Plex's log, see
+ * PlexAdapter's transcodeSessionParam): the stream session DS named when it named one,
+ * else Plex's own GUID. `universal/stop?session=` takes the same id. Never the
+ * X-Plex-Session-Identifier.
+ */
 const TRANSCODE_MEDIA_SEGMENT = /\/video\/:\/transcode\/universal\/session\/([^/]+)\/([^/]+)\/(\d+)\.(ts|m4s)$/;
+
+/** Any file of a transcode session (segment, header, playlist), video or music: `<id>` is the session. */
+const TRANSCODE_SESSION_PATH = /\/(?:video|music)\/:\/transcode\/universal\/session\/([^/]+)\//;
 
 /** `/library/parts/{id}/{ts}/file.{ext}` — a direct-play media file, with or without the proxy prefix. */
 function isMediaPartFile(path) {

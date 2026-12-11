@@ -15,9 +15,10 @@ import { getAppPort } from './configHelper.mjs';
 import { PlexAdapter } from "../../__capabilities/content-catalog/server/adapters/providers/plex/PlexAdapter.mjs";
 import { HttpClient } from '../../__backend/src/0_system/services/HttpClient.mjs';
 import { createLogger } from '../../__backend/src/0_system/logging/logger.mjs';
-import { RegistryPlaybackStreamGateway } from '../../__backend/src/1_adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '../../__backend/src/1_adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from './resolvingRegistry.mjs';
 import { MintPlaybackStream } from "../../__capabilities/content-catalog/server/application/proxy/MintPlaybackStream.mjs";
-import { createProxyRouter } from '../../__backend/src/4_api/v1/routers/proxy.mjs';
+import { createNeutralStreamRouter } from '../../__capabilities/content-catalog/server/api/stream.mjs';
 import { createContentRouter } from "../../__capabilities/content-catalog/server/api/content.mjs";
 import { ContentQueryService } from "../../__capabilities/content-catalog/server/application/ContentQueryService.mjs";
 import { createPlayRouter } from "../../__capabilities/playback/server/api/play.mjs";
@@ -44,7 +45,7 @@ const ORDINARY_READ_PATHS = [
   /^\/api\/v1\/media\/config$/, /^\/api\/v1\/content\/query\/search(?:\/stream)?$/,
   /^\/api\/v1\/(?:list|info|siblings)\//, /^\/api\/v1\/screens\/living-room$/,
   /^\/api\/v1\/config\/player$/, /^\/api\/v1\/queue\/(?:plex:|plex\/)\d+$/,
-  /^\/api\/v1\/play\//, /^\/api\/v1\/proxy\/plex\/stream\/\d+$/,
+  /^\/api\/v1\/play\//, /^\/api\/v1\/stream\/plex:\d+$/,
   // Item pictures (read-only images): the seeded household's tiles show real covers.
   /^\/api\/v1\/display\/plex\/\d+$/,
   /^\/api\/v1\/proxy\/plex\/library\/metadata\/\d+\/thumb(?:\/\d+)?$/,
@@ -180,11 +181,10 @@ const adapter = new Adapter({
   logger,
   ...(policy === 'branch' ? {} : { protocol: policy === 'hls-copy-55854' ? 'hls' : 'dash' }),
 }, { httpClient: new AuthenticatedProxyHttpClient({ logger }), logger });
-const gateway = new RegistryPlaybackStreamGateway({
-  registry: new Map([['plex', adapter]]), logger,
+const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(new Map([['plex', adapter]])), logger,
 });
 const app = express();
-app.use('/api/v1/proxy', createProxyRouter({
+app.use('/api/v1/stream', createNeutralStreamRouter({
   mintPlaybackStream: new MintPlaybackStream({ gateway }), logger,
 }));
 app.use('/api/v1/play', createPlayRouter({
@@ -435,7 +435,7 @@ async function answerMediaSourceCheck(req, res, { allowedTitles, upstream, probe
   }
   let state = 'unknown';
   try {
-    const response = await probeFetch(new URL(`/api/v1/proxy/plex/stream/${ratingKey}`, upstream).toString(),
+    const response = await probeFetch(new URL(`/api/v1/stream/plex:${ratingKey}`, upstream).toString(),
       { headers: { Range: 'bytes=0-0' } });
     if (response.ok) state = 'readable';
     else if (response.status === 503) state = 'unreadable';
@@ -500,7 +500,7 @@ export function createAcceptancePreviewPlugin({ app, allowedTitles, policy, sour
         return res.end(JSON.stringify({ ...body, mediaType: 'hls_video', format: 'hls_video' }));
       } catch { res.statusCode = 502; return res.end('HLS control upstream request failed'); }
     }
-    const match = /^\/api\/v1\/proxy\/plex\/stream\/([^/]+)$/.exec(path);
+    const match = /^\/api\/v1\/stream\/plex:([^/]+)$/.exec(path);
     if (!match) return next();
     if (req.method !== 'GET' || !allowedTitles.has(match[1])) {
       res.statusCode = 403;

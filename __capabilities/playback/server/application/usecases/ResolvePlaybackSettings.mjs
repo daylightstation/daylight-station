@@ -65,7 +65,8 @@ export class ResolvePlaybackSettings {
   }
 
   async execute({ contentId, deviceId = null, participantId = null, intent = null, network = null, listId = null, explicit = null }) {
-    const context = await this.contextFor({ contentId, deviceId, participantId, intent, listId });
+    const { context, item, resolved } = await this.#contextAndItem({ contentId, deviceId, participantId, intent, listId });
+    const options = await this.#qualityOptions(item, resolved, context);
     // Explicit values come from the request: a bad one is the caller's error. `{}` means none.
     const hasExplicit = explicit != null && !(typeof explicit === 'object' && Object.keys(explicit).length === 0);
     const explicitValues = hasExplicit ? settingsOf(explicit, { strict: true }) : undefined;
@@ -83,13 +84,16 @@ export class ResolvePlaybackSettings {
     // Under the default intent, "remembered" and "rememberedDefault" are the same memory.
     if (context.intent === DEFAULT_INTENT) { layers.remembered = layers.rememberedDefault; delete layers.rememberedDefault; }
     const ceiling = this.#policy.ceilingFor({ deviceId, network });
-    const settings = resolvePlaybackSettings({ contentClass: context.contentClass, layers, ceiling });
+    const settings = resolvePlaybackSettings({
+      contentClass: context.contentClass, layers, ceiling, options: options ? options.map((o) => o.id) : null,
+    });
     this.#logger.debug?.('playback.settings.resolved', {
       ...context, deviceId, network,
       playbackRate: settings.playbackRate.value, rateSource: settings.playbackRate.source,
       quality: settings.quality.value, qualitySource: settings.quality.source, capped: settings.quality.capped,
+      fitted: settings.quality.fitted ?? null,
     });
-    return { context, settings };
+    return { context, settings, ...(options ? { options } : {}) };
   }
 
   /**
@@ -112,17 +116,36 @@ export class ResolvePlaybackSettings {
    * `resolved` says the catalog found the item (else the key falls back to the content id);
    * `intentKnown` says the asked intent is configured (else `intent` is the default).
    */
-  async contextFor({ contentId, deviceId = null, participantId = null, intent = null, listId = null }) {
+  async contextFor(request) {
+    return (await this.#contextAndItem(request)).context;
+  }
+
+  /**
+   * The qualities the item announces, or null when the item is unknown (nothing to fit
+   * to). A failing catalog degrades to null: settings still resolve.
+   */
+  async #qualityOptions(item, resolved, context) {
+    if (!item || !resolved || typeof this.#catalog.qualityOptions !== 'function') return null;
+    try {
+      const options = await this.#catalog.qualityOptions(item, resolved);
+      return Array.isArray(options) && options.length ? options : null;
+    } catch (error) {
+      this.#logger.warn?.('playback.settings.options_failed', { collectionKey: context.collectionKey, error: error?.message });
+      return null;
+    }
+  }
+
+  async #contextAndItem({ contentId, deviceId = null, participantId = null, intent = null, listId = null }) {
     const compound = contentIdOf(contentId);
     const list = listIdOf(listId);
     const askedIntent = intentIdOf(intent);
-    const { item, libraryId } = await this.#lookup(compound);
+    const { item, libraryId, resolved } = await this.#lookup(compound);
     const collectionKey = collectionKeyOf(item ?? { id: compound }, { listId: list }) ?? compound;
     const intentKnown = this.#policy.intentDefaults(askedIntent) != null;
     const contentClass = contentClassOf(
       this.#policy.contentClassFor({ collectionKey, libraryId, mediaKind: item?.metadata?.type ?? null }),
     ) ?? CONTENT_CLASS.screen;
-    return {
+    const context = {
       personId: personIdOf(this.#viewers.personFor({ participantId, deviceId })),
       collectionKey,
       contentClass,
@@ -131,6 +154,7 @@ export class ResolvePlaybackSettings {
       resolved: item != null,
       intentKnown,
     };
+    return { context, item, resolved };
   }
 
   /**
@@ -143,7 +167,7 @@ export class ResolvePlaybackSettings {
     const resolved = this.#catalog.resolveSource(prefix, compound)
       ?? this.#catalog.resolve?.(compound)
       ?? null;
-    if (!resolved) return { item: null, libraryId: null };
+    if (!resolved) return { item: null, libraryId: null, resolved: null };
     let item = null;
     let libraryId = null;
     try {
@@ -156,6 +180,6 @@ export class ResolvePlaybackSettings {
     } catch (error) {
       this.#logger.warn?.('playback.settings.item_lookup_failed', { contentId: compound, part: 'item', error: error?.message });
     }
-    return { item, libraryId };
+    return { item, libraryId, resolved };
   }
 }

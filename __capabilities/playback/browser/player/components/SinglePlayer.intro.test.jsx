@@ -36,7 +36,7 @@ vi.mock('../renderers/AudioPlayer.jsx', () => ({
   AudioPlayer: () => <output data-testid="audio" />,
 }));
 
-const PLAY_INFO = { id: 'plex:662169', assetId: 'plex:662169', mediaType: 'dash_video', format: 'dash_video', mediaUrl: '/api/v1/proxy/plex/stream/662169' };
+const PLAY_INFO = { id: 'plex:662169', assetId: 'plex:662169', mediaType: 'dash_video', format: 'dash_video', mediaUrl: '/api/v1/stream/plex:662169' };
 
 function deferred() {
   let resolve;

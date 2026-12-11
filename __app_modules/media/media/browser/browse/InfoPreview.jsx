@@ -11,7 +11,7 @@
 // is ruled out:
 //   - `GET api/v1/play/:id` runs ProgressSyncService.reconcileOnPlay (it writes
 //     a session bookmark and syncs progress) and its URL carries a Plex session;
-//   - `/api/v1/proxy/plex/stream/:ratingKey` (what a non-direct video names)
+//   - `/api/v1/stream/:contentId` (what a non-direct video names)
 //     mints a Plex transcode that would run for nobody once the preview stops;
 //   - HLS / DASH manifests (`hls_video`, `dash_video`, .m3u8, .mpd) are the same
 //     transcodes by another name, and need a player this page does not mount.
@@ -35,7 +35,7 @@ import { IconMovie, IconPlayerStop, IconVolume, IconVolumeOff } from '@tabler/ic
 import { itemKind } from "../habits/mediaHabits.js";
 import mediaLog from "../logging/mediaLog.js";
 
-const STREAMED = /\.(m3u8|mpd)(\?|$)|\/proxy\/plex\/stream\//i;
+const STREAMED = /\.(m3u8|mpd)(\?|$)|\/api\/v1\/stream\/[a-z][a-z0-9-]*:/i;
 
 /** The progressive URL a preview may play for `item`, or null (no preview). */
 export function previewSource(item) {

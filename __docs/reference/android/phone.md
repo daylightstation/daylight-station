@@ -3495,7 +3495,7 @@ removed.
   `DownloadManager` on a `StandaloneDatabaseProvider`, at most two at a time, in play order
   (a partly kept book plays from its start). Every track is cached under its content id
   (`track:plex:123`), not its URL: any play path finds it, and a track two collections hold
-  is stored once. The stream route `/api/v1/proxy/plex/stream/<id>` redirects to the file
+  is stored once. The stream route `/api/v1/stream/plex:<id>` redirects to the file
   and serves ranges, so a broken download resumes from the byte it stopped at.
 - **A file changed at home.** The backend's queue and play answers carry an optional
   `fileVersion` per track (`<partId>:<updatedAt>`). A kept track whose version changed is

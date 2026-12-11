@@ -28,7 +28,7 @@ describe('Plex playable transport alignment', () => {
     const item = await adapter.getItem('plex:675677');
     expect(item.mediaType).toBe('hls_video');
     expect(resolveFormat(item, adapter)).toBe('hls_video');
-    expect(item.mediaUrl).toBe('/api/v1/proxy/plex/stream/675677');
+    expect(item.mediaUrl).toBe('/api/v1/stream/plex:675677');
     const result = await adapter.loadMediaUrl(item, { session: 'own-session', startOffset: 91 });
     const start = new URL(result.url, 'http://app.test');
     expect(start.pathname).toMatch(/start\.m3u8$/);

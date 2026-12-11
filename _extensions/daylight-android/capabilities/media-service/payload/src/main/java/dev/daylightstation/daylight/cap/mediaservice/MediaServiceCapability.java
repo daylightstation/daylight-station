@@ -45,6 +45,8 @@ public final class MediaServiceCapability implements Capability {
     /** The PayloadPort the installed media service calls. The shell half spells the same name (PayloadMedia.PORT). */
     static final String PORT = "media";
     static final String WORKER = "Daylight-media";
+    /** The quality a metered link asks a video for (the contract's 720 rung, shared/contracts/media/playbackQuality.mjs). */
+    static final int METERED_RUNG = 720;
     private static final String PLAY_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.PlayActivity";
     private static final String BROWSE_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.BrowseActivity";
     private static final String NOW_PLAYING_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.NowPlayingActivity";
@@ -1117,7 +1119,7 @@ public final class MediaServiceCapability implements Capability {
             }
             if ("continue-watching".equals(op)) return continueWatching(request);
             if ("media-source-check".equals(op)) return mediaSourceCheck(request);
-            if ("plex-session-stop".equals(op)) return plexSessionStop(request);
+            if ("stream-release".equals(op)) return streamRelease(request);
             if ("playback-settings".equals(op)) return playbackSettings(request);
             if ("playback-choice".equals(op)) return playbackChoice(request);
             if ("continue-review".equals(op)) {
@@ -2112,12 +2114,14 @@ public final class MediaServiceCapability implements Capability {
             final java.util.Set<String> keptIds = keptTrackIds();
             r = withRenditions(r, t -> keptIds.contains(t.id));
         }
-        // A metered link caps a Plex video (a cap makes the server transcode, so never on any other link).
+        // A metered link asks for a video at 720 when it offers 720 below a higher best (a cap makes the
+        // server transcode, so never on any other link). Asked for by content id and quality: never a rewrite.
         if (request.optBoolean("metered")) {
             List<Track> capped = new ArrayList<>();
             for (Track t : r.tracks) {
-                String url = t.video ? QualityParams.rewrite(t.url, t.id, true, "daylight-" + core.deviceId()) : t.url;
-                capped.add(!t.video || url == null || url.equals(t.url) ? t : t.withHlsUrl(url));
+                boolean cap = t.video && StreamUrls.capsBelowBest(t.qualityOptions, METERED_RUNG);
+                capped.add(cap ? t.withHlsUrl(StreamUrls.forQuality(backend, t.id, String.valueOf(METERED_RUNG),
+                        "daylight-" + core.deviceId(), null)) : t);
             }
             r = new Resolver.Resolved(capped, r.startIndex, r.startPositionMs, r.selectionResolved);
         }
@@ -2886,11 +2890,20 @@ public final class MediaServiceCapability implements Capability {
         return new Outcome(200, Replies.ok().put("saved", answer.optBoolean("saved", false)).put("reason", answer.optString("reason", "")));
     }
 
-    /** Ends a Plex HLS transcode session this phone started (the web does the same when a video is left). */
-    private Outcome plexSessionStop(JSONObject request) throws Exception {
-        String uuid = Json.str(request, "session");
-        if (!uuid.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) return failure(400, "bad_request");
-        try { api.stopPlexSession(uuid); } catch (Exception bestEffort) { /* the server's own timeout ends it */ }
+    /** A stream session id as the neutral stream route takes it (streamRequestOf): 8 to 64 of A-Z a-z 0-9 -. */
+    static boolean isStreamSessionId(String id) {
+        return id != null && id.matches("[A-Za-z0-9-]{8,64}");
+    }
+
+    /**
+     * The shell left an item: its stream session is released (spec S4). Best effort: a release home
+     * never heard ends at the source's own timeout, and the phone never plays that session again.
+     */
+    private Outcome streamRelease(JSONObject request) throws Exception {
+        String id = Json.str(request, "streamSession");
+        String contentId = Json.str(request, "contentId");
+        if (!isStreamSessionId(id) || (!contentId.isEmpty() && !ContentId.valid(contentId))) return failure(400, "bad_request");
+        try { api.releaseStream(id, contentId); } catch (Exception bestEffort) { /* the source's own timeout ends it */ }
         return new Outcome(200, Replies.ok());
     }
 

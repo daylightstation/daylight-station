@@ -19,3 +19,25 @@ describe('RegistryContentCatalogGateway prewarm compatibility', () => {
     )).resolves.toEqual({ kind: 'unsupported', reason: 'not plex' });
   });
 });
+
+describe('RegistryContentCatalogGateway.qualityOptions', () => {
+  const registryOf = (source) => ({ get: (name) => (name === source.source ? source : null), list: () => [source.source] });
+
+  it('a source without the hook announces only auto', async () => {
+    const catalog = new RegistryContentCatalogGateway({ registry: registryOf({ source: 'poem' }) });
+    await expect(catalog.qualityOptions({ id: 'poem:x' }, { source: 'poem', localId: 'x' })).resolves.toEqual([{ id: 'auto' }]);
+  });
+
+  it('a source with the hook answers for its item', async () => {
+    const source = { source: 'plex', qualityOptions: async () => [{ id: 'auto' }, { id: '480', format: 'hls' }] };
+    const catalog = new RegistryContentCatalogGateway({ registry: registryOf(source) });
+    await expect(catalog.qualityOptions({ id: 'plex:1' }, { source: 'plex', localId: '1' }))
+      .resolves.toEqual([{ id: 'auto' }, { id: '480', format: 'hls' }]);
+  });
+
+  it('a source whose hook answers nothing announces only auto', async () => {
+    const source = { source: 'plex', qualityOptions: () => null };
+    const catalog = new RegistryContentCatalogGateway({ registry: registryOf(source) });
+    await expect(catalog.qualityOptions({ id: 'plex:1' }, { source: 'plex', localId: '1' })).resolves.toEqual([{ id: 'auto' }]);
+  });
+});

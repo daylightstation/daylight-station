@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { useAudioLeveling } from './useAudioLeveling.js';
 import { PlaybackSurfaceProvider, usePlaybackSurface, levelingFromScreenConfig } from '../PlaybackSurfaceContext.js';
 
-const element = (src = '/api/v1/proxy/plex/stream/1') => {
+const element = (src = '/api/v1/stream/plex:1') => {
   const el = document.createElement('video');
   Object.defineProperty(el, 'currentSrc', { configurable: true, get: () => src });
   return el;

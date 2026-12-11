@@ -31,14 +31,20 @@
  * Reference: __docs/reference/player/playback-quality.md (Automatic step-down).
  */
 
-const RESOLUTIONS = ['240', '360', '480', '720', '1080', '1440', '2160'];
+import { QUALITY_RUNGS, qualityRung } from './playbackQuality.mjs';
 
+const RESOLUTIONS = QUALITY_RUNGS.map((rung) => rung.id);
+const tableRung = (id) => Object.freeze({ maxResolution: id, maxVideoBitrate: qualityRung(id).maxVideoBitrate });
+
+// The automatic floor stays at 480: 360 and 240 are a person's choice, never
+// a step the ladder takes by itself.
 const DEFAULT_RUNGS = Object.freeze([
-  Object.freeze({ maxResolution: '1080', maxVideoBitrate: 8000 }),
-  // Taken only for a link limit: half the bytes at the same picture size.
-  Object.freeze({ maxResolution: '1080', maxVideoBitrate: 4000, when: 'link' }),
-  Object.freeze({ maxResolution: '720', maxVideoBitrate: 4000 }),
-  Object.freeze({ maxResolution: '480', maxVideoBitrate: 2000 }),
+  tableRung('1080'),
+  // A policy rung, not a ladder id: taken only for a link limit, half the
+  // bytes at the same picture size.
+  Object.freeze({ maxResolution: '1080', maxVideoBitrate: qualityRung('720').maxVideoBitrate, when: 'link' }),
+  tableRung('720'),
+  tableRung('480'),
 ]);
 
 export const DEFAULT_QUALITY_LADDER = Object.freeze({
@@ -71,9 +77,18 @@ export const DEFAULT_QUALITY_LADDER = Object.freeze({
     encoderWaitShare: 0.6,
     linkWaitShare: 0.4,
   }),
+  // The buffer ahead falling while playing, before any stall: from above high
+  // water to below low water inside the window (Plan 2, the phone's evidence).
+  drain: Object.freeze({
+    windowMs: 30_000,
+    highWaterSec: 20,
+    lowWaterSec: 8,
+  }),
   // Three 3 s segments plus encoder warm-up before judging the new rung.
   dwellMs: 45_000,
   maxSteps: 2,
+  // A step back up waits this long with no stalls and the buffer above high water.
+  upAfterMs: 120_000,
 });
 
 const resolutionOf = (value) => {
@@ -138,6 +153,17 @@ export function normalizeQualityLadder(raw) {
     encoderWaitShare: share('encoderWaitShare', 'encoder_wait_share', d.delivery.encoderWaitShare),
     linkWaitShare: share('linkWaitShare', 'link_wait_share', d.delivery.linkWaitShare),
   });
+  const drainRaw = raw.drain && typeof raw.drain === 'object' ? raw.drain : {};
+  const drainSecs = (camel, snake) => posNum(drainRaw[camel]) ?? posNum(drainRaw[snake]);
+  const drainWindowS = posNum(drainRaw.window_seconds);
+  const highWaterSec = drainSecs('highWaterSec', 'high_water_seconds') ?? d.drain.highWaterSec;
+  const lowWaterSec = drainSecs('lowWaterSec', 'low_water_seconds') ?? d.drain.lowWaterSec;
+  const drain = Object.freeze(highWaterSec > lowWaterSec ? {
+    windowMs: posNum(drainRaw.windowMs) ?? (drainWindowS != null ? drainWindowS * 1000 : d.drain.windowMs),
+    highWaterSec,
+    lowWaterSec,
+  } : { ...d.drain });
+  const upAfterS = posNum(raw.up_after_seconds);
   const floor = resolutionOf(raw.floor) ?? d.floor;
   const rungs = (normalizeRungs(raw.rungs) ?? d.rungs).filter((r) => Number(r.maxResolution) >= Number(floor));
   const dwellRaw = posNum(raw.dwellMs) ?? (posNum(raw.dwell_seconds) != null ? raw.dwell_seconds * 1000 : null);
@@ -152,8 +178,10 @@ export function normalizeQualityLadder(raw) {
     remintFirst: remint === true,
     deficit,
     delivery,
+    drain,
     dwellMs: dwellRaw ?? d.dwellMs,
     maxSteps: posInt(pick(raw, 'maxSteps', 'max_steps')) ?? d.maxSteps,
+    upAfterMs: posNum(raw.upAfterMs) ?? (upAfterS != null ? upAfterS * 1000 : d.upAfterMs),
   });
 }
 
@@ -181,6 +209,9 @@ const median = (values) => {
   return Math.round(m * 1000) / 1000;
 };
 
+/** The rate media is played at; anything unusable is 1x. */
+const rateOf = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1);
+
 /** Seeks a person made, and the start of play, settle the buffer; the player's own nudges do not. */
 const SETTLING_SEEKS = new Set(['user', 'start']);
 
@@ -193,9 +224,11 @@ const SETTLING_SEEKS = new Set(['user', 'start']);
  * @param {number} [p.sinceMs]   only stalls after this count (the last step)
  * @param {{atMs:number, source:string}[]} [p.seeks]
  * @param {object} p.policy
+ * @param {number} [p.playbackRate=1]  keeping up means keeping up at the rate played: growth is
+ *   judged as growthRate / playbackRate (a 2x listener needs two media seconds a second)
  * @returns {{deficit:boolean, reason:string, evidence:{stallCount:number, medianGrowthRate:number|null, windowMs:number}}}
  */
-export function decideDeliveryDeficit({ stalls = [], now, sinceMs = -Infinity, seeks = [], policy }) {
+export function decideDeliveryDeficit({ stalls = [], now, sinceMs = -Infinity, seeks = [], policy, playbackRate = 1 }) {
   const d = policy.deficit;
   const settles = seeks.filter((s) => SETTLING_SEEKS.has(s?.source)).map((s) => s.atMs);
   const starved = stalls.filter((s) => s.atMs <= now && now - s.atMs <= d.windowMs && s.atMs > sinceMs
@@ -205,8 +238,9 @@ export function decideDeliveryDeficit({ stalls = [], now, sinceMs = -Infinity, s
   const evidence = { stallCount: starved.length, medianGrowthRate, windowMs: d.windowMs };
   if (starved.length < d.minStalls) return { deficit: false, reason: 'too-few-stalls', evidence };
   if (medianGrowthRate == null) return { deficit: false, reason: 'no-evidence', evidence };
-  if (medianGrowthRate >= d.maxGrowthRate) return { deficit: false, reason: 'keeping-up', evidence };
-  if (medianGrowthRate < d.minGrowthRate) return { deficit: false, reason: 'no-delivery', evidence };
+  const atRate = medianGrowthRate / rateOf(playbackRate);
+  if (atRate >= d.maxGrowthRate) return { deficit: false, reason: 'keeping-up', evidence };
+  if (atRate < d.minGrowthRate) return { deficit: false, reason: 'no-delivery', evidence };
   return { deficit: true, reason: 'delivery-below-realtime', evidence };
 }
 
@@ -269,4 +303,76 @@ export function nextRung({ playingHeight = null, quality = {}, steps = [], now, 
   const lower = policy.rungs.find((r) => r.when !== 'link' && Number(r.maxResolution) < current && aboveFloor(r));
   if (!lower) return { action: 'hold', reason: 'at-floor' };
   return { action: 'step', from, to: withCeiling(lower), reason: 'lower' };
+}
+
+/**
+ * Is the buffer ahead draining while playing? The shape before a stall: inside
+ * `policy.drain.windowMs`, in one unbroken run of playing samples, the buffer
+ * ahead fell from above `highWaterSec` to below `lowWaterSec`, at a slope that
+ * implies delivery below `deficit.maxGrowthRate` at the rate played.
+ *
+ * The buffer ahead changes at (delivered - playbackRate) media seconds per wall
+ * second, so delivery = playbackRate + slope.
+ * @param {object} p
+ * @param {{atMs:number, bufferAheadSec:number, playing:boolean}[]} p.samples
+ * @param {number} [p.playbackRate=1]
+ * @param {number} p.now
+ * @param {object} p.policy  normalizeQualityLadder() result
+ * @returns {{deficit:boolean, reason:'buffer-draining'|'not-playing'|'no-drain'|'keeping-up',
+ *   evidence:{fromSec:number|null, toSec:number|null, spanMs:number|null, impliedGrowthRate:number|null, playbackRate:number}}}
+ */
+export function decideBufferDrain({ samples = [], playbackRate = 1, now, policy }) {
+  const d = policy.drain ?? DEFAULT_QUALITY_LADDER.drain;
+  const maxGrowthRate = policy.deficit?.maxGrowthRate ?? DEFAULT_QUALITY_LADDER.deficit.maxGrowthRate;
+  const rate = rateOf(playbackRate);
+  const inWindow = samples
+    .filter((s) => s && Number.isFinite(s.atMs) && s.atMs <= now && now - s.atMs <= d.windowMs && Number.isFinite(s.bufferAheadSec))
+    .sort((a, b) => a.atMs - b.atMs);
+  const evidence = { fromSec: null, toSec: null, spanMs: null, impliedGrowthRate: null, playbackRate: rate };
+  // The newest unbroken run of playing samples: a pause stops the drain and refills the buffer.
+  let run = [];
+  for (const s of inWindow) run = s.playing === true ? [...run, s] : [];
+  if (run.length < 2) return { deficit: false, reason: 'not-playing', evidence };
+  const last = run[run.length - 1];
+  const high = run.find((s) => s.bufferAheadSec > d.highWaterSec && s.atMs < last.atMs);
+  if (!high || !(last.bufferAheadSec < d.lowWaterSec)) return { deficit: false, reason: 'no-drain', evidence };
+  const spanMs = last.atMs - high.atMs;
+  const slope = (last.bufferAheadSec - high.bufferAheadSec) / (spanMs / 1000);
+  const impliedGrowthRate = Math.round(((rate + slope) / rate) * 1000) / 1000;
+  Object.assign(evidence, { fromSec: high.bufferAheadSec, toSec: last.bufferAheadSec, spanMs, impliedGrowthRate });
+  if (impliedGrowthRate >= maxGrowthRate) return { deficit: false, reason: 'keeping-up', evidence };
+  return { deficit: true, reason: 'buffer-draining', evidence };
+}
+
+/**
+ * One rung back up toward the quality the settings layer resolved, never above
+ * it. Only after `policy.upAfterMs` with no stalls and the buffer above high
+ * water (`stableSinceMs`, measured by the caller), and never within the dwell
+ * of the last step. Never from audio: audio is a person's choice.
+ * @param {object} p
+ * @param {string|null} p.current   the ladder id playing ('480')
+ * @param {string|null} p.resolved  the settings layer's quality ('720', or 'auto': the top option)
+ * @param {string[]} [p.options]    announced ids (QUALITY_IDS order); default every ladder rung
+ * @param {{atMs:number}[]} p.steps steps taken this play
+ * @param {number|null} p.stableSinceMs
+ * @param {number} p.now
+ * @param {object} p.policy
+ * @returns {{action:'step', from:string, to:string, reason:'raise'}
+ *   | {action:'hold', reason:'unknown-rung'|'at-resolved'|'not-stable'|'dwell', retryInMs?:number}}
+ */
+export function nextRungUp({ current, resolved, options = null, steps = [], stableSinceMs = null, now, policy }) {
+  const rungs = RESOLUTIONS.filter((id) => !Array.isArray(options) || options.includes(id));
+  const at = RESOLUTIONS.indexOf(resolutionOf(current) ?? '');
+  if (at < 0) return { action: 'hold', reason: 'unknown-rung' };
+  const ceilingId = resolutionOf(resolved) ?? rungs[0];
+  const ceiling = ceilingId != null ? RESOLUTIONS.indexOf(ceilingId) : -1;
+  // RESOLUTIONS is high to low: a smaller index is a higher rung.
+  const up = rungs.filter((id) => RESOLUTIONS.indexOf(id) < at && RESOLUTIONS.indexOf(id) >= ceiling).pop();
+  if (ceiling < 0 || !up) return { action: 'hold', reason: 'at-resolved' };
+  const upAfterMs = policy.upAfterMs ?? DEFAULT_QUALITY_LADDER.upAfterMs;
+  if (!Number.isFinite(stableSinceMs)) return { action: 'hold', reason: 'not-stable', retryInMs: upAfterMs };
+  if (now - stableSinceMs < upAfterMs) return { action: 'hold', reason: 'not-stable', retryInMs: upAfterMs - (now - stableSinceMs) };
+  const last = steps[steps.length - 1];
+  if (last && now - last.atMs < policy.dwellMs) return { action: 'hold', reason: 'dwell', retryInMs: policy.dwellMs - (now - last.atMs) };
+  return { action: 'step', from: RESOLUTIONS[at], to: up, reason: 'raise' };
 }

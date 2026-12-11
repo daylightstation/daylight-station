@@ -10,8 +10,8 @@ import {
 } from '@shared-contracts/media/playerFeatures.mjs';
 import { plexSubtitleSidecarUrl, subtitleDelivery } from '@shared-contracts/media/subtitles.mjs';
 
-const PLEX_STREAM_URL = /\/api\/v1\/proxy\/plex\/stream\/\d+/;
-const PLEX_RATING_KEY = /\/api\/v1\/proxy\/plex\/stream\/(\d+)/;
+const PLEX_STREAM_URL = /\/api\/v1\/stream\/plex:\d+/;
+const PLEX_RATING_KEY = /\/api\/v1\/stream\/plex:(\d+)/;
 
 const contentIdOf = (info) => info?.contentId ?? info?.id ?? info?.assetId ?? null;
 const metadataOf = (info) => info?.metadata ?? null;

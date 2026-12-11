@@ -189,3 +189,29 @@ describe('ResolvePlaybackSettings', () => {
   });
 });
 
+
+describe('ResolvePlaybackSettings — announced options', () => {
+  const to720 = [{ id: 'auto' }, { id: '720', format: 'hls' }, { id: '480', format: 'hls' }, { id: '360', format: 'hls' }, { id: '240', format: 'hls' }, { id: 'audio', format: 'hls' }];
+
+  it('the item options flow into the answer', async () => {
+    const c = catalog({ qualityOptions: vi.fn(async () => to720) });
+    const r = await make({}, c).execute({ contentId: 'plex:643861', deviceId: 'fleet:phone' });
+    expect(r.options).toEqual(to720);
+    expect(c.qualityOptions).toHaveBeenCalledWith(item, { source: 'plex', localId: 'plex:643861' });
+  });
+
+  it('a 720p item resolves auto for a remembered 1080', async () => {
+    const c = catalog({ qualityOptions: async () => to720 });
+    const uc = make({ collections: { 'plex:643800': { default: { quality: '1080' } } } }, c);
+    const r = await uc.execute({ contentId: 'plex:643861', deviceId: 'fleet:phone' });
+    expect(r.settings.quality).toMatchObject({ value: 'auto', requested: '1080', fitted: true, best: '720' });
+  });
+
+  it('a failing options read still resolves, unfitted', async () => {
+    const c = catalog({ qualityOptions: async () => { throw new Error('down'); } });
+    const uc = make({ collections: { 'plex:643800': { default: { quality: '480' } } } }, c);
+    const r = await uc.execute({ contentId: 'plex:643861', deviceId: 'fleet:phone' });
+    expect(r.options).toBeUndefined();
+    expect(r.settings.quality.value).toBe('480');
+  });
+});

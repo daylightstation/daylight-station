@@ -19,6 +19,14 @@ const DEFAULT_TEXT_COLLECTIONS = Object.freeze([
  * A station's sequenced queue begun at `start`: shuffled, the item goes first (ahead of
  * the pinned head); in order, `startIndex` points at it. An id not in it is ignored.
  */
+const VIDEO_TYPES = new Set(['video', 'hls_video', 'dash_video']);
+const QUALITY_OPTIONS_CONCURRENCY = 4;
+
+/** A copy of a playable carrying its options; keeps the playable's own prototype (getters). */
+function withQualityOptions(item, qualityOptions) {
+  return Object.assign(Object.create(Object.getPrototypeOf(item)), item, { qualityOptions });
+}
+
 function startStation(items, start, shuffle) {
   if (typeof start !== 'string' || !start) return items;
   const at = items.findIndex((item) => item?.id === start
@@ -233,9 +241,35 @@ export class ContentAccessService {
     return {
       kind: 'found', source, finalId, audio: playables.audio || null,
       thumbnail: playables.thumbnail || null,
-      items: profile === 'audio-only' ? await this.#projectAudio(items) : items,
+      items: profile === 'audio-only' ? await this.#projectAudio(items) : await this.#withQualityOptions(items),
       ...(startId ? { startId } : {}),
     };
+  }
+
+  /**
+   * Each video item with the qualities it announces (spec S5), a few sources at a time.
+   * The array keeps its own properties (startIndex). A failing source leaves its item as is.
+   */
+  async #withQualityOptions(items) {
+    if (typeof this.catalog.qualityOptions !== 'function' || !Array.isArray(items)) return items;
+    const out = Object.assign([...items], Number.isInteger(items.startIndex) ? { startIndex: items.startIndex } : {});
+    const videos = out.map((item, index) => [item, index])
+      .filter(([item]) => VIDEO_TYPES.has(item?.mediaType) && typeof item?.id === 'string');
+    let next = 0;
+    const worker = async () => {
+      while (next < videos.length) {
+        const [item, index] = videos[next++];
+        try {
+          const resolution = this.catalog.resolve?.(item.id);
+          const options = resolution ? await this.catalog.qualityOptions(item, resolution) : null;
+          if (Array.isArray(options) && options.length) out[index] = withQualityOptions(item, options);
+        } catch (error) {
+          this.logger?.warn?.('queue.quality-options.failed', { contentId: item.id, error: error?.message });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(QUALITY_OPTIONS_CONCURRENCY, videos.length) }, worker));
+    return out;
   }
 
   async #projectAudio(items) {

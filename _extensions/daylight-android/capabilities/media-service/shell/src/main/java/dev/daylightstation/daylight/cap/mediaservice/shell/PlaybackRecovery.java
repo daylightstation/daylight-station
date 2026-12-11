@@ -9,6 +9,8 @@ import androidx.media3.common.Player;
  * kept on this phone, and acts on the answer.
  *
  * <ul>
+ *   <li>Its stream session was released (a 410 for an item that names one, spec S4): ask for a
+ *       fresh stream at once ({@link Action#REMINT}); never a skip.</li>
  *   <li>The item itself will not play (a decode or format error, a 404 or 410 for it):
  *       skip to the next item, at most {@link #MAX_SKIPS} in a row, then stop on the
  *       item and say so. One item that plays resets the count.</li>
@@ -23,7 +25,7 @@ import androidx.media3.common.Player;
  * ops:docs/_wip/audits/2026-11-26-phone-liminal-states-audit.md (H2).
  */
 final class PlaybackRecovery {
-    enum Action { SKIP, HOLD, STOP }
+    enum Action { SKIP, HOLD, STOP, REMINT }
 
     static final int MAX_SKIPS = 3;
     static final long[] RETRY_MS = { 2_000, 5_000, 10_000, 30_000 };
@@ -65,7 +67,17 @@ final class PlaybackRecovery {
      * playing (playWhenReady); a paused item is never skipped past.
      */
     Action onError(int code, int httpStatus, boolean kept, boolean playing, boolean hasNext) {
-        return onError(code, httpStatus, kept ? ON_PHONE : NOT_KEPT, playing, hasNext);
+        return onError(code, httpStatus, kept, playing, hasNext, false);
+    }
+
+    /** As above; {@code streamed}: the item names a stream session (StreamSessions), so a 410 is its release. */
+    Action onError(int code, int httpStatus, boolean kept, boolean playing, boolean hasNext, boolean streamed) {
+        return onError(code, httpStatus, kept ? ON_PHONE : NOT_KEPT, playing, hasNext, streamed);
+    }
+
+    /** True when the error is a released stream session (spec S4): the item is fine, its stream is gone. */
+    static boolean isReleased(int code, int httpStatus, boolean streamed) {
+        return streamed && code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus == 410;
     }
 
     /**
@@ -74,6 +86,11 @@ final class PlaybackRecovery {
      * it holds (never skips past the place) and says it is not on this phone yet.
      */
     Action onError(int code, int httpStatus, int where, boolean playing, boolean hasNext) {
+        return onError(code, httpStatus, where, playing, hasNext, false);
+    }
+
+    Action onError(int code, int httpStatus, int where, boolean playing, boolean hasNext, boolean streamed) {
+        if (where != ON_PHONE && isReleased(code, httpStatus, streamed)) return Action.REMINT;
         if (where != ON_PHONE && isNetwork(code, httpStatus)) {
             shown = where == KEPT_NOT_YET ? NOT_YET : LOST;
             return Action.HOLD;

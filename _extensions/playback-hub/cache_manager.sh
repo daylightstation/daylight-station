@@ -210,6 +210,24 @@ cache_enforce_size_cap() { # live_set
     done < <(printf '%s\n' "${cands[@]}" | sort -n)
 }
 
+# Startup migration: the backend's stream route moved from
+# /api/v1/proxy/plex/stream/<id> to /api/v1/stream/plex:<id> (2026-12-10), and the
+# old one is gone. A recorded source_url still naming it would 404 on the stall
+# re-download and the head sweep, so rewrite it in place. Idempotent.
+migrate_source_urls() {
+    local mp src fixed moved=0 old="/api/v1/proxy/plex/stream/" new="/api/v1/stream/plex:"
+    shopt -s nullglob
+    for mp in "$CACHE_DIR"/*.meta.json; do
+        src=$(jq -r '.source_url // empty' "$mp" 2>/dev/null)
+        [[ "$src" == *"$old"* ]] || continue
+        fixed=${src/$old/$new}
+        jq --arg s "$fixed" '.source_url = $s' "$mp" > "$mp.tmp" \
+            && mv "$mp.tmp" "$mp" && moved=$((moved+1))
+    done
+    shopt -u nullglob
+    [[ $moved -gt 0 ]] && logev migrate cache.source_url_migrated count="$moved" || true
+}
+
 # One-time startup migration: fold legacy per-slot caches
 # ($BASE_DIR/slots/<N>/cache/<plex_id>.mp3) into the central $CACHE_DIR.
 # Hard-links when possible (shared inode = free dedup), copies on cross-device.
@@ -243,7 +261,7 @@ cache_meta_backfill() { # plex_id
     # A single `local id=.. url=..${id}..` resolves ${id} against the *outer*
     # (unset) name, which trips `set -u` with "id: unbound variable".
     local id="$1"
-    local url="${API_BASE}/api/v1/proxy/plex/stream/${id}"
+    local url="${API_BASE}/api/v1/stream/plex:${id}"
     cache_meta_write "$id" "" "" "$url"
 }
 

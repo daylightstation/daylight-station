@@ -181,7 +181,7 @@ describe('Play router — ProgressSyncService integration', () => {
         getStoragePath: vi.fn(async () => 'plex'),
         getItem: vi.fn(async () => ({
           id: 'plex:99999',
-          mediaUrl: '/api/v1/proxy/plex/stream/99999',
+          mediaUrl: '/api/v1/stream/plex:99999',
           mediaType: 'video',
           title: 'Test Movie',
           duration: 7200,

@@ -743,17 +743,17 @@ public class MediaServiceCapabilityTest {
     }
 
     @Test public void onlyTheSelectedPlayResponseSuppressesItsServerResume() throws Exception {
-        String proxied = "/api/v1/proxy/plex/stream/99?session=fixture";
+        String proxied = "/api/v1/stream/plex:99?session=fixture";
         String signed = "/s/11?offset=7&signature=fixture%2Bvalue";
         api.responses.put("play plex:99", "{\"id\":\"plex:99\",\"mediaType\":\"audio\",\"mediaUrl\":\"" + proxied
-                + "&offset=30\",\"duration\":100,\"resumable\":true,\"resume_position\":30}");
+                + "&start=30\",\"duration\":100,\"resumable\":true,\"resume_position\":30}");
         api.responses.put("play plex:99?resume=false",
                 "{\"id\":\"plex:99\",\"mediaType\":\"audio\",\"mediaUrl\":\"" + proxied + "\"}");
         api.responses.put("play plex:11", "{\"id\":\"plex:11\",\"mediaType\":\"audio\",\"mediaUrl\":\"" + signed + "\"}");
         api.responses.put("queue plex:20", "{\"items\":[]}");
 
         JSONObject saved = post("/media/resolve", "{\"ids\":[\"p:plex:99\"]}");
-        // The phone seeks itself: the server-side offset is dropped, the position kept.
+        // The phone seeks itself: the server-side start is dropped, the position kept.
         assertEquals("https://kiosk.example" + proxied, saved.getJSONArray("tracks").getJSONObject(0).getString("url"));
         assertEquals(30_000, saved.getLong("startPositionMs"));
 
@@ -1446,7 +1446,9 @@ public class MediaServiceCapabilityTest {
     private static String realEpisode(int id, int n) {
         return "{\"id\":\"plex:" + id + "\",\"contentId\":\"plex:" + id + "\",\"title\":\"Episode " + n + "\",\"source\":\"plex\","
                 + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/" + id + "/1587336605/file.mp4\",\"mediaType\":\"video\",\"format\":\"video\","
-                + "\"duration\":1404,\"resumable\":true,\"resumePosition\":null,\"parentId\":\"700\",\"parentIndex\":2,\"itemIndex\":" + n + ",\"listId\":null}";
+                + "\"duration\":1404,\"resumable\":true,\"resumePosition\":null,\"parentId\":\"700\",\"parentIndex\":2,\"itemIndex\":" + n + ",\"listId\":null,"
+                + "\"qualityOptions\":[{\"id\":\"auto\"},{\"id\":\"1080\",\"format\":\"hls\"},{\"id\":\"720\",\"format\":\"hls\"},"
+                + "{\"id\":\"480\",\"format\":\"hls\"},{\"id\":\"audio\",\"format\":\"hls\"}]}";
     }
 
     private static String realAudioOnly(int id, int n) {
@@ -1562,35 +1564,57 @@ public class MediaServiceCapabilityTest {
         assertEquals(400, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")).status);
     }
 
-    @Test public void aPlexTranscodeSessionIsStoppedOnlyByItsUuid() throws Exception {
-        String uuid = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
-        assertTrue(cap.call(new JSONObject().put("op", "plex-session-stop").put("session", uuid)).body.getBoolean("ok"));
-        assertEquals(java.util.Arrays.asList(uuid), api.stopped);
-        assertEquals(400, cap.call(new JSONObject().put("op", "plex-session-stop").put("session", "../x")).status);
-        assertEquals(1, api.stopped.size());
+    @Test public void aStreamSessionIsReleasedByItsIdAndItem() throws Exception {
+        String id = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
+        assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", id).put("contentId", "plex:41")).body.getBoolean("ok"));
+        assertEquals(java.util.Arrays.asList(id + " plex:41"), api.released);
+        assertEquals(400, cap.call(new JSONObject().put("op", "stream-release").put("streamSession", "../x")).status);
+        assertEquals(1, api.released.size());
+        assertEquals("the old Plex-only op is gone", 400, cap.call(new JSONObject().put("op", "plex-session-stop").put("session", id)).status);
     }
 
-    @Test public void onAMeteredLinkAVideoIsMintedCappedAndHls() throws Exception {
+    @Test public void aReleaseHomeCannotTakeIsStillOk() throws Exception {
+        api.down = true;
+        assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", "0a1b2c3d-4e5f-6789-abcd-ef0123456789")).body.getBoolean("ok"));
+    }
+
+    @Test public void onAMeteredLinkAVideoIsAskedForAt720AndHls() throws Exception {
         realSeason();
         org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("video", true).put("metered", true)
                 .put("ids", new org.json.JSONArray().put("p:plex:702|plex:700")));
         for (int i = 0; i < t.length(); i++) {
             JSONObject track = t.getJSONObject(i);
-            assertTrue(track.getString("url"), track.getString("url").contains("/api/v1/proxy/plex/stream/" + track.getString("id").substring(5) + "?"));
-            assertTrue(track.getString("url").contains("maxResolution=720&maxVideoBitrate=4000"));
+            assertEquals("by content id and quality, never a rewrite of home's address",
+                    "https://kiosk.example/api/v1/stream/plex:" + track.getString("id").substring(5) + "?quality=720&session=daylight-"
+                            + core.deviceId(), track.getString("url"));
             assertEquals("hls_video", track.getString("format"));
             assertEquals("application/x-mpegURL", track.getString("mime"));
         }
         org.json.JSONArray plain = tracksOf(new JSONObject().put("op", "resolve").put("video", true)
                 .put("ids", new org.json.JSONArray().put("p:plex:702|plex:700")));
         assertTrue(plain.getJSONObject(0).getString("url").contains("/library/parts/"));
-        assertFalse(plain.getJSONObject(0).getString("url").contains("maxResolution"));
+        assertFalse(plain.getJSONObject(0).getString("url").contains("quality="));
+    }
+
+    @Test public void onAMeteredLinkAVideoAtOrUnder720KeepsTheAnswersOwnUrl() throws Exception {
+        String sd = "{\"contentId\":\"plex:801\",\"title\":\"An old clip\",\"mediaType\":\"video\",\"format\":\"video\","
+                + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/801/1/file.mp4\",\"duration\":300,"
+                + "\"qualityOptions\":[{\"id\":\"auto\"},{\"id\":\"480\",\"format\":\"hls\"},{\"id\":\"360\",\"format\":\"hls\"}]}";
+        String none = "{\"contentId\":\"plex:802\",\"title\":\"Unannounced\",\"mediaType\":\"video\",\"format\":\"video\","
+                + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/802/1/file.mp4\",\"duration\":300}";
+        api.responses.put("play plex:801", sd);
+        api.responses.put("play plex:802", none);
+        for (String id : new String[] { "801", "802" }) {
+            org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("video", true).put("metered", true)
+                    .put("ids", new org.json.JSONArray().put("p:plex:" + id)));
+            assertEquals("https://kiosk.example/api/v1/proxy/plex/library/parts/" + id + "/1/file.mp4", t.getJSONObject(0).getString("url"));
+        }
     }
 
     @Test public void audioIsNeverCappedWhateverTheLink() throws Exception {
-        api.responses.put("queue plex:10", "{\"items\":[{\"contentId\":\"plex:11\",\"title\":\"A song\",\"mediaType\":\"audio\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/11\",\"duration\":200}]}");
+        api.responses.put("queue plex:10", "{\"items\":[{\"contentId\":\"plex:11\",\"title\":\"A song\",\"mediaType\":\"audio\",\"mediaUrl\":\"/api/v1/stream/plex:11\",\"duration\":200}]}");
         org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("metered", true).put("ids", new org.json.JSONArray().put("c:plex:10")));
-        assertFalse(t.getJSONObject(0).getString("url").contains("maxResolution"));
+        assertFalse(t.getJSONObject(0).getString("url").contains("quality="));
     }
 
     /** A retry to This phone the server cannot play there: 409 {"error":"not playable on the phone"}. */

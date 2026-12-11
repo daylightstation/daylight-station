@@ -15,7 +15,7 @@ import { createQueueRouter } from './queue.mjs';
 const LIBRARY_KINDS = { Audiobooks: 'books' };
 const track = (n, library = 'Music') => new PlayableItem({
   id: `plex:${n}`, localId: String(n), source: 'plex', title: `Track ${n}`,
-  mediaType: 'audio', mediaUrl: `/api/v1/proxy/plex/stream/${n}`, duration: 200, resumable: library !== 'Music',
+  mediaType: 'audio', mediaUrl: `/api/v1/stream/plex:${n}`, duration: 200, resumable: library !== 'Music',
   metadata: { librarySectionTitle: library, librarySectionID: library === 'Music' ? 3 : 9 },
 });
 
@@ -79,7 +79,7 @@ describe('GET /api/v1/queue ?start=', () => {
 describe('GET /api/v1/queue ?start= on a show', () => {
   const episode = (n) => new PlayableItem({
     id: `plex:${n}`, localId: String(n), source: 'plex', title: `Episode ${n}`,
-    mediaType: 'dash_video', mediaUrl: `/api/v1/proxy/plex/stream/${n}`, duration: 420, resumable: true,
+    mediaType: 'dash_video', mediaUrl: `/api/v1/stream/plex:${n}`, duration: 420, resumable: true,
     metadata: { librarySectionTitle: 'TV Shows', librarySectionID: 2, parentId: n < 4 ? '59494' : '59526', grandparentId: '59493' },
   });
   const show = [1, 2, 3, 4, 5].map(episode);
