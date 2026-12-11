@@ -27,6 +27,6 @@ describe('KioskLaunchListener', () => {
     render(<KioskLaunchListener />);
     h.handlers.onPianoCourseOpen({ learnerId: 'kid', courseId: 'c', lessonId: 'l' });
     expect(h.sendPanic).toHaveBeenCalledTimes(1);
-    expect(h.setCurrentUser).toHaveBeenCalledWith('kid', expect.objectContaining({ then: expect.any(Function) }));
+    expect(h.setCurrentUser).toHaveBeenCalledWith('kid');
   });
 });

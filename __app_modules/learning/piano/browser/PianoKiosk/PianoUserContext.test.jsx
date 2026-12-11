@@ -4,14 +4,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 let rosterResponses = [];
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({
-  DaylightAPI: vi.fn((path) => {
-    // The parent-code status (who the code stands for) has its own answer: nobody here.
-    if (String(path).includes('state-gates/parent-code')) return Promise.resolve({ parents: [], configured: true, idleMs: 300000 });
+  DaylightAPI: vi.fn(() => {
     const next = rosterResponses.length ? rosterResponses.shift() : { users: [] };
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
   }),
 }));
-const rosterCalls = () => DaylightAPI.mock.calls.filter(([path]) => path === 'api/v1/piano/users').length;
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import { PianoUserProvider, usePianoUser } from './PianoUserContext.jsx';
 
@@ -69,7 +66,7 @@ describe('PianoUserContext roster retry (F6)', () => {
     expect(result.current.users).toEqual([]);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });    // first backoff slot
     expect(result.current.users).toHaveLength(2);
-    expect(rosterCalls()).toBe(2);
+    expect(DaylightAPI).toHaveBeenCalledTimes(2);
   });
 
   it('gives up after the backoff schedule is exhausted', async () => {
@@ -78,9 +75,9 @@ describe('PianoUserContext roster retry (F6)', () => {
     const { result } = renderHook(() => usePianoUser(), { wrapper });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     await act(async () => { await vi.advanceTimersByTimeAsync(2000 + 5000 + 15000 + 30000 + 1000); });
-    expect(rosterCalls()).toBe(5); // initial + 4 retries, then stop
+    expect(DaylightAPI).toHaveBeenCalledTimes(5); // initial + 4 retries, then stop
     expect(result.current.users).toEqual([]);
     await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-    expect(rosterCalls()).toBe(5); // no further attempts
+    expect(DaylightAPI).toHaveBeenCalledTimes(5); // no further attempts
   });
 });

@@ -6,6 +6,8 @@ import { gamesDisabledFor } from './gameAccessPolicy.js';
 import { coursesDisabledFor } from './courseAccessPolicy.js';
 import { usePianoMidi } from './PianoMidiContext.jsx';
 import { usePianoUser } from './PianoUserContext.jsx';
+import { useParentUnlock } from './ParentUnlockContext.jsx';
+import { GUEST_PROFILE } from './pianoUser.js';
 import PianoTile from './PianoTile.jsx';
 import PianoHomeDesk from './desk/PianoHomeDesk.jsx';
 import LatestPieceCard from './desk/LatestPieceCard.jsx';
@@ -71,7 +73,12 @@ export function PianoMenu() {
   // ordinary browser is not locked out for the night.
   const onKiosk = Boolean(config?.screensaver?.deviceId) && KIOSK_DEVICE_ID === config.screensaver.deviceId;
   const curfewWindow = usePianoCurfew(config?.curfew, config?.timezone);
-  const curfew = curfewWindow && onKiosk;
+  // A parent can lift it for whoever is selected (code or phone; State Gates'
+  // piano.curfew-lift). It does not touch a child's schoolwork gate.
+  const unlocks = useParentUnlock();
+  const curfewFor = (userId) => curfewWindow && onKiosk && !unlocks?.isUnlocked('curfew', userId);
+  const curfew = curfewFor(currentUser);
+  const canAskCurfew = Boolean(unlocks) && Boolean(currentUser) && currentUser !== GUEST_PROFILE.id;
   // The owed lesson survives curfew; everything else the gate leaves open
   // (strip, Sheet Music column) does not. See the header.
   const lessonGate = usePianoLessonGate(currentUser);
@@ -115,17 +122,15 @@ export function PianoMenu() {
   };
 
   const openPassage = (userId, scoreId, passageId, { mode } = {}) => {
-    const blocked = curfew || pending; // the door the 2026-09-01 escape used
+    // Tapping a child's card IS picking that child: their progress,
+    // their credit (owner-requested 2026-07-28).
+    if (userId) setCurrentUser(userId);
+    // Against the card's user: a lifted curfew is the selected user's, and picking another locks it.
+    if (curfewFor(userId || currentUser) || pending) return; // the door the 2026-09-01 escape used
     // A passage opens Learn on it; an all-Gold piece opens Polish (ready, not started).
     const query = passageId ? `?learnPassage=${encodeURIComponent(passageId)}` : mode ? `?mode=${encodeURIComponent(mode)}` : '';
     // Encoded per path segment: an id with # or ? would otherwise cut the route short.
-    const go = () => navigate(`${basePath}/sheetmusic/${scoreViewPath(scoreId)}${query}`);
-    // Tapping a child's card IS picking that child: their progress,
-    // their credit (owner-requested 2026-07-28). A parent's card asks for the
-    // parent code first, and opens only once it is entered.
-    if (userId && setCurrentUser(userId, { then: blocked ? null : go }) === false) return;
-    if (blocked) return;
-    go();
+    navigate(`${basePath}/sheetmusic/${scoreViewPath(scoreId)}${query}`);
   };
   const desk = (
     <PianoHomeDesk
@@ -133,15 +138,11 @@ export function PianoMenu() {
       courseAccess={config.courseAccess}
       onOpenPassage={openPassage}
       onOpenCourse={(userId, courseId, lessonId) => {
-        const blocked = curfew || pending;
-        const go = () => {
-          // Straight into the lesson the card shows; the course page when that cannot resolve.
-          if (lessonId && openPianoCourseLesson({ courseId, lessonId, basePath, navigate })) return;
-          navigate(`${basePath}/videos/${String(courseId).replace(/^plex:/, '')}`);
-        };
-        if (userId && setCurrentUser(userId, { then: blocked ? null : go }) === false) return;
-        if (blocked) return;
-        go();
+        if (userId) setCurrentUser(userId);
+        if (curfewFor(userId || currentUser) || pending) return;
+        // Straight into the lesson the card shows; the course page when that cannot resolve.
+        if (lessonId && openPianoCourseLesson({ courseId, lessonId, basePath, navigate })) return;
+        navigate(`${basePath}/videos/${String(courseId).replace(/^plex:/, '')}`);
       }}
     />
   );
@@ -236,11 +237,27 @@ export function PianoMenu() {
           </>
         )}
         {curfew && (
-          <p className="piano-home__curfew" role="status">
-            {gated
-              ? 'Screen time is over for tonight, except today\'s lesson.'
-              : 'Screen time is over for tonight — but the piano is still on. Just play.'}
-          </p>
+          <div className="piano-home__curfew" role="status">
+            <span>
+              {gated
+                ? 'Screen time is over for tonight, except today\'s lesson.'
+                : 'Screen time is over for tonight — but the piano is still on. Just play.'}
+            </span>
+            {canAskCurfew && (
+              <button
+                type="button"
+                className="piano-home__unlock"
+                data-testid="curfew-unlock"
+                onClick={() => unlocks.requestUnlock('curfew')}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor" />
+                  <path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                </svg>
+                Parent unlock
+              </button>
+            )}
+          </div>
         )}
         {pending && (
           <p className="piano-home__pending" role="status">{PENDING_CAPTION}</p>

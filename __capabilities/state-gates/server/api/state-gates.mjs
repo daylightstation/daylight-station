@@ -95,53 +95,56 @@ function oneOr404(response, definition, item, message, code) {
   throw Object.assign(new Error(message), { name: 'NotFoundError', code, status: 404 });
 }
 
-function presenceBody(body = {}) {
+
+/**
+ * Parent-locked areas (ParentUnlocks): a parent unlocks an area for whoever is
+ * selected on a kiosk, with the household parent code or their phone. The code
+ * travels in the body only, is never echoed, and the answer says only whether
+ * it opened. Registered before `/:gateId`.
+ */
+function unlockBody(body = {}) {
   return {
-    subjectId: typeof body.subjectId === 'string' ? body.subjectId : undefined,
-    deviceId: typeof body.deviceId === 'string' ? body.deviceId : undefined,
+    subjectId: typeof body?.subjectId === 'string' ? body.subjectId : undefined,
+    deviceId: typeof body?.deviceId === 'string' ? body.deviceId : undefined,
+    areas: Array.isArray(body?.areas) ? body.areas.filter((a) => typeof a === 'string').slice(0, 8) : undefined,
   };
 }
 
-/**
- * The parent code as a parent-presence method (ParentPresenceByCode). The code
- * travels in the body only, is never echoed, and the response says only whether
- * it opened. Registered before `/:gateId`.
- */
-function mountParentCode(router, parentPresence) {
-  router.get('/parent-code', asyncHandler(async (req, res) => {
-    res.json(await parentPresence.status(req.householdId));
-  }));
-  router.post('/parent-code', asyncHandler(async (req, res) => {
-    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
-    res.json(await parentPresence.verify(req.householdId, { ...presenceBody(req.body), code }));
-  }));
-  router.post('/parent-code/renew', asyncHandler(async (req, res) => {
-    res.json(await parentPresence.renew(req.householdId, presenceBody(req.body)));
-  }));
-  router.post('/parent-code/lock', asyncHandler(async (req, res) => {
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'kiosk';
-    res.json(await parentPresence.lock(req.householdId, { ...presenceBody(req.body), reason }));
-  }));
-  // The phone method: ask the parent's enrolled phone (or, right after a code,
-  // enrol it), then poll until their biometric approval opens the grant.
-  router.post('/parent-code/phone', asyncHandler(async (req, res) => {
-    const enrol = req.body?.enrol === true;
-    res.json(await parentPresence.askPhone(req.householdId, { ...presenceBody(req.body), enrol }));
-  }));
-  router.get('/parent-code/phone/:requestId', asyncHandler(async (req, res) => {
+function mountParentUnlock(router, unlocks) {
+  router.get('/parent-unlock', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    res.json(parentPresence.phoneStatus(req.householdId, {
+    res.json(await unlocks.status(req.householdId));
+  }));
+  router.post('/parent-unlock', asyncHandler(async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
+    res.json(await unlocks.verify(req.householdId, { ...unlockBody(req.body), code }));
+  }));
+  router.post('/parent-unlock/renew', asyncHandler(async (req, res) => {
+    res.json(await unlocks.renew(req.householdId, { deviceId: unlockBody(req.body).deviceId }));
+  }));
+  router.post('/parent-unlock/lock', asyncHandler(async (req, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'kiosk';
+    res.json(await unlocks.lock(req.householdId, { ...unlockBody(req.body), reason }));
+  }));
+  // The phone: ask a parent's enrolled phone (or, right after a code, enrol
+  // it), then poll until their biometric approval opens the areas.
+  router.post('/parent-unlock/phone', asyncHandler(async (req, res) => {
+    const approverId = typeof req.body?.approverId === 'string' ? req.body.approverId : undefined;
+    res.json(await unlocks.askPhone(req.householdId, { ...unlockBody(req.body), approverId, enrol: req.body?.enrol === true }));
+  }));
+  router.get('/parent-unlock/phone/:requestId', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(unlocks.phoneStatus(req.householdId, {
       requestId: req.params.requestId,
-      subjectId: typeof req.query?.subjectId === 'string' ? req.query.subjectId : null,
       deviceId: typeof req.query?.deviceId === 'string' ? req.query.deviceId : null,
     }));
   }));
 }
 
-export function createStateGatesRouter({ operations, actorFromRequest, parentPresence = null }) {
+export function createStateGatesRouter({ operations, actorFromRequest, parentUnlocks = null }) {
   if (!operations || !actorFromRequest) throw new Error('createStateGatesRouter requires operations and actorFromRequest');
   const router = express.Router();
-  if (parentPresence) mountParentCode(router, parentPresence);
+  if (parentUnlocks) mountParentUnlock(router, parentUnlocks);
 
   router.get('/transitions', asyncHandler(async (req, res) => {
     try {

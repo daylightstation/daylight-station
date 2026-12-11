@@ -18,14 +18,14 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
   // types/gates/entitlements never exist at runtime. See
   // tests/isolated/composition/installedStateGatesPolicy.test.mjs for the
   // regression test covering this exact failure mode.
-  policy_revision: 9,
+  policy_revision: 11,
   publishers: {
     'household-presence': {description:'Trusted household approval-mode evidence'},
     supervision: { description: 'Durable parent intervention authority' },
     school: { description: 'School learner-day completion authority' },
     fitness: { description: 'Fitness weekly movement authority' },
     'kiosk-friction-tracker': { description: 'Per-device unsupervised-input friction score' },
-    'parent-code': { description: 'A parent entered the household parent code on a kiosk' },
+    'parent-code': { description: 'The household parent code was entered on a kiosk' },
     'parent-phone': { description: 'A parent approved a kiosk with the biometric key on their own enrolled phone' },
   },
   subject_sets: {},
@@ -54,24 +54,24 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
       visibility: 'subscriber',
       validity: { must_fit_period: true },
     },
-    // A parent proved presence on one kiosk with the six-digit parent code.
-    // Period `parent-present:<deviceId>` (open-ended); validUntil ends it.
-    'parent-code.verified': {
+    // Parent-locked kiosk areas, unlocked for whoever is selected on one kiosk
+    // (period `parent-unlock:<deviceId>`, open-ended; validUntil ends it) by the
+    // household parent code or a parent's phone. `games`: a parent profile's
+    // Games (a child's stay on schoolwork). `curfew`: the evening curfew, for anyone.
+    'parent-unlock.games': {
       schema_version: 1,
       value: { type: 'boolean' },
       subject_kinds: ['learner'],
       period_kinds: ['interval'],
-      accepted_publishers: ['parent-code'],
+      accepted_publishers: ['parent-code', 'parent-phone'],
       visibility: 'subscriber',
     },
-    // The same, proved instead by the parent's biometric approval on a phone
-    // they enrolled (device-trust biometric key, via approvals).
-    'parent-phone.verified': {
+    'parent-unlock.curfew': {
       schema_version: 1,
       value: { type: 'boolean' },
       subject_kinds: ['learner'],
       period_kinds: ['interval'],
-      accepted_publishers: ['parent-phone'],
+      accepted_publishers: ['parent-code', 'parent-phone'],
       visibility: 'subscriber',
     },
     'kiosk.friction-score': {
@@ -135,23 +135,37 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
         THRESHOLD_NOT_MET: 'No fitness rings have been recorded this week.',
       },
     },
-    // A parent is at this kiosk. ANY one presence method satisfies it: the
-    // parent code, or a biometric approval on the parent's enrolled phone,
-    // each on the same subject and period.
-    'parent.present': {
+    // A parent area is open when either method unlocked it for this user on this kiosk.
+    'parent.games-unlocked': {
       schema_version: 1,
       subject_kinds: ['learner'],
       period_kinds: ['interval'],
       expression: {
         any: [
-          { claim: { type: 'parent-code.verified', publisher: 'parent-code', subject: '$subject', period: '$period' } },
-          { claim: { type: 'parent-phone.verified', publisher: 'parent-phone', subject: '$subject', period: '$period' } },
+          { claim: { type: 'parent-unlock.games', publisher: 'parent-code', subject: '$subject', period: '$period' } },
+          { claim: { type: 'parent-unlock.games', publisher: 'parent-phone', subject: '$subject', period: '$period' } },
         ],
       },
       reason_labels: {
-        CLAIM_FALSE: 'Locked. Enter the parent code or approve on your phone.',
-        CLAIM_MISSING: 'Enter the parent code or approve on your phone.',
-        CLAIM_STALE: 'Parent access has run out. Enter the code or approve on your phone again.',
+        CLAIM_FALSE: 'Games are locked. Enter the parent code or approve on a phone.',
+        CLAIM_MISSING: 'Games are locked. Enter the parent code or approve on a phone.',
+        CLAIM_STALE: 'The unlock ran out. Enter the parent code again.',
+      },
+    },
+    'parent.curfew-lifted': {
+      schema_version: 1,
+      subject_kinds: ['learner'],
+      period_kinds: ['interval'],
+      expression: {
+        any: [
+          { claim: { type: 'parent-unlock.curfew', publisher: 'parent-code', subject: '$subject', period: '$period' } },
+          { claim: { type: 'parent-unlock.curfew', publisher: 'parent-phone', subject: '$subject', period: '$period' } },
+        ],
+      },
+      reason_labels: {
+        CLAIM_FALSE: 'Curfew. A parent can unlock it.',
+        CLAIM_MISSING: 'Curfew. A parent can unlock it.',
+        CLAIM_STALE: 'The curfew unlock ran out.',
       },
     },
     'kiosk.friction-ok': {
@@ -195,9 +209,11 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
     'fitness.skyline-glider': { gate: 'school.day-complete', failure_posture: 'fail_closed' },
     'fitness.skyline-invaders': { gate: 'school.day-complete', failure_posture: 'fail_closed' },
     'kiosk.access': { gate: 'kiosk.friction-ok', failure_posture: 'fail_open' },
-    // A parent's profile on the shared piano kiosk. A child's games stay on
-    // piano.games (school.day-complete); this is the parent's gate.
-    'piano.adult-profile': { gate: 'parent.present', failure_posture: 'fail_closed' },
+    // Parent-locked areas of the shared piano kiosk. A parent profile's Games,
+    // and the evening curfew lifted for whoever is selected. Neither touches a
+    // child's schoolwork gate (piano.games, school.day-complete).
+    'piano.parent-games': { gate: 'parent.games-unlocked', failure_posture: 'fail_closed' },
+    'piano.curfew-lift': { gate: 'parent.curfew-lifted', failure_posture: 'fail_closed' },
   },
 });
 

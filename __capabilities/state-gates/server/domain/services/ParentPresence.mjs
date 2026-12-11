@@ -24,15 +24,27 @@ export const PARENT_CODE_FIRST_LOCKOUT_MS = 30_000;
 export const PARENT_CODE_MAX_LOCKOUT_MS = 60 * 60 * 1000;
 
 /** The claim a parent-presence method writes, and the period it is bound to. */
-export const PARENT_CODE_CLAIM_TYPE = 'parent-code.verified';
 export const PARENT_CODE_PUBLISHER = 'parent-code';
-/** The phone method: a biometric approval on the parent's own enrolled phone. */
-export const PARENT_PHONE_CLAIM_TYPE = 'parent-phone.verified';
 export const PARENT_PHONE_PUBLISHER = 'parent-phone';
-/** A phone is enrolled only within this long of a right code for that parent on that kiosk. */
+/** A phone is enrolled only within this long of a right code on that kiosk. */
 export const PARENT_PHONE_ENROL_WINDOW_MS = 2 * 60 * 1000;
-const PERIOD_PREFIX = 'parent-present:';
+
+/**
+ * The kiosk's parent-locked areas. A parent unlocks an area for whoever is
+ * selected, on one kiosk: `games` (a parent profile's Games; a child's games
+ * stay on schoolwork) and `curfew` (the evening curfew, lifted for anyone).
+ * Each is one claim type, asserted by either method's publisher.
+ */
+export const PARENT_UNLOCK_AREAS = Object.freeze({
+  games: Object.freeze({ claimTypeId: 'parent-unlock.games', parentsOnly: true }),
+  curfew: Object.freeze({ claimTypeId: 'parent-unlock.curfew', parentsOnly: false }),
+});
+const PERIOD_PREFIX = 'parent-unlock:';
 const DEVICE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
+export function isParentUnlockArea(area) {
+  return typeof area === 'string' && Object.hasOwn(PARENT_UNLOCK_AREAS, area);
+}
 
 export function isParentCodeShape(code) {
   return typeof code === 'string' && /^\d{6}$/.test(code);
@@ -47,8 +59,9 @@ export function isPresenceDeviceId(deviceId) {
  * the assertion's own `validUntil` is what ends it. A grant on one kiosk is not
  * read on another (its period is a different instance).
  */
-export function parentPresencePeriod(deviceId) {
-  if (!isPresenceDeviceId(deviceId)) throw new TypeError('parent presence needs a device id');
+/** One open-ended period per kiosk; an assertion's validUntil ends it. */
+export function parentUnlockPeriod(deviceId) {
+  if (!isPresenceDeviceId(deviceId)) throw new TypeError('a parent unlock needs a device id');
   return Object.freeze({ kind: 'interval', id: `${PERIOD_PREFIX}${deviceId}`, startsAt: 0, endsAt: null });
 }
 

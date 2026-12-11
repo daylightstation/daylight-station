@@ -1,0 +1,177 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const calls = [];
+let codeAnswer = null;
+let statusStalls = false;
+vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({
+  DaylightAPI: vi.fn(async (path, body, method) => {
+    calls.push({ path, body, method });
+    if (path === 'api/v1/piano/users') return { users: [{ id: 'parent_1', name: 'Pat', schoolLearner: false }, { id: 'child_1', name: 'Kid', schoolLearner: true }] };
+    if (path === 'api/v1/state-gates/parent-unlock' && method === 'POST') return codeAnswer(body);
+    if (path === 'api/v1/state-gates/parent-unlock' && statusStalls) return new Promise(() => {});
+    if (path === 'api/v1/state-gates/parent-unlock') return { parents: ['parent_1'], configured: true, idleMs: 300_000, lockedOutUntil: null, phones: { parent_1: 'ready' } };
+    if (path.startsWith('api/v1/entitlements')) {
+      const q = new URLSearchParams(path.split('?')[1]);
+      return { items: [{ capabilityId: q.get('capabilityId'), subject: { id: q.get('subjectId') }, period: { id: q.get('periodId') }, decision: 'granted', basisState: 'satisfied', degraded: false, validUntil: Date.now() + 300_000 }] };
+    }
+    return { ok: true };
+  }),
+}));
+
+import { PianoUserProvider, usePianoUser } from './PianoUserContext.jsx';
+import { ParentUnlockProvider, useParentUnlock } from './ParentUnlockContext.jsx';
+import ParentAreaGate from './ParentAreaGate.jsx';
+import ActivePianoContext from './PianoConfig.jsx';
+import { activitySignal } from './activitySignal.js';
+
+let api = null;
+function Probe() {
+  const user = usePianoUser();
+  const unlocks = useParentUnlock();
+  api = { ...user, ...unlocks };
+  return <span data-testid="where">{useLocation().pathname}</span>;
+}
+
+function kiosk(start = '/piano/test') {
+  return render(
+    <MemoryRouter initialEntries={[start]}>
+      <ActivePianoContext.Provider value={{ config: {}, pianoId: 'test', basePath: '/piano/test' }}>
+        <PianoUserProvider pianoId="test">
+          <ParentUnlockProvider>
+            <Probe />
+            <Routes>
+              <Route path="/piano/test" element={<div>home</div>} />
+              <Route path="/piano/test/games/*" element={<ParentAreaGate area="games"><div>the game</div></ParentAreaGate>} />
+            </Routes>
+          </ParentUnlockProvider>
+        </PianoUserProvider>
+      </ActivePianoContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+const typeCode = async (code) => {
+  for (const digit of code) fireEvent.click(screen.getByRole('button', { name: digit }));
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+};
+
+beforeEach(() => {
+  calls.length = 0;
+  localStorage.clear();
+  codeAnswer = (body) => ({ ok: true, validUntil: Date.now() + 300_000, areas: body.areas });
+});
+afterEach(() => vi.useRealTimers());
+
+describe('parent-locked areas on the kiosk', () => {
+  it('choosing a parent profile is free and persists; only Games asks', async () => {
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test');
+    await waitFor(() => expect(api.currentUser).toBe('parent_1'));
+    expect(screen.getByText('home')).toBeTruthy();
+    expect(screen.queryByTestId('parent-code-pad')).toBeNull();
+  });
+
+  it('a parent entering Games (any route in) gets the pad; the code opens it with both areas', async () => {
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/checkers');
+    await screen.findByTestId('parent-code-pad');
+    expect(screen.queryByText('the game')).toBeNull();
+    expect(screen.getByText('Unlock Games')).toBeTruthy();
+    expect(screen.getByTestId('parent-code-phone-parent_1').textContent).toBe('Approve on my phone');
+    await typeCode('123456');
+    await screen.findByText('the game');
+    const post = calls.find((c) => c.path === 'api/v1/state-gates/parent-unlock' && c.method === 'POST');
+    expect(post.body).toMatchObject({ subjectId: 'parent_1', areas: ['games', 'curfew'], code: '123456' });
+    expect(api.anyUnlocked).toBe(true);
+    expect(api.isUnlocked('curfew')).toBe(true);
+  });
+
+  it('Cancel goes home; a child\'s Games never ask', async () => {
+    localStorage.setItem('piano:user:parent_1', '');
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/checkers');
+    await screen.findByTestId('parent-code-pad');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/piano/test'));
+    act(() => api.setCurrentUser('child_1'));
+    expect(screen.queryByTestId('parent-code-pad')).toBeNull();
+  });
+
+  it('switching to a parent while inside Games asks there', async () => {
+    localStorage.setItem('piano:user:test', 'child_1');
+    kiosk('/piano/test/games/checkers');
+    await screen.findByText('the game');
+    act(() => api.setCurrentUser('parent_1'));
+    await screen.findByTestId('parent-code-pad');
+    expect(screen.queryByText('the game')).toBeNull();
+  });
+
+  it('a parent lifts the curfew for a child (curfew only); picking someone else re-locks it', async () => {
+    localStorage.setItem('piano:user:test', 'child_1');
+    kiosk('/piano/test');
+    await waitFor(() => expect(api.ready).toBe(true));
+    act(() => { api.requestUnlock('curfew'); });
+    expect(screen.getByText('Lift the curfew')).toBeTruthy();
+    expect(screen.getByTestId('parent-code-phone-parent_1').textContent).toBe("Approve on Pat's phone");
+    await typeCode('654321');
+    await waitFor(() => expect(api.isUnlocked('curfew')).toBe(true));
+    const post = calls.find((c) => c.method === 'POST' && c.path === 'api/v1/state-gates/parent-unlock');
+    expect(post.body).toMatchObject({ subjectId: 'child_1', areas: ['curfew'] });
+    expect(api.isUnlocked('games')).toBe(false);
+    act(() => api.setCurrentUser('parent_1'));
+    await waitFor(() => expect(api.anyUnlocked).toBe(false));
+    expect(calls.some((c) => c.path.endsWith('/parent-unlock/lock') && c.body.subjectId === 'child_1')).toBe(true);
+  });
+
+  it('Lock re-locks everything on the server and announces; a wrong code opens nothing', async () => {
+    codeAnswer = () => ({ ok: false, reason: 'wrong' });
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/x');
+    await screen.findByTestId('parent-code-pad');
+    await typeCode('000000');
+    await screen.findByText('That code did not work. Try again.');
+    expect(api.anyUnlocked).toBe(false);
+    codeAnswer = (body) => ({ ok: true, validUntil: Date.now() + 300_000, areas: body.areas });
+    await typeCode('111111');
+    await screen.findByText('the game');
+    const seq = api.lockSeq;
+    act(() => api.lockAll('header'));
+    expect(api.anyUnlocked).toBe(false);
+    expect(api.lockSeq).toBe(seq + 1);
+    expect(calls.find((c) => c.path.endsWith('/parent-unlock/lock')).body).toMatchObject({ subjectId: 'parent_1', areas: ['games', 'curfew'], reason: 'header' });
+    await screen.findByTestId('parent-code-pad');
+  });
+
+  it('five minutes without use re-locks in place', async () => {
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/x');
+    await screen.findByTestId('parent-code-pad');
+    await typeCode('123456');
+    await screen.findByText('the game');
+    const spy = vi.spyOn(activitySignal, 'lastActivityAt').mockReturnValue(Date.now() - 301_000);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 301_000;
+    try {
+      await act(async () => { await new Promise((r) => setTimeout(r, 5_200)); });
+    } finally { Date.now = realNow; spy.mockRestore(); }
+    expect(api.anyUnlocked).toBe(false);
+    expect(calls.some((c) => c.path.endsWith('/parent-unlock/lock') && c.body.reason === 'idle')).toBe(true);
+    await screen.findByTestId('parent-code-pad');
+  }, 15_000);
+});
+
+describe('a status read that never answers', () => {
+  afterEach(() => { statusStalls = false; vi.useRealTimers(); });
+
+  it("does not leave a child's Games blank", async () => {
+    statusStalls = true;
+    localStorage.setItem('piano.currentUser.test', 'child_1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    kiosk('/piano/test/games/x');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { api.setCurrentUser('child_1'); });
+    await waitFor(() => expect(screen.getByText('the game')).toBeTruthy());
+  });
+});

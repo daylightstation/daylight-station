@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 /**
  * Runs `onLock` once for every explicit parent Lock (each rise of `lockSeq`
- * from PianoUserContext), never for the value it mounted with.
+ * from ParentUnlockContext), never for the value it mounted with.
  */
 export function useOnParentLock(lockSeq, onLock) {
   const seen = useRef(lockSeq);

@@ -31,6 +31,10 @@ export class ProfileParentDirectory extends IParentDirectory {
     this.#listUserIds = listUserIds; this.#getProfile = getProfile;
   }
 
+  async memberIds(householdId) {
+    return ((await this.#listUserIds(householdId)) ?? []).map(String);
+  }
+
   async parentIds(householdId) {
     const ids = (await this.#listUserIds(householdId)) ?? [];
     return ids.map(String).filter((id) => isParentProfile(this.#getProfile(id)));
