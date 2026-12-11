@@ -33,6 +33,7 @@ export class PublishDailyBaselines {
     let published = 0;
     const types = this.#config.current().types;
     for (const type of types.values()) {
+      if (type.handoff) continue;
       for (const subjectId of type.subjects) {
         const slot = `${type.claimType}|${subjectId}`;
         if (done.has(slot)) continue;

@@ -95,9 +95,53 @@ function oneOr404(response, definition, item, message, code) {
   throw Object.assign(new Error(message), { name: 'NotFoundError', code, status: 404 });
 }
 
-export function createStateGatesRouter({ operations, actorFromRequest }) {
+function presenceBody(body = {}) {
+  return {
+    subjectId: typeof body.subjectId === 'string' ? body.subjectId : undefined,
+    deviceId: typeof body.deviceId === 'string' ? body.deviceId : undefined,
+  };
+}
+
+/**
+ * The parent code as a parent-presence method (ParentPresenceByCode). The code
+ * travels in the body only, is never echoed, and the response says only whether
+ * it opened. Registered before `/:gateId`.
+ */
+function mountParentCode(router, parentPresence) {
+  router.get('/parent-code', asyncHandler(async (req, res) => {
+    res.json(await parentPresence.status(req.householdId));
+  }));
+  router.post('/parent-code', asyncHandler(async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
+    res.json(await parentPresence.verify(req.householdId, { ...presenceBody(req.body), code }));
+  }));
+  router.post('/parent-code/renew', asyncHandler(async (req, res) => {
+    res.json(await parentPresence.renew(req.householdId, presenceBody(req.body)));
+  }));
+  router.post('/parent-code/lock', asyncHandler(async (req, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'kiosk';
+    res.json(await parentPresence.lock(req.householdId, { ...presenceBody(req.body), reason }));
+  }));
+  // The phone method: ask the parent's enrolled phone (or, right after a code,
+  // enrol it), then poll until their biometric approval opens the grant.
+  router.post('/parent-code/phone', asyncHandler(async (req, res) => {
+    const enrol = req.body?.enrol === true;
+    res.json(await parentPresence.askPhone(req.householdId, { ...presenceBody(req.body), enrol }));
+  }));
+  router.get('/parent-code/phone/:requestId', asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(parentPresence.phoneStatus(req.householdId, {
+      requestId: req.params.requestId,
+      subjectId: typeof req.query?.subjectId === 'string' ? req.query.subjectId : null,
+      deviceId: typeof req.query?.deviceId === 'string' ? req.query.deviceId : null,
+    }));
+  }));
+}
+
+export function createStateGatesRouter({ operations, actorFromRequest, parentPresence = null }) {
   if (!operations || !actorFromRequest) throw new Error('createStateGatesRouter requires operations and actorFromRequest');
   const router = express.Router();
+  if (parentPresence) mountParentCode(router, parentPresence);
 
   router.get('/transitions', asyncHandler(async (req, res) => {
     try {

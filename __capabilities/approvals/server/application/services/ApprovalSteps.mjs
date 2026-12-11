@@ -11,14 +11,21 @@
 export const MAX_NOTIFY_ATTEMPTS = 5;
 
 export class ApprovalSteps {
-  #store; #config; #notifier; #grants; #directory; #challenges; #audit; #clock; #logger;
+  #store; #config; #notifier; #grants; #directory; #challenges; #audit; #clock; #logger; #handoffs;
 
-  constructor({ store, config, notifier, grants, directory, challenges, audit, clock, logger = null }) {
+  constructor({ store, config, notifier, grants, directory, challenges, audit, clock, handoffs = {}, logger = null }) {
     if (!store || !config || !notifier || !grants || !directory || !challenges || !audit || !clock) {
       throw new TypeError('ApprovalSteps requires store, config, notifier, grants, directory, challenges, audit and clock');
     }
     this.#store = store; this.#config = config; this.#notifier = notifier; this.#grants = grants; this.#directory = directory;
     this.#challenges = challenges; this.#audit = audit; this.#clock = clock; this.#logger = logger;
+    this.#handoffs = handoffs ?? {};
+  }
+
+  /** The handoff a `grant: handoff` type's grants go to (keyed by its entitlement), or null when none is wired. */
+  handoffFor(type) {
+    const handoff = type.handoff ? this.#handoffs[type.entitlement] : null;
+    return typeof handoff === 'function' ? handoff : null;
   }
 
   get clock() { return this.#clock; }
@@ -73,7 +80,8 @@ export class ApprovalSteps {
         this.#logger?.warn?.('approvals.dismiss-failed', { requestId: request.id, userId, error: error.message });
       }
     }
-    if (request.status === 'granted') await this.syncGrant(type, request.subjectId);
+    if (request.status === 'granted' && type.handoff) await this.#handOff(request, type);
+    else if (request.status === 'granted') await this.syncGrant(type, request.subjectId);
     this.#notifier.announce({
       requestId: request.id, typeId: request.typeId, subjectId: request.subjectId, deviceId: request.deviceId,
       status: request.status, terms: request.terms, validUntil: request.validUntil, message: request.message,
@@ -85,6 +93,7 @@ export class ApprovalSteps {
    * grant's end, or false when none is live.
    */
   async syncGrant(type, subjectId) {
+    if (type.handoff) return;
     const nowMs = this.#clock.nowMs();
     const live = (await this.#store.list())
       .filter((r) => r.subjectId === subjectId && r.grantLive(nowMs) && this.#claimOf(r, type));
@@ -100,6 +109,30 @@ export class ApprovalSteps {
       actor: approver ? { id: approver, roles: ['parent'] } : null, evidenceRef: `approval:${latest.id}`,
     });
     await this.record('grant', latest, { validUntil: latest.validUntil, approver });
+  }
+
+  /**
+   * A handoff type's grant goes, once, to its handoff with exactly what the
+   * approver's device proved. A missing or failing handoff opens nothing.
+   */
+  async #handOff(request, type) {
+    const handoff = this.handoffFor(type);
+    const decision = request.closingDecision;
+    if (!handoff || !decision) {
+      await this.record('handoff-refused', request, { reason: handoff ? 'no_decision' : 'not_wired' });
+      return;
+    }
+    try {
+      const result = await handoff({
+        requestId: request.id, typeId: type.id, subjectId: request.subjectId, deviceId: request.deviceId,
+        validUntil: request.validUntil,
+        approver: { userId: decision.userId, deviceId: decision.deviceId, keyId: decision.keyId, biometric: decision.biometric === true },
+      });
+      await this.record('handoff', request, { accepted: result?.ok === true, reason: result?.reason ?? null });
+    } catch (error) {
+      this.#logger?.error?.('approvals.handoff-failed', { requestId: request.id, error: error.message });
+      await this.record('handoff-refused', request, { reason: 'failed' });
+    }
   }
 
   /** Grants of every type that publishes the same claim share the slot. */

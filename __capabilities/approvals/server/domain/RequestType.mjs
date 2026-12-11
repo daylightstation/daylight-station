@@ -19,6 +19,10 @@ export const EXPIRY_OUTCOMES = Object.freeze(['deny', 'approve']);
 export const DENY_MESSAGE_MODES = Object.freeze(['off', 'optional', 'required']);
 export const ATTENTION_LEVELS = Object.freeze(['passive', 'heads-up', 'wake', 'full-screen']);
 export const MAX_PRESETS = 3;
+/** `approvers: subject`: the subject alone is asked, and only they may decide (a parent confirming it is them). */
+export const SELF_APPROVERS = 'subject';
+/** `grant: handoff`: a grant is handed to the composition's handoff for its type instead of published as a claim here. */
+export const GRANT_MODES = Object.freeze(['claim', 'handoff']);
 
 const TYPE_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const GROUP_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -28,7 +32,7 @@ const DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 
 const TOP_KEYS = ['schema', 'approver_groups', 'request_types'];
 const TYPE_KEYS = ['label', 'entitlement', 'claim_type', 'subjects', 'requesters', 'approvers', 'escalate_after',
-  'quorum', 'tier', 'requires_unlock', 'expires_after', 'on_expiry', 'attention', 'limits', 'deny_message', 'conditions'];
+  'quorum', 'tier', 'requires_unlock', 'expires_after', 'on_expiry', 'attention', 'limits', 'deny_message', 'conditions', 'grant'];
 const CONDITION_KEYS = ['default_terms', 'presets', 'custom', 'minutes', 'scope'];
 const ATTENTION_KEYS = ['level', 'vibration', 'sound', 'timeoutSec', 'critical'];
 
@@ -53,6 +57,14 @@ export class RequestType {
 
   /** The proof the approver's device must sign with: the biometric key on a high tier. */
   get proofStrength() { return this.tier === 'high' ? 'biometric' : 'device'; }
+
+  /** True when a grant is handed off rather than published by approvals. */
+  get handoff() { return this.grant === 'handoff'; }
+
+  /** Who is asked, in order, and how many must approve, for a request about this subject. */
+  ruleFor(subjectId) {
+    return this.selfApproval ? new QuorumRule({ approvers: [subjectId], quorum: 1 }) : this.quorumRule;
+  }
 }
 
 /**
@@ -111,7 +123,11 @@ function parseType(typeId, raw, { groups, knownUsers, knownDevices, fail, unknow
   const label = raw.label;
   if (typeof label !== 'string' || label.length < 1 || label.length > 60) err(`${base}.label`, 'must be 1-60 characters');
   if (typeof raw.entitlement !== 'string' || !NAMESPACED.test(raw.entitlement)) err(`${base}.entitlement`, 'must be an entitlement id such as piano.games');
-  if (typeof raw.claim_type !== 'string' || !NAMESPACED.test(raw.claim_type)) err(`${base}.claim_type`, 'must be a claim type id');
+  const grant = raw.grant ?? 'claim';
+  if (!GRANT_MODES.includes(grant)) err(`${base}.grant`, `must be one of ${GRANT_MODES.join(', ')}`);
+  if (grant === 'handoff') {
+    if (raw.claim_type != null) err(`${base}.claim_type`, 'a handoff type publishes no claim of its own');
+  } else if (typeof raw.claim_type !== 'string' || !NAMESPACED.test(raw.claim_type)) err(`${base}.claim_type`, 'must be a claim type id');
 
   const subjects = Array.isArray(raw.subjects) ? raw.subjects : null;
   if (!subjects || !subjects.length) err(`${base}.subjects`, 'must list at least one user');
@@ -122,7 +138,11 @@ function parseType(typeId, raw, { groups, knownUsers, knownDevices, fail, unknow
   else requesters.forEach((d, i) => { if (!knownDevices.has(d)) err(`${base}.requesters[${i}]`, `unknown device ${d}`); });
 
   let approvers = null;
-  if (typeof raw.approvers === 'string') {
+  const selfApproval = raw.approvers === SELF_APPROVERS;
+  if (selfApproval) {
+    if ((raw.quorum ?? 1) !== 1) err(`${base}.quorum`, 'a type the subject approves has a quorum of 1');
+    if (raw.escalate_after != null) err(`${base}.escalate_after`, 'a type the subject approves has no one to escalate to');
+  } else if (typeof raw.approvers === 'string') {
     approvers = groups[raw.approvers] ?? null;
     if (!approvers) err(`${base}.approvers`, `unknown approver group ${raw.approvers}`);
   } else if (Array.isArray(raw.approvers) && raw.approvers.length) {
@@ -134,7 +154,8 @@ function parseType(typeId, raw, { groups, knownUsers, knownDevices, fail, unknow
   if (raw.escalate_after != null && escalateAfterMs == null) err(`${base}.escalate_after`, 'must be an ISO-8601 duration such as PT5M');
   const quorum = raw.quorum ?? 1;
   let rule = null;
-  if (approvers && !failed) {
+  if (selfApproval) rule = null;
+  else if (approvers && !failed) {
     try {
       rule = new QuorumRule({ approvers, quorum, escalateAfterMs });
     } catch (error) {
@@ -160,7 +181,7 @@ function parseType(typeId, raw, { groups, knownUsers, knownDevices, fail, unknow
 
   if (failed) return null;
   return new RequestType({
-    id: typeId, label, entitlement: raw.entitlement, claimType: raw.claim_type,
+    id: typeId, label, entitlement: raw.entitlement, claimType: grant === 'handoff' ? null : raw.claim_type, grant, selfApproval,
     subjects: Object.freeze([...subjects]), requesters: Object.freeze([...requesters]),
     quorumRule: rule, tier, requiresUnlock, expiresAfterMs, onExpiry, denyMessage,
     attention, limits, conditions,

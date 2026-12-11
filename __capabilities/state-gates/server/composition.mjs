@@ -4,12 +4,17 @@ import {
   ConfigStateGatesSubjectCatalog,
   HttpStateGatesIdentityAdapter,
   StateGatesEventBusPublisher,
+  ProfileParentDirectory,
+  YamlParentPhoneEnrolments,
   RoleStateGatesAdministrationAuthorizer,
+  TotpParentCodeVerifier,
   YamlStateGatesPolicySource,
   YamlStateGatesProjectionRepository,
   YamlStateGatesStateEngine,
   YamlStateGatesTransitionRepository,
 } from "./adapters/index.mjs";
+import { ParentPresenceByCode } from "./application/usecases/ParentPresenceByCode.mjs";
+import { PARENT_CODE_PUBLISHER, PARENT_PHONE_PUBLISHER } from "./domain/index.mjs";
 import { createEntitlementsRouter, createStateGatesRouter } from "./api/state-gates.mjs";
 
 function normalizeRetryPolicy(value = {}) {
@@ -58,6 +63,14 @@ export async function createStateGatesModule({
   // Cursors older than compactedThrough get the 410 the design already handles.
   journalRetention = { maxEntries: 500, maxAgeMs: 7 * 24 * 60 * 60 * 1000 },
   retryPolicy: retryPolicyInput = {},
+  // The parent code as a parent-presence method: `{loadSecret(householdId),
+  // listUserIds(householdId), getProfile(userId)}`. Absent, the routes are not
+  // mounted (the `parent-code` publisher is still declared, and nothing can
+  // assert it). Its optional `phone: {raise({subjectId, deviceId}),
+  // devicesFor(subjectId)}` adds the phone method (approvals' self-approved,
+  // biometric, handoff type), with enrolments kept in
+  // household/state/state-gates/parent-phones.yml.
+  parentCode = null,
 }) {
   const moduleLogger = logger.child?.({ module: 'state-gates' }) ?? logger;
   const retryPolicy = normalizeRetryPolicy(retryPolicyInput);
@@ -80,7 +93,14 @@ export async function createStateGatesModule({
   });
   // A YAML publisher declaration cannot authorize itself. Only fixed
   // composition-owned principals can enter through authenticated ingress.
-  const publisherIds = async () => ['manual-attestation', ...Object.keys(producerPrincipals)];
+  // The parent-code publisher's principal is made here and never leaves: only
+  // ParentPresenceByCode, after a right code, can assert through it. It is
+  // always declared, so the installed policy activates even where the code
+  // is not wired (nothing can then assert it, and the gate stays closed).
+  const parentCodePrincipal = Object.freeze({ service: 'state-gates-parent-code' });
+  const parentPhonePrincipal = Object.freeze({ service: 'state-gates-parent-phone' });
+  const principals = { ...producerPrincipals, [PARENT_CODE_PUBLISHER]: parentCodePrincipal, [PARENT_PHONE_PUBLISHER]: parentPhonePrincipal };
+  const publisherIds = async () => ['manual-attestation', ...Object.keys(principals)];
   const container = new StateGatesContainer({
     policySource,
     projectionRepository,
@@ -226,8 +246,20 @@ export async function createStateGatesModule({
   const ingress = new AuthenticatedStateGatesIngress({
     observeAssertion: operations.observeAssertion,
     retractAssertion: operations.retractAssertion,
-    resolvePublisher: principal => Object.entries(producerPrincipals).find(([, fixedPrincipal]) => fixedPrincipal === principal)?.[0] ?? null,
+    resolvePublisher: principal => Object.entries(principals).find(([, fixedPrincipal]) => fixedPrincipal === principal)?.[0] ?? null,
   });
+  const parentPresence = parentCode ? new ParentPresenceByCode({
+    verifier: new TotpParentCodeVerifier({ loadSecret: parentCode.loadSecret }),
+    directory: new ProfileParentDirectory({ listUserIds: parentCode.listUserIds, getProfile: parentCode.getProfile }),
+    observe: (id, assertion) => ingress.observe(id, parentCodePrincipal, assertion),
+    ...(parentCode.phone ? {
+      phone: parentCode.phone,
+      enrolments: new YamlParentPhoneEnrolments({ path: id => `${configService.getHouseholdPath('state/state-gates/parent-phones', id)}.yml` }),
+    } : {}),
+    observePhone: (id, assertion) => ingress.observe(id, parentPhonePrincipal, assertion),
+    now: () => clock.now(),
+    logger: moduleLogger,
+  }) : null;
   const configuredHouseholdIds = configService.getAllHouseholdIds?.() ?? [];
   const householdIds = configuredHouseholdIds.length ? configuredHouseholdIds : [householdId];
   for (const id of householdIds) {
@@ -248,7 +280,8 @@ export async function createStateGatesModule({
   return {
     container,
     ingress,
-    stateGatesRouter: createStateGatesRouter({ operations, actorFromRequest }),
+    parentPresence,
+    stateGatesRouter: createStateGatesRouter({ operations, actorFromRequest, parentPresence }),
     entitlementsRouter: createEntitlementsRouter({ operations }),
     administrationOperations: operations,
     actorFromRequest,
