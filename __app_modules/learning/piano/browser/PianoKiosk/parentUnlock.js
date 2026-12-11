@@ -10,7 +10,8 @@ import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
  *   (`piano.curfew-lift`). It does not touch a child's schoolwork gate.
  *
  * A parent unlocks with the household parent code (it proves a parent is here,
- * not which one) or by approving on their own enrolled phone. Choosing a profile
+ * not which one) or by approving on their own phone (no setup: its
+ * confirmed fingerprint key is enough). Choosing a profile
  * is free; only these areas ask. This module only talks to the server: the code
  * is checked there, and the browser never sees the secret.
  */
@@ -80,12 +81,11 @@ export function lockUnlocks({ deviceId, subjectId = null, areas = null, reason }
 }
 
 /**
- * Ask a parent's enrolled phone to unlock `areas` for the selected user (or, with
- * `enrol`, right after a right code, to set that parent's phone up).
+ * Ask a parent's own phone to unlock `areas` for the selected user.
  * `{ok: true, requestId, expiresAt}` or `{ok: false, reason}`.
  */
-export function askUnlockPhone({ subjectId, deviceId, areas, approverId, enrol = false }) {
-  return DaylightAPI('api/v1/state-gates/parent-unlock/phone', { subjectId, deviceId, areas, approverId, enrol }, 'POST');
+export function askUnlockPhone({ subjectId, deviceId, areas, approverId }) {
+  return DaylightAPI('api/v1/state-gates/parent-unlock/phone', { subjectId, deviceId, areas, approverId }, 'POST');
 }
 
 /** `{state: pending|open|refused|expired, validUntil?}` for a request this kiosk made. */

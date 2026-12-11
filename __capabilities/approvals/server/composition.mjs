@@ -105,8 +105,6 @@ export function createApprovalsModule({
     raise: (input) => raise.execute(input),
     /** The requesting device takes an open request back (cards dismissed, never granted). */
     withdraw: (input) => withdraw.execute(input),
-    /** The user's devices that can sign with the biometric key (owned, an active key). */
-    biometricDevicesFor: (userId) => directory.devicesFor(userId, 'biometric'),
     /** Whether the household's approvals config defines this request type now. */
     hasType: (typeId) => {
       try { return config.current().types.has(typeId); } catch { return false; }

@@ -1,7 +1,7 @@
 /**
  * Parent-locked kiosk areas: a parent unlocks `games` (a parent profile) or
  * `curfew` (anyone) for whoever is selected on one kiosk, with the household
- * parent code or a parent's enrolled phone; State Gates decides through
+ * parent code or a parent's own phone (its confirmed biometric key); State Gates decides through
  * entitlements piano.parent-games and piano.curfew-lift.
  */
 import fs from 'node:fs';
@@ -69,10 +69,22 @@ describe('parent-locked areas through a real State Gates module and the installe
     const principals = Object.fromEntries(Object.keys(INSTALLED_STATE_GATES_POLICY.publishers)
       .filter((id) => !['parent-code', 'parent-phone'].includes(id)).map((id) => [id, Object.freeze({ service: id })]));
     let seq = 0;
+    // Device trust's key summaries (no key material).
+    const key = (over) => ({ purpose: 'biometric', status: 'active', confirmedBy: 'owner', userAuth: 'biometric-per-use', securityLevel: 'StrongBox', ...over });
+    const keys = [
+      key({ deviceId: 'phone_1', keyId: 'device-key-1', purpose: 'device', userAuth: 'none' }),
+      key({ deviceId: 'phone_1', keyId: 'bio-key-1' }),
+      key({ deviceId: 'phone_1', keyId: 'bio-key-0', status: 'revoked' }),
+      key({ deviceId: 'old_phone', keyId: 'old-bio', userAuth: 'other' }),
+      key({ deviceId: 'phone_2', keyId: 'bio-key-2', status: 'pending', confirmedBy: null }),
+      key({ deviceId: 'spare', keyId: 'spare-bio' }),
+    ];
     const phone = {
       raise: vi.fn(async () => ({ ok: true, requestId: `apr-${String(++seq).padStart(12, '0')}`, expiresAt: Date.now() + 120_000 })),
       withdraw: vi.fn(async () => ({ ok: true })),
-      devicesFor: async (id) => ({ parent_1: ['phone_1'], parent_2: ['phone_2'] }[id] ?? []),
+      // The device file's owners; `spare` has no owner, `phone_2` is the other parent's.
+      devicesOwnedBy: (id) => ({ parent_1: ['phone_1', 'old_phone'], parent_2: ['phone_2'] }[id] ?? []),
+      keysOf: vi.fn(async (deviceId) => keys.filter((k) => k.deviceId === deviceId)),
     };
     const logs = [];
     const log = (level) => (event, fields) => logs.push([level, event, fields]);
@@ -106,7 +118,7 @@ describe('parent-locked areas through a real State Gates module and the installe
     const handoff = (requestId, over = {}) => gates.parentUnlocks.phoneApproved(HOME, {
       requestId, subjectId: 'parent_1', deviceId: 'piano', approver: bio(), ...over,
     });
-    return { gates, app, decision, unlock, lock, ask, poll, handoff, logs, phone, directory };
+    return { gates, app, decision, unlock, lock, ask, poll, handoff, logs, phone, keys, key };
   }
 
   it('activates the installed graph with both areas', async () => {
@@ -171,53 +183,62 @@ describe('parent-locked areas through a real State Gates module and the installe
     unset.gates.dispose();
   });
 
-  it('a parent\'s enrolled phone lifts the curfew for a child; only that parent, biometric, enrolled, once', async () => {
-    const { gates, app, decision, unlock, lock, ask, poll, handoff, directory } = await rig();
-    expect((await request(app).get('/state-gates/parent-unlock')).body.phones).toEqual({ parent_1: 'setup', parent_2: 'setup' });
-    expect((await ask({ approverId: 'parent_1', enrol: true })).status).toBe(403);
-    // Enrol: right after a right code on this kiosk (any area), the parent approves on the phone.
-    await unlock({ subjectId: 'child_1', areas: ['curfew'], code: codeAt(T0) });
-    const enrol = await ask({ approverId: 'parent_1', enrol: true });
-    expect(await handoff(enrol.body.requestId)).toEqual({ ok: true });
-    expect(fs.readFileSync(path.join(directory, 'state/state-gates/parent-phones.yml'), 'utf8')).toContain('phone_1');
-    await lock();
-    expect((await request(app).get('/state-gates/parent-unlock')).body.phones.parent_1).toBe('ready');
+  it('a parent\'s own phone with a confirmed biometric key is ready at once: no setup, no code first', async () => {
+    const { gates, app, ask, handoff, decision } = await rig();
+    // parent_2's only key is pending (unconfirmed): code only.
+    expect((await request(app).get('/state-gates/parent-unlock')).body.phones).toEqual({ parent_1: 'ready', parent_2: 'none' });
+    expect((await ask({ approverId: 'parent_2', subjectId: 'child_1', areas: ['curfew'] })).body).toEqual({ ok: false, reason: 'no-phone' });
+    const asked = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(asked.body).toMatchObject({ ok: true });
+    expect(await handoff(asked.body.requestId)).toEqual({ ok: true });
+    expect(await decision('piano.curfew-lift', 'child_1')).toMatchObject({ decision: 'granted' });
+    gates.dispose();
+  });
 
+  it('only that parent, biometric, on their own phone with its active confirmed per-use key, once', async () => {
+    const { gates, app, decision, ask, poll, handoff, keys, key } = await rig();
     expect((await ask({ approverId: 'child_1', subjectId: 'child_1', areas: ['curfew'] })).status).toBe(403);
-    expect((await ask({ approverId: 'parent_2', subjectId: 'child_1', areas: ['curfew'] })).body).toEqual({ ok: false, reason: 'not-enrolled' });
     const asked = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
     expect((await poll(asked.body.requestId)).body).toEqual({ state: 'pending' });
     expect((await poll(asked.body.requestId, 'other-kiosk')).status).toBe(404);
-    for (const [over, reason] of [
-      [{ approver: bio({ biometric: false }) }, 'not-the-parent'],
-    ]) expect(await handoff(asked.body.requestId, over)).toEqual({ ok: false, reason });
+    expect(await handoff(asked.body.requestId, { approver: bio({ biometric: false }) })).toEqual({ ok: false, reason: 'not-the-parent' });
     expect(await handoff(asked.body.requestId)).toEqual({ ok: false, reason: 'used' });
-
-    const again = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
-    expect(await handoff(again.body.requestId, { approver: bio({ keyId: 'other-key' }) })).toEqual({ ok: false, reason: 'not-enrolled' });
+    // Not their phone's qualifying key: a revoked key, a key that is not per-use,
+    // the device-only key, the other parent's phone, a device with no owner.
+    for (const approver of [
+      bio({ keyId: 'bio-key-0' }), bio({ deviceId: 'old_phone', keyId: 'old-bio' }), bio({ keyId: 'device-key-1' }),
+      bio({ deviceId: 'phone_2', keyId: 'bio-key-2' }), bio({ deviceId: 'spare', keyId: 'spare-bio' }),
+    ]) {
+      const again = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+      expect(await handoff(again.body.requestId, { approver })).toEqual({ ok: false, reason: 'not-their-phone' });
+    }
     const third = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
     expect(await handoff(third.body.requestId, { deviceId: 'other-kiosk' })).toEqual({ ok: false, reason: 'mismatch' });
+    // Revoked between the ask and the answer: refused, and the phone is no longer offered.
     const fourth = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
-    expect(await handoff(fourth.body.requestId)).toEqual({ ok: true });
-    expect((await poll(fourth.body.requestId)).body).toMatchObject({ state: 'open' });
+    keys[1] = key({ deviceId: 'phone_1', keyId: 'bio-key-1', status: 'revoked' });
+    expect(await handoff(fourth.body.requestId)).toEqual({ ok: false, reason: 'not-their-phone' });
+    expect((await request(app).get('/state-gates/parent-unlock')).body.phones.parent_1).toBe('none');
+    // A newly confirmed key on the same phone works with no other step.
+    keys.push(key({ deviceId: 'phone_1', keyId: 'bio-key-3' }));
+    const fifth = await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(await handoff(fifth.body.requestId, { approver: bio({ keyId: 'bio-key-3' }) })).toEqual({ ok: true });
+    expect((await poll(fifth.body.requestId)).body).toMatchObject({ state: 'open' });
     expect(await decision('piano.curfew-lift', 'child_1')).toMatchObject({ decision: 'granted' });
-    expect((await decision('piano.parent-games', 'child_1'))?.decision ?? 'none').not.toBe('granted');
 
     const late = await ask({ approverId: 'parent_1', subjectId: 'parent_1', areas: ['games'] });
     vi.setSystemTime(Date.now() + 120_001);
     expect((await poll(late.body.requestId)).body).toEqual({ state: 'expired' });
-    expect(await handoff(late.body.requestId)).toEqual({ ok: false, reason: 'expired' });
+    expect(await handoff(late.body.requestId, { approver: bio({ keyId: 'bio-key-3' }) })).toEqual({ ok: false, reason: 'expired' });
     gates.dispose();
   });
 
-  async function enrolled(r) {
-    await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: codeAt(T0) });
-    const enrol = await r.ask({ approverId: 'parent_1', enrol: true });
-    expect(await r.handoff(enrol.body.requestId)).toEqual({ ok: true });
-    await r.lock();
-    r.phone.raise.mockClear();
-    vi.setSystemTime(T0 + 60_000);
-  }
+  it('there is no enrol step to ask for', async () => {
+    const { gates, ask } = await rig();
+    expect((await ask({ approverId: 'parent_1', enrol: true })).status).toBe(400);
+    gates.dispose();
+  });
+
   const statusOf = (r) => request(r.app).get('/state-gates/parent-unlock').query({ deviceId: 'piano' }).then((res) => res.body);
 
   it('status says how long the lockout lasts, from the server clock, while it lasts', async () => {
@@ -231,7 +252,6 @@ describe('parent-locked areas through a real State Gates module and the installe
 
   it('the phone is never blocked by a lockout, and its approval unlocks and clears the lockout', async () => {
     const r = await rig();
-    await enrolled(r);
     for (let i = 0; i < 4; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
     expect((await statusOf(r)).lockedOutForMs).toBeGreaterThan(0);
     const asked = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
@@ -259,7 +279,6 @@ describe('parent-locked areas through a real State Gates module and the installe
 
   it('wrong codes notify no phone until they start a lockout; then one ask per parent per kiosk', async () => {
     const r = await rig();
-    await enrolled(r);
     for (let i = 0; i < 2; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
     await vi.advanceTimersByTimeAsync(20);
     expect(r.phone.raise).not.toHaveBeenCalled();
@@ -270,7 +289,7 @@ describe('parent-locked areas through a real State Gates module and the installe
       subjectId: 'parent_1', deviceId: 'piano',
       item: { contentId: 'parent-unlock:piano:child_1:curfew', label: 'Lift the curfew for Kid 1 on the piano' },
     });
-    expect((await statusOf(r)).asks).toEqual([{ approverId: 'parent_1', expiresAt: expect.any(Number), enrol: false, subjectId: 'child_1', areas: ['curfew'] }]);
+    expect((await statusOf(r)).asks).toEqual([{ approverId: 'parent_1', expiresAt: expect.any(Number), subjectId: 'child_1', areas: ['curfew'] }]);
     // The same ask again (a tap from the pad) is the same request: nothing new on the phone.
     const same = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
     expect(r.phone.raise).toHaveBeenCalledTimes(1);
@@ -284,7 +303,6 @@ describe('parent-locked areas through a real State Gates module and the installe
 
   it('a pending ask is never re-bound: another user or area supersedes it with a new request', async () => {
     const r = await rig();
-    await enrolled(r);
     const first = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
     vi.setSystemTime(Date.now() + 20_000);
     const second = await r.ask({ approverId: 'parent_1', subjectId: 'parent_1', areas: ['games', 'curfew'] });

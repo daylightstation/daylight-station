@@ -22,7 +22,7 @@ const SETTLE_MS = 250;
  * Cancel leaves the area (home).
  *
  * `title` names the area ("Unlock Games", "Lift the curfew") and `profile` who it
- * is for. `phones` lists the parents whose enrolled phone can approve instead
+ * is for. `phones` lists the parents whose own phone can approve instead
  * (`[{id, label}]`, "Approve on Dad's phone": the selected user may be a child,
  * so the button names the parent); `waitingFor` is the one asked. A phone
  * button is never disabled: not by a lockout (that stops digits only), not while
@@ -30,15 +30,14 @@ const SETTLE_MS = 250;
  *
  * `lockedUntil` (this tablet's clock) is followed live: the keys grey and the
  * countdown shows the moment it is in the future, whenever it arrives. `note` is
- * a plain line under the hint (e.g. "Phone unlock needs setup"); while locked
- * out, `lockedNote(time)` replaces it, given the countdown ("1:35"). `offer`
- * (`{title, text, actions: [{id, label}], onAction(id), onSkip, skipLabel}`)
- * replaces the code step with one question after a right code (set up a phone).
+ * a plain line under the hint (e.g. "No phone can approve unlocks"); while
+ * locked out, `lockedNote(time)`, when given, replaces it with the countdown
+ * ("1:35").
  */
 export default function ParentCodePad({
   open, profile, title = 'Parent code', backLabel = 'Back', busy = false, message = null, tone = 'info',
   lockedUntil = null, onSubmit, onCancel, now = () => Date.now(),
-  phones = [], waitingFor = null, onAskPhone, note = null, lockedNote = null, offer = null,
+  phones = [], waitingFor = null, onAskPhone, note = null, lockedNote = null,
 }) {
   const [entry, setEntry] = useState('');
   const [shake, setShake] = useState(0);
@@ -58,7 +57,7 @@ export default function ParentCodePad({
   // Locked: whatever was half typed goes (it cannot be sent).
   useEffect(() => { if (locked) setEntry(''); }, [locked]);
 
-  const disabled = busy || locked || Boolean(offer);
+  const disabled = busy || locked;
   const press = useCallback((digit) => {
     if (disabled) return;
     setEntry((current) => (current.length >= LENGTH ? current : current + digit));
@@ -103,56 +102,40 @@ export default function ParentCodePad({
       <div className="piano-parentcode__panel">
         <section className="piano-parentcode__who">
           <ProfileAvatar id={profile.id} name={profile.name} size={192} />
-          {offer ? (
-            <>
-              <h2 className="piano-parentcode__title">{offer.title}</h2>
-              <p className="piano-parentcode__hint">{offer.text}</p>
-              <div className="piano-parentcode__actions" data-testid="parent-code-offer">
-                {offer.actions.map((action) => (
-                  <button key={action.id} type="button" className="piano-parentcode__phone" onClick={() => offer.onAction?.(action.id)}
-                    data-testid={`parent-code-offer-${action.id}`}>{action.label}</button>
-                ))}
-                <button type="button" className="piano-parentcode__cancel" onClick={() => offer.onSkip?.()}>{offer.skipLabel ?? 'Not now'}</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <h2 className="piano-parentcode__title">{title}</h2>
-              <p className="piano-parentcode__hint">
-                {waitingFor ? 'Approve on the phone, or enter the parent code.' : `For ${name}. A parent enters the parent code.`}
-              </p>
-              <div
-                key={shake}
-                className={`piano-parentcode__slots${shake ? ' is-shaking' : ''}${locked ? ' is-locked' : ''}`}
-                data-testid="parent-code-slots"
-                aria-label={`${entry.length} of ${LENGTH} digits`}
-              >
-                {Array.from({ length: LENGTH }, (_, i) => (
-                  <span key={i} className={`piano-parentcode__slot${i < entry.length ? ' is-filled' : ''}`} />
-                ))}
-              </div>
-              <p className={`piano-parentcode__status is-${locked ? 'error' : tone}`} role="status" aria-live="polite" data-testid="parent-code-status">{status ?? ''}</p>
-              {(locked && lockedNote ? lockedNote(countdown) : note) && (
-                <p className="piano-parentcode__note" data-testid="parent-code-note">{locked && lockedNote ? lockedNote(countdown) : note}</p>
-              )}
-              <div className="piano-parentcode__actions">
-                {phones.map((phone) => (
-                  <button
-                    key={phone.id}
-                    type="button"
-                    className={`piano-parentcode__phone${waitingFor === phone.id ? ' is-on' : ''}`}
-                    onClick={() => onAskPhone?.(phone.id)}
-                    data-testid={`parent-code-phone-${phone.id}`}
-                  >
-                    {waitingFor === phone.id ? `Asked ${phone.label}. Ask again` : `Approve on ${phone.label}`}
-                  </button>
-                ))}
-                <button type="button" className="piano-parentcode__cancel" onClick={() => onCancel?.()}>
-                  {backLabel}
-                </button>
-              </div>
-            </>
+          <h2 className="piano-parentcode__title">{title}</h2>
+          <p className="piano-parentcode__hint">
+            {waitingFor ? 'Approve on the phone, or enter the parent code.' : `For ${name}. A parent enters the parent code.`}
+          </p>
+          <div
+            key={shake}
+            className={`piano-parentcode__slots${shake ? ' is-shaking' : ''}${locked ? ' is-locked' : ''}`}
+            data-testid="parent-code-slots"
+            aria-label={`${entry.length} of ${LENGTH} digits`}
+          >
+            {Array.from({ length: LENGTH }, (_, i) => (
+              <span key={i} className={`piano-parentcode__slot${i < entry.length ? ' is-filled' : ''}`} />
+            ))}
+          </div>
+          <p className={`piano-parentcode__status is-${locked ? 'error' : tone}`} role="status" aria-live="polite" data-testid="parent-code-status">{status ?? ''}</p>
+          {(locked && lockedNote ? lockedNote(countdown) : note) && (
+            <p className="piano-parentcode__note" data-testid="parent-code-note">{locked && lockedNote ? lockedNote(countdown) : note}</p>
           )}
+          <div className="piano-parentcode__actions">
+            {phones.map((phone) => (
+              <button
+                key={phone.id}
+                type="button"
+                className={`piano-parentcode__phone${waitingFor === phone.id ? ' is-on' : ''}`}
+                onClick={() => onAskPhone?.(phone.id)}
+                data-testid={`parent-code-phone-${phone.id}`}
+              >
+                {waitingFor === phone.id ? `Asked ${phone.label}. Ask again` : `Approve on ${phone.label}`}
+              </button>
+            ))}
+            <button type="button" className="piano-parentcode__cancel" onClick={() => onCancel?.()}>
+              {backLabel}
+            </button>
+          </div>
         </section>
         <section className="piano-parentcode__pad" aria-label="Number pad">
           {KEYS.map((digit) => (
