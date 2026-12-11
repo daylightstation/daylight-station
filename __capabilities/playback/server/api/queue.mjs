@@ -87,6 +87,8 @@ export function toQueueItem(item) {
 
     // Which file the audio is (a kept copy on the phone re-downloads when it changes).
     ...(item.fileVersion ? { fileVersion: item.fileVersion } : {}),
+    // The qualities a video announces (spec S5): [{ id, format? }], best first.
+    ...(Array.isArray(item.qualityOptions) ? { qualityOptions: item.qualityOptions } : {}),
   };
 
   // Readalong content (scripture, poetry, talks) — text body + style for ContentScroller

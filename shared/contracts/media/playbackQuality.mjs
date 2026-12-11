@@ -127,8 +127,14 @@ export function normalizePlaybackQualityChange(input = {}) {
   return result;
 }
 
-/** Providers currently implementing explicit video quality intent. Containers may pass it to video children. */
+/**
+ * May a person change this item's quality? An item that announces its options (play and
+ * queue answers, spec S5) can when it offers more than one. List rows and containers carry
+ * no announcement yet; for them the source that implements quality intent still decides,
+ * and a container passes it to its video children.
+ */
 export function supportsPlaybackQuality(item) {
+  if (Array.isArray(item?.qualityOptions)) return item.qualityOptions.length > 1;
   const id = item?.contentId ?? item?.id ?? '';
   const kinds = [item?.type, item?.metadata?.type, item?.mediaType, item?.format];
   return /^plex(?:-[^:]+)?:/.test(id) && !kinds.some(kind =>

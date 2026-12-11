@@ -100,3 +100,15 @@ describe('the quality ladder table', () => {
     expect(() => normalizePlaybackQuality({ quality: '4k' })).toThrow(/quality/);
   });
 });
+
+describe('supportsPlaybackQuality — the announced options decide', () => {
+  it('an item offering only auto cannot change quality', async () => {
+    const { supportsPlaybackQuality } = await import('./playbackQuality.mjs');
+    expect(supportsPlaybackQuality({ id: 'plex:41', qualityOptions: [{ id: 'auto' }] })).toBe(false);
+  });
+
+  it('an item offering more than auto can, whatever its source', async () => {
+    const { supportsPlaybackQuality } = await import('./playbackQuality.mjs');
+    expect(supportsPlaybackQuality({ id: 'files:a.mp4', qualityOptions: [{ id: 'auto' }, { id: 'audio', format: 'mp3' }] })).toBe(true);
+  });
+});

@@ -78,9 +78,11 @@ export class PlayResponseService {
    * @param {string|null} [options.containerId] - The container playback was
    *   started FROM, when it was started from one. Absent for a direct play of a
    *   media item, which is what keeps a standalone étude a whole work.
+   * @param {Array<{id: string, format?: string}>|null} [options.qualityOptions] - What the
+   *   item announces it can be played at (spec S5), from the catalog.
    * @returns {Object} Play response DTO
    */
-  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {} } = {}) {
+  toPlayResponse(item, watchState = null, { descriptor = {}, resume, session = null, containerId = null, quality = {}, qualityOptions = null } = {}) {
     const normalizedQuality = normalizePlaybackQuality(quality);
     const response = {
       ...normalizedQuality,
@@ -112,6 +114,7 @@ export class PlayResponseService {
       metadata: item.metadata,
       // Which file the audio is (a kept copy on the phone re-downloads when it changes).
       ...(item.fileVersion ? { fileVersion: item.fileVersion } : {}),
+      ...(Array.isArray(qualityOptions) && qualityOptions.length ? { qualityOptions } : {}),
     };
 
     // Add resume position if in progress (use domain entity)

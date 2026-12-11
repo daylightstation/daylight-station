@@ -194,3 +194,31 @@ describe('ContentAccessService', () => {
     });
   });
 });
+
+describe('ContentAccessService.queue — announced quality options', () => {
+  it('each video item carries its options; the order and start are kept', async () => {
+    const film = { id: 'plex:9', mediaType: 'dash_video', mediaUrl: '/v/9', metadata: {} };
+    const song = { id: 'plex:8', mediaType: 'audio', mediaUrl: '/a/8', metadata: {} };
+    const qualityOptions = vi.fn(async () => [{ id: 'auto' }, { id: '480', format: 'hls' }]);
+    const service = new ContentAccessService({
+      contentIdResolver: { resolve: () => ({ source: 'plex', localId: '1' }) },
+      contentCatalog: { getItem: vi.fn(), resolvePlayables: async () => [song, film], resolve: (id) => ({ source: 'plex', localId: id.slice(5) }), qualityOptions },
+      queueService: { resolveQueue: async (items) => Object.assign([...items], { startIndex: 1 }) },
+    });
+    const out = await service.queue({ compoundId: 'plex:1' });
+    expect(out.items[0]).toBe(song);
+    expect(out.items[1]).toEqual({ ...film, qualityOptions: [{ id: 'auto' }, { id: '480', format: 'hls' }] });
+    expect(out.startId).toBe('plex:9');
+    expect(qualityOptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing source leaves its item as it was', async () => {
+    const film = { id: 'plex:9', mediaType: 'video', mediaUrl: '/v/9' };
+    const service = new ContentAccessService({
+      contentIdResolver: { resolve: () => ({ source: 'plex', localId: '1' }) },
+      contentCatalog: { getItem: vi.fn(), resolvePlayables: async () => [film], resolve: () => ({ source: 'plex', localId: '9' }), qualityOptions: async () => { throw new Error('down'); } },
+      queueService: { resolveQueue: async (items) => items },
+    });
+    expect((await service.queue({ compoundId: 'plex:1' })).items).toEqual([film]);
+  });
+});

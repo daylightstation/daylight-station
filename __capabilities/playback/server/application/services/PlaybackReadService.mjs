@@ -146,8 +146,21 @@ export class PlaybackReadService {
     const watchState = await this.playResponseService.getWatchState(item, progressNamespace, source);
     if (bookmark && watchState?.bookmark) watchState.playhead = watchState.bookmark.playhead;
     const start = await this.#startQuality(item, resolved, session, quality, reported);
-    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, resume, session, quality: start.quality });
+    const qualityOptions = await this.#qualityOptions(item, resolved);
+    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, resume, session, quality: start.quality, qualityOptions });
     return { kind: 'found', body: start.source ? { ...body, qualitySource: start.source } : body };
+  }
+
+  /** What a video announces it can be played at (spec S5); null for anything else or on failure. */
+  async #qualityOptions(item, resolution) {
+    if (!['video', 'hls_video', 'dash_video'].includes(item?.mediaType)) return null;
+    if (typeof this.contentCatalog.qualityOptions !== 'function') return null;
+    try {
+      return await this.contentCatalog.qualityOptions(item, resolution);
+    } catch (error) {
+      this.logger?.warn?.('play.quality-options.failed', { contentId: item.id, error: error?.message });
+      return null;
+    }
   }
 
   /**
@@ -266,7 +279,8 @@ export class PlaybackReadService {
     const progressNamespace = await this.contentCatalog.progressNamespace(resolution, item.id);
     const watchState = await this.playResponseService.getWatchState(item, progressNamespace, resolution.source);
     const start = await this.#startQuality(item, resolution, options.session, options.quality, reported);
-    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, ...options, quality: start.quality });
+    const qualityOptions = await this.#qualityOptions(item, resolution);
+    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, ...options, quality: start.quality, qualityOptions });
     return start.source ? { ...body, qualitySource: start.source } : body;
   }
 }

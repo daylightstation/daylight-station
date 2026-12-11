@@ -107,3 +107,11 @@ it('leaves excluded audio descriptors on their legacy native clock', () => {
   const response = new PlayResponseService({}).toPlayResponse({ id: 'files:audio', mediaType: 'audio', format: 'audio', duration: 300 });
   expect(response).not.toHaveProperty('contentTimeline');
 });
+
+describe('the play answer carries the announced options', () => {
+  it('a 1080p film offers auto, every rung to 240 and audio', async () => {
+    const { app } = setup();
+    const response = await request(app).get('/api/v1/play/plex:42').expect(200);
+    expect(response.body.qualityOptions.map((o) => o.id)).toEqual(['auto', '1080', '720', '480', '360', '240', 'audio']);
+  });
+});
