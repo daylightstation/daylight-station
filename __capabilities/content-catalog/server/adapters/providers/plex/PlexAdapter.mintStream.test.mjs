@@ -181,4 +181,10 @@ describe('PlexAdapter.releaseStream', () => {
     plex.client.request = vi.fn(async () => { throw new Error('404'); });
     await expect(plex.releaseStream(ID)).resolves.toEqual({ released: false, providerKeys: [ID] });
   });
+
+  it('a session Plex has no transcode for (direct file, already ended) counts as released', async () => {
+    const { plex } = plexWith();
+    plex.client.request = vi.fn(async () => { throw Object.assign(new Error('Media API request failed'), { status: 404 }); });
+    await expect(plex.releaseStream(ID)).resolves.toEqual({ released: true, providerKeys: [ID] });
+  });
 });

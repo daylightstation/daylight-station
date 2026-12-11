@@ -3001,7 +3001,13 @@ export class PlexAdapter {
       );
       return { released: true, providerKeys: [named] };
     } catch (error) {
-      this.logger.info?.('plex.releaseStream.stop-refused', { streamSessionId: named, error: error.message });
+      // 404: no transcode by that id is running (a direct file never had one, or it
+      // already ended). Nothing is left to stop, so that is not a refusal.
+      if (error.status === 404) {
+        this.logger.debug?.('plex.releaseStream.nothing-running', { streamSessionId: named });
+        return { released: true, providerKeys: [named] };
+      }
+      this.logger.info?.('plex.releaseStream.stop-refused', { streamSessionId: named, error: error.message, status: error.status ?? null });
       return { released: false, providerKeys: [named] };
     }
   }
