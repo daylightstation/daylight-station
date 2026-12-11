@@ -208,8 +208,13 @@ final class QueueVerbs {
         long durationMs = Math.max(0, q.duration());
         // A list starts at the item playing here, not at its own first item; that item
         // (or the one item) at the place and speed it was playing here.
-        final JSONObject request = ScreenCommands.withMove(ScreenCommands.handedOff(
-                handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize), positionMs, speed, paused), moveId);
+        androidx.media3.common.MediaMetadata m = now.mediaMetadata;
+        CharSequence title = m.title != null ? m.title : m.displayTitle;
+        String art = m.artworkUri == null ? "" : m.artworkUri.toString();
+        // From this phone: the payload names the source itself; the title and picture go for the target's card.
+        final JSONObject request = ScreenCommands.moveLoad(ScreenCommands.handedOff(
+                handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize), positionMs, speed, paused),
+                moveId, "", "", title == null ? "" : title.toString(), art);
         q.pause();
         handedItem = now;
         q.event("queue.handoff", "with", list && !justItem ? "source" : "item", "scope", scopeWord(justItem), "paused", paused);
@@ -223,11 +228,8 @@ final class QueueVerbs {
             }
             if (answered != null) answered.on(reply);
         });
-        androidx.media3.common.MediaMetadata m = now.mediaMetadata;
-        CharSequence title = m.title != null ? m.title : m.displayTitle;
         CharSequence by = m.artist != null ? m.artist : m.albumArtist;
-        Handed handed = new Handed(title == null ? "" : title.toString(), by == null ? "" : by.toString(),
-                m.artworkUri == null ? "" : m.artworkUri.toString());
+        Handed handed = new Handed(title == null ? "" : title.toString(), by == null ? "" : by.toString(), art);
         handed.request = request;
         handed.contentId = TextIds.leafCanonical(BrowseActivity.contentIdOf(now.mediaId));
         handed.positionMs = Math.max(0, positionMs);

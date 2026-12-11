@@ -38,6 +38,31 @@ final class ScreenCommands {
         return with(request, "moveId", moveId);
     }
 
+    /**
+     * A Move's load on its target (shared/contracts/media/move.mjs): its id, where it comes from (a screen's id and
+     * name; both left out for this phone, which the payload names itself), and the item's title and picture, so the
+     * target's card has them before the item loads. Empty values are left out.
+     */
+    static JSONObject moveLoad(JSONObject load, String moveId, String fromId, String fromName, String title, String thumbnail) {
+        if (moveId == null || moveId.isEmpty()) return load;
+        JSONObject o = withMove(load, moveId);
+        o = withSome(o, "moveFrom", fromId);
+        o = withSome(o, "moveFromName", fromName);
+        o = withSome(o, "title", title);
+        return withSome(o, "thumbnail", thumbnail);
+    }
+
+    /** A Move's pause of its source screen: its id and where it goes (move.mjs's moveTo, moveToName). */
+    static JSONObject movePause(String source, String moveId, String toId, String toName) {
+        JSONObject o = playWhenReady(source, false, moveId);
+        if (moveId == null || moveId.isEmpty()) return o;
+        return withSome(withSome(o, "moveTo", toId), "moveToName", toName);
+    }
+
+    private static JSONObject withSome(JSONObject o, String key, String value) {
+        return value == null || value.trim().isEmpty() ? o : with(o, key, value.trim());
+    }
+
     static JSONObject stop(String device) {
         return transport(device, "stop");
     }

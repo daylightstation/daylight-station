@@ -29,6 +29,9 @@ final class BridgeDispatcher {
 
         /** MediaPinner.pin: {accepted, reason?}. Only those two fields are passed on to the page. */
         default JSONObject pinMedia(String contentId, String label) { return null; }
+
+        /** Something happened in the page (IdleClose): a screen command, a move begun or ended, media. */
+        default void activity(IdleClose.Page kind, boolean on) { }
     }
 
     /** The fixed answers of a refused pinMedia; a reason is always one plain word. */
@@ -103,11 +106,34 @@ final class BridgeDispatcher {
                 case "volume": return actions.volumeJson(stream(a));
                 case "canPinMedia": return String.valueOf(tokens.topFrame(presentedToken) && actions.canPinMedia());
                 case "pinMedia": return pinMedia(presentedToken, a);
+                case "activity": return activity(a);
                 default: return "";
             }
         } catch (Throwable t) {
             return "";
         }
+    }
+
+    /**
+     * The page says something happened in it, so an idle kiosk window stays (IdleClose): a bare kind
+     * ("command", "move", "media") or {kind, on}; {@code on} false ends a move. Anything else is refused.
+     */
+    private String activity(String arg) {
+        String kind = arg;
+        boolean on = true;
+        if (arg.startsWith("{")) {
+            try {
+                JSONObject o = new JSONObject(arg);
+                kind = o.optString("kind", "");
+                on = o.optBoolean("on", true);
+            } catch (Exception notAnObject) {
+                return "";
+            }
+        }
+        IdleClose.Page page = IdleClose.page(kind);
+        if (page == null) return "";
+        actions.activity(page, on);
+        return "true";
     }
 
     /**

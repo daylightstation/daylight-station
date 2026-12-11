@@ -77,7 +77,10 @@ final class BridgeScript {
                 + "restartApp:function(){c(\"restartApp\");},"
                 + "reboot:function(){return c(\"reboot\")===\"true\";},"
                 + "setBackMode:function(m){c(\"setBackMode\",m);},"
-                + "volume:function(s){return c(\"volume\",s===undefined?3:s)||\"{}\";}"
+                + "volume:function(s){return c(\"volume\",s===undefined?3:s)||\"{}\";},"
+                // Something happened in the page, so an idle kiosk window stays: a screen command came in,
+                // a move began (on) or ended (on false), media is starting (IdleClose).
+                + "activity:function(k,on){return c(\"activity\",JSON.stringify({kind:k,on:on!==false}))===\"true\";}"
                 + (pinMedia ? ","
                         + "canPinMedia:function(){return c(\"canPinMedia\")===\"true\";},"
                         + "pinMedia:function(j){var r=c(\"pinMedia\",typeof j===\"string\"?j:JSON.stringify(j));"

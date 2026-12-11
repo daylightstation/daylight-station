@@ -1415,9 +1415,16 @@ needs none):
   and a new 20 s. **Back to …** plays the source on from its paused place (this phone's player, or a screen's
   `play` with the move id) and the view goes back to it. The source stays paused the whole time, so nothing
   is lost.
-- **One id per Move** (`moveId`, a UUID): it rides the load to the target (`ScreenCommands.withMove`; the
-  payload puts `&moveId=` on `/device/<id>/load`) and a screen source's pause (`moveId` in the transport
-  body); the payload refuses anything that is not a lower-case UUID. The web screens log the same id.
+- **One id per Move** (`moveId`, a UUID) and the keys of `shared/contracts/media/move.mjs`. The load to the
+  target (`ScreenCommands.moveLoad`) carries `moveId`, `moveFrom` and `moveFromName` (a screen source's id and
+  name; from this phone the payload fills in its own device id and its `media.remoteName`), and the item's
+  `title` and `thumbnail`, so the target's card has a picture at once. A screen source's pause
+  (`ScreenCommands.movePause`) carries `moveId`, `moveTo` and `moveToName` in the transport body. The payload
+  (`ScreenRemote.moveKeys`) refuses a `moveId` that is not a lower-case UUID and drops any other bad key alone,
+  as the contract does: a device id that is no fleet or browser id, a name over 80 characters or with control
+  characters, a title with control characters (a long one is cut at 200), a thumbnail that is not a path on
+  home (`/api/…`, at most 500 characters; home's own URL is made a path; a local file or another host never
+  leaves). The web screens log the same id.
 - **Events** (`NowPlaying`, each with `moveId`): `move.tap` {act: hand_off|relay, from, to},
   `move.source-paused` {from, ok, code; this phone's pause is local, ok true}, `move.sent` {to, accepted,
   code, attempt, ms: tap to home's answer}, `move.confirmed` {ms from the tap, to, attempt, atMs},

@@ -182,6 +182,7 @@ another origin has no `window.daylight`. The bridge is rebuilt with the WebView,
 | `daylight.reboot()` | `false` unless this app is device owner |
 | `daylight.setBackMode(mode)` | `"page"`, `"reload"` or `"ignore"`; anything else is ignored |
 | `daylight.volume(stream)` | A JSON string `{level, index, maxIndex}`, or `{}` in a build with no `volume` |
+| `daylight.activity(kind, on)` | `true` when taken. Something happened in the page, so an idle window (`webview.closeIdleSec`) stays: `"command"` (a screen command came in), `"move"` with `on` true when a move begins and false when it ends (held at most 2 min), `"media"`. Any other kind is `false` |
 | `daylight.canPinMedia()`, `daylight.pinMedia(json)` | Only in a build that lists `media-service` (the phone); a kiosk's page has neither. See "Page bridge on the phone: pinning media" in `phone.md` |
 
 Calls return at once; what they start happens afterwards. Events are DOM
