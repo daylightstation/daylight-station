@@ -54,6 +54,7 @@ import {
   reviewDecision,
   isContinueTextKind,
 } from "../domain/continueListening.mjs";
+import { withPlace } from "../domain/continuePlace.mjs";
 import { canonicalTextId, textKindOf, textProgressKey, scriptureProgressKey } from "../../../../../__capabilities/content-catalog/server/domain/text/textIds.mjs";
 import { libraryKindMap, libraryKindOf } from "../../../../../__capabilities/content-catalog/server/queue-policy.mjs";
 import { ValidationError } from '#domains/core/errors/index.mjs';
@@ -163,9 +164,12 @@ export class HouseholdMediaMemoryService {
   #textCollections;
   #playReadingConfig;
   #screenAliases;
+  #screenPlaces;
   #householdMember;
   #timezone;
   #progressTimeZone;
+  /** @type {WeakMap<Object, string|null>} each Continue row's newest part's lastDevice (where it was last heard) */
+  #rowDevice = new WeakMap();
   /** @type {Map<string, {at:number, value:Array|null}>} a book's parts, by book id */
   #partsCache = new Map();
   /** @type {Map<string, {at:number, ttl:number, value:Object|null}>} */
@@ -218,6 +222,10 @@ export class HouseholdMediaMemoryService {
     // (deviceId, householdId) => the screen's id plus its merged duplicates
     // (ScreenRegistryService.aliasesOf); absent = the id alone.
     screenAliases = null,
+    // (householdId) => {screen id (and merged duplicate) → {id, name, shortName?, preposition?}}
+    // (ScreenRegistryService.places): Continue rows name the device they last played on.
+    // Absent = no rows are placed.
+    screenPlaces = null,
     // (userId, householdId|null) => {name} when the user is a member of that
     // household (null = the default one) with a name, else null. History names
     // only these; anyone else is left out of a sitting's audience and label.
@@ -249,6 +257,7 @@ export class HouseholdMediaMemoryService {
     this.#textCollections = typeof textCollections === 'function' ? textCollections : () => textCollections;
     this.#playReadingConfig = typeof playReadingConfig === 'function' ? playReadingConfig : () => null;
     this.#screenAliases = typeof screenAliases === 'function' ? screenAliases : async (id) => [id];
+    this.#screenPlaces = typeof screenPlaces === 'function' ? screenPlaces : null;
     this.#householdMember = typeof householdMember === 'function' ? householdMember : () => null;
     this.#timezone = typeof timezone === 'function' ? timezone : () => null;
     this.#progressTimeZone = typeof progressTimeZone === 'string' && progressTimeZone ? progressTimeZone : null;
@@ -312,7 +321,10 @@ export class HouseholdMediaMemoryService {
    */
   async carryOn({ householdId, limit, deviceId = null } = {}) {
     const build = await this.carryOnBuild({ householdId, limit });
-    return this.rankCarryOnBuild(build, { householdId, deviceId, limit });
+    const ranked = await this.rankCarryOnBuild(build, { householdId, deviceId, limit });
+    // Each row names the device it was left on when that is not the asking one (the phone's Continue watching).
+    const place = await this.#placer({ householdId, deviceId, live: build.live });
+    return { ...ranked, items: ranked.items.map((item) => place(item, item.playedOn?.deviceId ?? null)) };
   }
 
   /**
@@ -375,6 +387,7 @@ export class HouseholdMediaMemoryService {
       nowPlayingKnown: live.known,
       degraded: budget.degraded,
       reading,
+      live,
     };
   }
 
@@ -430,18 +443,21 @@ export class HouseholdMediaMemoryService {
    * how many there are.
    * @returns {Promise<{items: Object[], reviewCount: number, minListenedMin: number, degraded: boolean}>}
    */
-  async continueListening({ householdId, limit } = {}) {
+  async continueListening({ householdId, limit, deviceId = null } = {}) {
     const max = clampLimit(limit, 20);
     const budget = this.#budget();
-    const [records, removed, decisions, reading] = await Promise.all([
+    const [records, removed, decisions, reading, live] = await Promise.all([
       this.#records(),
       this.#listsStore.loadRemoved(householdId),
       this.#loadDecisions(householdId),
       this.#playReading(),
+      this.#readNowPlaying(),
     ]);
     const { rows, minListenedMin } = await this.#continueRows(records, removed, decisions, budget, reading.latestKind);
+    // Each row names the device its newest part was last heard on, when that is not the asking device.
+    const place = await this.#placer({ householdId, deviceId, live });
     return {
-      items: rows.slice(0, max),
+      items: rows.slice(0, max).map((row) => place(row, this.#rowDevice.get(row) ?? null)),
       reviewCount: rows.filter((row) => row.legacy).length,
       minListenedMin,
       degraded: budget.degraded,
@@ -817,6 +833,23 @@ export class HouseholdMediaMemoryService {
     return [...byList.values()].filter((entry) => !isHiddenByRemoval(removed, entry.contentId, entry.lastPlayed));
   }
 
+  /**
+   * (row, lastDevice) => the row with `device` / `deviceState` (domain/continuePlace.mjs), read once
+   * per answer. No places source, or a failed read, leaves every row as it was.
+   */
+  async #placer({ householdId, deviceId = null, live = null } = {}) {
+    if (!this.#screenPlaces) return (row) => row;
+    let places;
+    try {
+      places = (await this.#screenPlaces(householdId)) || {};
+    } catch (error) {
+      this.#logger.warn?.('media.continue.places_failed', { error: error.message });
+      return (row) => row;
+    }
+    const askingIds = await this.#screenIdsOf(deviceId, householdId);
+    return (row, lastDevice) => withPlace(row, { lastDevice, places, askingIds, live });
+  }
+
   /** The asking screen's id plus every duplicate merged into it; [] when none asked. */
   async #screenIdsOf(deviceId, householdId) {
     if (!deviceId) return [];
@@ -1048,6 +1081,7 @@ export class HouseholdMediaMemoryService {
         playKind: latestKind.get(current.contentId) ?? null,
       });
       if (judged.row) {
+        this.#rowDevice.set(judged.row, current.lastDevice ?? null);
         rows.push(judged.row);
         if (textKind) for (const r of groupRecords) foldedTextIds.add(r.contentId);
       }

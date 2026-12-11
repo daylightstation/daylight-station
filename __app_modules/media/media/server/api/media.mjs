@@ -20,7 +20,10 @@
  *                                     (?deviceId= or X-Daylight-Device ranks that screen's spots higher)
  * - GET    /household/continue     — Continue listening (lookup spec §13): long audio heard
  *                                     for ≥ continue.minListenedMin, one row per book
- *                                     or series; {items, reviewCount, minListenedMin}
+ *                                     or series; {items, reviewCount, minListenedMin}. A row
+ *                                     last heard on another device than the asking one
+ *                                     (X-Daylight-Device) carries device {id, name, shortName,
+ *                                     preposition} and deviceState playing|paused|idle
  * - GET    /household/continue/review — Entries from before listened time was measured,
  *                                     not yet decided
  * - POST   /household/continue/review — Decide {contentId, decision: keep|clear} or
@@ -310,7 +313,11 @@ export function createMediaRouter(config) {
 
   router.get('/household/continue', asyncHandler(async (req, res) => {
     if (!requireHouseholdMemory(res)) return;
-    res.json(await householdMediaMemory.continueListening({ householdId: resolveHid(req), limit: req.query.limit }));
+    // The asking device (X-Daylight-Device): a row last heard on it names no device.
+    const header = String(req.get('X-Daylight-Device') ?? '').trim();
+    const deviceId = CARRY_ON_SCREEN_ID.test(header) ? header : null;
+    res.vary('X-Daylight-Device');
+    res.json(await householdMediaMemory.continueListening({ householdId: resolveHid(req), limit: req.query.limit, deviceId }));
   }));
 
   router.get('/household/continue/review', asyncHandler(async (req, res) => {

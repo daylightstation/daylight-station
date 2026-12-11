@@ -125,6 +125,7 @@ final class ContinueWatching {
         if (upNext) said.append(", up next");
         else if (leftSec > 0) said.append(", ").append(spokenLeft(leftSec)).append(" left");
         o.put("spoken", said.toString());
+        BrowseTree.placeOnto(item, o);
         return o;
     }
 

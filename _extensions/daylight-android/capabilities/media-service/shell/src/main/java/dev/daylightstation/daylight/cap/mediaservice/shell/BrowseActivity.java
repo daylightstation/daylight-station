@@ -2379,7 +2379,7 @@ public final class BrowseActivity extends Activity {
     private PlayButton.Candidate pickedHere;
 
     private static final String PREF_TARGET = "play.target.id", PREF_TARGET_NAME = "play.target.name",
-            PREF_TARGET_SHORT = "play.target.short";
+            PREF_TARGET_SHORT = "play.target.short", PREF_TARGET_PREP = "play.target.prep";
 
     /** Whether the measured widths were logged once on this page (browse.play-fit). */
     private boolean fitLogged;
@@ -2592,18 +2592,21 @@ public final class BrowseActivity extends Activity {
     private PlayButton.Target targetNow() {
         // Each screen's short name (devices.yml short_name) as the phone home's last screens list gave it.
         List<TargetPicker.Target> known = cachedTargets();
-        PlayButton.Candidate scoped = new PlayButton.Candidate(onTarget, onTargetName, TargetPicker.shortNameOf(known, onTarget), PlayButton.Reach.UNKNOWN);
+        PlayButton.Candidate scoped = new PlayButton.Candidate(onTarget, onTargetName, TargetPicker.shortNameOf(known, onTarget),
+                TargetPicker.prepositionOf(known, onTarget), PlayButton.Reach.UNKNOWN);
         dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry e = dev.daylightstation.daylight.shellkit.NowPlayingNote.current();
         PlayButton.Candidate controlling = e == null || NowPlayingActivity.LOCAL.equals(e.target) ? null
-                : new PlayButton.Candidate(e.target, e.targetName, TargetPicker.shortNameOf(known, e.target), reachOf(e.target));
+                : new PlayButton.Candidate(e.target, e.targetName, TargetPicker.shortNameOf(known, e.target),
+                        TargetPicker.prepositionOf(known, e.target), reachOf(e.target));
         String id = prefs().getString(PREF_TARGET, "");
         // The list's short name when it lists the screen (the config may have changed since), else the one kept with the pick.
         PlayButton.Candidate remembered = id.isEmpty() ? null
                 : new PlayButton.Candidate(id, prefs().getString(PREF_TARGET_NAME, id),
                         TargetPicker.lists(known, id) ? TargetPicker.shortNameOf(known, id) : prefs().getString(PREF_TARGET_SHORT, ""),
+                        TargetPicker.lists(known, id) ? TargetPicker.prepositionOf(known, id) : prefs().getString(PREF_TARGET_PREP, ""),
                         PlayButton.PHONE.equals(id) ? PlayButton.Reach.ON : reachOf(id));
         PlayButton.Candidate picked = pickedHere == null ? null
-                : new PlayButton.Candidate(pickedHere.id, pickedHere.name, pickedHere.shortName, PlayButton.PHONE.equals(pickedHere.id) ? PlayButton.Reach.ON : reachOf(pickedHere.id));
+                : new PlayButton.Candidate(pickedHere.id, pickedHere.name, pickedHere.shortName, pickedHere.preposition, PlayButton.PHONE.equals(pickedHere.id) ? PlayButton.Reach.ON : reachOf(pickedHere.id));
         return PlayButton.resolve(scoped, picked, controlling, remembered);
     }
 
@@ -2685,9 +2688,10 @@ public final class BrowseActivity extends Activity {
                     if (r != null && !TargetPicker.LOCAL.equals(id)) ScreenMemory.remember(this, id, r.reply);
                     // The short name from the freshest list (refreshScreens saves it before adding its rows).
                     String shortName = TargetPicker.shortNameOf(cachedTargets(), id);
-                    pickedHere = new PlayButton.Candidate(id, label, shortName, PlayButton.Reach.UNKNOWN);
+                    String preposition = TargetPicker.prepositionOf(cachedTargets(), id);
+                    pickedHere = new PlayButton.Candidate(id, label, shortName, preposition, PlayButton.Reach.UNKNOWN);
                     prefs().edit().putString(PREF_TARGET, id).putString(PREF_TARGET_NAME, label)
-                            .putString(PREF_TARGET_SHORT, shortName).apply();
+                            .putString(PREF_TARGET_SHORT, shortName).putString(PREF_TARGET_PREP, preposition).apply();
                     split.tapNotice = "";
                     split.bind();
                 });
@@ -2865,8 +2869,11 @@ public final class BrowseActivity extends Activity {
         boolean watched = n.optBoolean("watched");
         long dur = n.optLong("durationSec", 0), resume = n.optLong("resumeSec", 0);
         int number = ItemPage.episodeOf(n);
-        float done = poster ? (watched ? 1f : 0f) : ItemPage.progress(resume, dur, watched);
-        String corner = poster ? ItemPage.seasonBadge(n.optInt("trackCount", 0), watched) : ItemPage.badge(dur, resume, watched);
+        // A season with the household's counts: its progress line is the share watched, its badge "✓ 8 ep" once every one is.
+        ItemPage.SeasonCounts counts = poster ? ItemPage.SeasonCounts.of(n) : null;
+        float done = poster ? (counts.known ? counts.share() : (watched ? 1f : 0f)) : ItemPage.progress(resume, dur, watched);
+        String corner = poster ? (counts.known ? ItemPage.seasonBadge(counts.episodes, counts.finished()) : ItemPage.seasonBadge(n.optInt("trackCount", 0), watched))
+                : ItemPage.badge(dur, resume, watched);
         // The still is EpisodeRow's (the queue draws the same one): badges, corners, the place along its foot.
         android.widget.FrameLayout still = EpisodeRow.still(this, t, w, done, corner, poster ? 0 : number, thumb);
         row.addView(still, new LinearLayout.LayoutParams(dp(w), dp(h)));
@@ -3014,8 +3021,8 @@ public final class BrowseActivity extends Activity {
     }
 
     /**
-     * A show's list header: "5 seasons" and what is known of them ("2 finished"). The started count and the
-     * time left need per-season watched counts the show's list does not carry (see phone.md).
+     * A show's list header: "5 seasons" and how far the household is: "2 started · 1 finished · 31 h left" from
+     * the seasons' counts (home 2026-12-11, ItemPage.showProgress); from an older home, "2 finished" alone.
      */
     private void showListHeader() {
         List<JSONObject> seasons = seasonRows();
@@ -3025,7 +3032,8 @@ public final class BrowseActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, dp(ItemPage.GAP_IN_GROUP_DP));
-        String left = count > 0 ? ItemPage.seasonCountWords(count) : "", right = ItemPage.showSummary(finished, seasons.size());
+        String counted = ItemPage.showProgress(seasonCounts(seasons));
+        String left = count > 0 ? ItemPage.seasonCountWords(count) : "", right = counted != null ? counted : ItemPage.showSummary(finished, seasons.size());
         TextView c = sp(t.text(this, left, Type.LABEL, DaylightTheme.withAlpha(t.ink, 0xCC), false), ItemPage.META_SP);
         c.setSingleLine(true);
         c.setAccessibilityHeading(true);
@@ -3045,12 +3053,20 @@ public final class BrowseActivity extends Activity {
         }
     }
 
-    /** A show's armed season: the one tapped, else the first. */
+    /** Each season row's household counts (ItemPage.SeasonCounts), in order. */
+    private static List<ItemPage.SeasonCounts> seasonCounts(List<JSONObject> seasons) {
+        List<ItemPage.SeasonCounts> out = new ArrayList<>();
+        for (JSONObject r : seasons) out.add(ItemPage.SeasonCounts.of(r));
+        return out;
+    }
+
+    /** A show's armed season: the one tapped, else the one to resume (ItemPage.resumeSeason), else the first. */
     private JSONObject showArmed() {
         List<JSONObject> seasons = seasonRows();
         List<String> ids = new ArrayList<>();
         for (JSONObject r : seasons) ids.add(r.optString("id"));
-        int at = ItemPage.armedIndex(ids, armedId, seasons.isEmpty() ? -1 : 0);
+        int resume = ItemPage.resumeSeason(seasonCounts(seasons));
+        int at = ItemPage.armedIndex(ids, armedId, seasons.isEmpty() ? -1 : Math.max(0, resume));
         JSONObject n = at >= 0 ? seasons.get(at) : null;
         seasonFocus = n == null ? "" : n.optString("id");
         return n;
@@ -3151,7 +3167,8 @@ public final class BrowseActivity extends Activity {
         } else {
             // A show: the armed season (the first on open) is what Play plays; Shuffle is the show's.
             final JSONObject armed = showArmed();
-            ItemPage.Words w = armed == null ? new ItemPage.Words("Play", "", "", "", "Play " + title) : ItemPage.seasonOfShow(armed.optString("title"));
+            ItemPage.Words w = armed == null ? new ItemPage.Words("Play", "", "", "", "Play " + title)
+                    : ItemPage.showSeason(armed.optString("title"), ItemPage.SeasonCounts.of(armed));
             headerBox.addView(actionRow(R.drawable.daylight_np_play, w, true, true, (to, shuffle) -> {
                 if (shuffle || armed == null) { playTo(to, self(), title, subtitle, art, -1, shuffle); return; }
                 playTo(to, armed.optString("id"), armed.optString("title"), title, armed.optString("artUrl", art), -1, false);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ConfigMediaScreenCatalog } from './ConfigMediaScreenCatalog.mjs';
+import { ConfigMediaScreenCatalog, prepositionOf } from './ConfigMediaScreenCatalog.mjs';
 
 const devices = {
   devices: {
@@ -45,6 +45,28 @@ describe('ConfigMediaScreenCatalog', () => {
     expect(piano.shortName).toBe('Piano');
     expect(office).not.toHaveProperty('shortName');
     expect(den).not.toHaveProperty('shortName');
+  });
+  it('carries devices.yml preposition as in or on: a bare on (YAML true) is on, unset or junk is left out', () => {
+    const catalog = new ConfigMediaScreenCatalog({ configService: { getHouseholdDevices: () => ({ devices: {
+      'office-tv': { name: 'Office Screen', short_name: 'Office', preposition: 'in', type: 'linux-pc', fleet: {} },
+      'yellow-room-tablet': { name: 'Piano Tablet', short_name: 'Piano', preposition: true, type: 'android-tablet', content_control: {} },
+      'portal': { name: 'Portal', preposition: ' ON ', type: 'android-tablet', content_control: {} },
+      'den-tv': { name: 'Den TV', type: 'shield-tv', fleet: {} },
+      'garage-tv': { name: 'Garage TV', preposition: 'under', type: 'linux-pc', fleet: {} },
+    } }) } });
+    const [office, piano, portal, den, garage] = catalog.list();
+    expect(office.preposition).toBe('in');
+    expect(piano.preposition).toBe('on');
+    expect(portal.preposition).toBe('on');
+    expect(den).not.toHaveProperty('preposition');
+    expect(garage).not.toHaveProperty('preposition');
+  });
+  it('prepositionOf reads in, on and YAML true; null otherwise', () => {
+    expect(prepositionOf('in')).toBe('in');
+    expect(prepositionOf(true)).toBe('on');
+    expect(prepositionOf('On')).toBe('on');
+    expect(prepositionOf(false)).toBeNull();
+    expect(prepositionOf(undefined)).toBeNull();
   });
   it('an unreadable device config is an empty list', () => {
     expect(new ConfigMediaScreenCatalog({ configService: { getHouseholdDevices: () => null } }).list()).toEqual([]);

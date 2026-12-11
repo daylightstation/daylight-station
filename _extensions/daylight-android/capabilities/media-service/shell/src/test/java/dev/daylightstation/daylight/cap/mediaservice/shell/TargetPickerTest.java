@@ -43,4 +43,15 @@ public class TargetPickerTest {
         assertTrue(TargetPicker.lists(ts, "office-tv"));
         assertFalse(TargetPicker.lists(ts, "den-tv"));
     }
+
+    /** The cached screens list carries each screen's preposition; the place reads it ("in office"), "on" when none. */
+    @Test public void theCachedScreensCarryTheirPrepositions() {
+        java.util.List<TargetPicker.Target> ts = NowPlayingActivity.cachedScreens(
+                "[{\"id\":\"office-tv\",\"name\":\"Office Screen\",\"shortName\":\"Office\",\"preposition\":\"in\"},"
+                + "{\"id\":\"den-tv\",\"name\":\"Den TV\"}]");
+        assertEquals("in", TargetPicker.prepositionOf(ts, "office-tv"));
+        assertEquals("", TargetPicker.prepositionOf(ts, "den-tv"));
+        assertEquals("in office", TargetPicker.placeOf(ts, "office-tv", "Office Screen"));
+        assertEquals("on den", TargetPicker.placeOf(ts, "den-tv", "Den TV"));
+    }
 }

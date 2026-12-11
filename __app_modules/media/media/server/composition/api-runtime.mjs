@@ -47,6 +47,8 @@ export async function createMediaApiRuntime({ configService, mediaProgressMemory
       // plays recorded before play contexts existed.
       playReadingConfig: () => configService.getHouseholdAppConfig?.(null, 'media') ?? null,
       screenAliases: async (id, householdId) => (screenRegistry ? screenRegistry.aliasesOf(id, householdId) : [id]),
+      // Continue rows name the device they last played on ("In office"): devices.yml short_name and preposition.
+      screenPlaces: async (householdId) => (screenRegistry ? screenRegistry.places(householdId) : {}),
       // History names the people a play recorded (context.audience user ids),
       // only when the profile belongs to the asking household.
       // One rule for household names, shared with started-by (mediaHouse.mjs).

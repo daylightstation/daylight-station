@@ -3270,7 +3270,7 @@ public final class MediaServiceCapability implements Capability {
         String path = id.contentId.substring(BrowseTree.TEXT.length());
         BackendMediaApi.browsePath(path);
         try {
-            List<MediaNode> nodes = BrowseTree.fromTextBrowse(api.textBrowse(path)).nodes;
+            List<MediaNode> nodes = BrowseTree.fromTextBrowse(api.textBrowse(path), backend).nodes;
             health.answered();
             return nodes;
         } catch (MediaApi.Refused refused) {

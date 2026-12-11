@@ -75,6 +75,11 @@ final class WatchingRows {
         return online && rows != null && rows.length() > 0;
     }
 
+    /** The row's second line ("S1 · E2 · 20 min left"), with " · In office" when it was left on another device. */
+    static String line(JSONObject row) {
+        return ContinueRow.withPlace(row.optString("subtitle", ""), row);
+    }
+
     /** How far the bar fills, 0 to 1. */
     static float fill(JSONObject row) {
         return (float) Math.max(0, Math.min(1, row.optDouble("progress", 0)));

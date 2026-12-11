@@ -92,10 +92,18 @@ final class NowPlayingFrame {
         return "Showing " + (phone ? "this phone" : name) + ". Change what this shows";
     }
 
-    /** What TalkBack reads for the WHERE chip: "Playing on Office Screen. Move to another device". */
-    static String whereSpoken(String id, String name) {
+    /** What TalkBack reads for the WHERE chip: "Playing in office. Move to another device" (PlaceLabel). */
+    static String whereSpoken(String id, String name, String shortName, String preposition) {
         boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
-        return "Playing on " + (phone ? "this phone" : name) + ". Move to another device";
+        return "Playing " + (phone ? "on this phone" : dev.daylightstation.daylight.shellkit.PlaceLabel.inSentence(name, shortName, preposition))
+                + ". Move to another device";
+    }
+
+    /** Whether a screen's current item ({@code contentId}) is one an asked pull named (comma-joined ids). */
+    static boolean pullMatches(String ids, String contentId) {
+        if (ids == null || contentId == null || contentId.isEmpty()) return false;
+        for (String id : ids.split(",")) if (contentId.equals(id.trim())) return true;
+        return false;
     }
 
     /** The view switcher's picker heading: a pick there only changes what this phone shows. */

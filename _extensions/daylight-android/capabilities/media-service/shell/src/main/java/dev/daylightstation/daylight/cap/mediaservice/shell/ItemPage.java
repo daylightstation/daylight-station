@@ -588,6 +588,99 @@ final class ItemPage {
     }
 
     /**
+     * A show's season as the household has watched it (home's counts, the payload's facts {@code episodes},
+     * {@code watchedEpisodes}, {@code startedEpisodes}, {@code leftSec}); {@code known} false when the row
+     * has none (an older home, or a count that failed).
+     */
+    static final class SeasonCounts {
+        final boolean known;
+        final int episodes, watched, started;
+        final long leftSec;
+
+        SeasonCounts(boolean known, int episodes, int watched, int started, long leftSec) {
+            this.known = known;
+            this.episodes = Math.max(0, episodes);
+            this.watched = Math.max(0, Math.min(this.episodes, watched));
+            this.started = Math.max(0, started);
+            this.leftSec = Math.max(0, leftSec);
+        }
+
+        static SeasonCounts of(org.json.JSONObject row) {
+            if (row == null || !row.has("episodes") || row.optInt("episodes", 0) <= 0) return new SeasonCounts(false, 0, 0, 0, 0);
+            return new SeasonCounts(true, row.optInt("episodes"), row.optInt("watchedEpisodes"), row.optInt("startedEpisodes"), row.optLong("leftSec"));
+        }
+
+        boolean finished() { return known && episodes > 0 && watched >= episodes; }
+
+        /** Begun and not finished: an episode watched or under way. */
+        boolean begun() { return known && !finished() && (watched > 0 || started > 0); }
+
+        /** How far through, 0..1 (watched episodes over all). */
+        float share() { return !known || episodes == 0 ? 0f : watched / (float) episodes; }
+    }
+
+    /** A long time said roughly, for a show: "31 h" from an hour up (to the nearest hour), "45 min" under. */
+    static String roughLength(long sec) {
+        if (sec <= 0) return "";
+        if (sec < 3600) return length(sec);
+        return Math.round(sec / 3600.0) + " h";
+    }
+
+    /**
+     * A show's list header right from its seasons' counts: "2 started · 1 finished · 31 h left" (parts that are
+     * zero left out), "All watched", "Not started · 40 h". Null when no season has counts (the older words stand).
+     */
+    static String showProgress(List<SeasonCounts> seasons) {
+        int started = 0, finished = 0, known = 0;
+        long left = 0;
+        for (SeasonCounts c : seasons) {
+            if (!c.known) continue;
+            known++;
+            if (c.finished()) finished++;
+            else if (c.begun()) started++;
+            left += c.leftSec;
+        }
+        if (known == 0) return null;
+        if (finished == known && known == seasons.size()) return "All watched";
+        StringBuilder sb = new StringBuilder();
+        if (started == 0 && finished == 0) {
+            String len = roughLength(left);
+            return len.isEmpty() ? "Not started" : "Not started" + DOT + bound(len);
+        }
+        join(sb, started > 0 ? bound(started + " started") : "");
+        join(sb, finished > 0 ? bound(finished + " finished") : "");
+        join(sb, left > 0 ? bound(roughLength(left) + " left") : "");
+        return sb.toString();
+    }
+
+    /**
+     * The season a show's button resumes: one with an episode under way (the last such, the newest the counts can
+     * tell), else the first not finished that is begun, else the first not finished; -1 when no season has counts
+     * or every one is finished.
+     */
+    static int resumeSeason(List<SeasonCounts> seasons) {
+        boolean any = false;
+        for (SeasonCounts c : seasons) any |= c.known;
+        if (!any) return -1;
+        for (int i = seasons.size() - 1; i >= 0; i--) if (seasons.get(i).known && !seasons.get(i).finished() && seasons.get(i).started > 0) return i;
+        for (int i = 0; i < seasons.size(); i++) if (seasons.get(i).begun()) return i;
+        for (int i = 0; i < seasons.size(); i++) if (seasons.get(i).known && !seasons.get(i).finished()) return i;
+        return -1;
+    }
+
+    /**
+     * The show's button for a season: "Resume Season 2 · Ep 4" when it is begun (the next episode after those
+     * watched: the counts know how many, not which, so this is a season watched in order), else "Play Season 2".
+     */
+    static Words showSeason(String seasonTitle, SeasonCounts c) {
+        String t = seasonTitle == null ? "" : seasonTitle.trim();
+        if (c == null || !c.begun()) return seasonOfShow(t);
+        int next = Math.min(c.episodes, c.watched + 1);
+        String head = "Resume " + t + DOT + "Ep " + next;
+        return new Words(head, "", "", "", "Resume " + t + ", episode " + next);
+    }
+
+    /**
      * The list header's right, longest first: "4 watched · 2 in progress · 6 h 12 min left", then without
      * "in progress", then without the time left. "All watched"; "Not started · 11 h 7 min" then "Not
      * started". Parts that are zero are left out.

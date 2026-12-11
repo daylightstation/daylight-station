@@ -149,6 +149,18 @@ public class ReadAlongLibraryTest {
         assertFalse(second.getBoolean("browsable"));
     }
 
+    /** A row's thumbnail (a collection's cover) is its picture, absolute on home; none is no art. */
+    @Test public void aTextRowsThumbnailIsItsPicture() throws Exception {
+        JSONObject level = new JSONObject("{\"id\":\"text:poem\",\"title\":\"Poems\",\"kind\":\"collection\",\"items\":["
+                + "{\"id\":\"text:poem/remedy\",\"title\":\"Remedy\",\"kind\":\"series\",\"playable\":false,\"browsable\":true,"
+                + "\"thumbnail\":\"/api/v1/local-content/collection-cover/readalong/poetry/remedy\"},"
+                + "{\"id\":\"text:poem/other\",\"title\":\"Other\",\"kind\":\"series\",\"playable\":false,\"browsable\":true}]}");
+        List<MediaNode> nodes = BrowseTree.fromTextBrowse(level, Backend.from(core)).nodes;
+        assertEquals("https://kiosk.example/api/v1/local-content/collection-cover/readalong/poetry/remedy", nodes.get(0).toJson().getString("artUrl"));
+        assertFalse(nodes.get(1).toJson().has("artUrl"));
+        assertFalse(BrowseTree.fromTextBrowse(level).nodes.get(0).toJson().has("artUrl"));
+    }
+
     @Test public void containerRowsOpenAndNameTheLevelTheyWereListedIn() throws Exception {
         List<MediaNode> nodes = BrowseTree.fromTextBrowse(new JSONObject("{\"id\":\"text:scripture/bom\",\"title\":\"Book of Mormon\",\"kind\":\"collection\","
                 + "\"items\":[{\"id\":\"text:scripture/bom/1-nephi\",\"title\":\"1 Nephi\",\"line2\":\"22 chapters\",\"kind\":\"book\",\"playable\":false,\"browsable\":true}]}")).nodes;

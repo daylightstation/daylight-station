@@ -181,6 +181,27 @@ export class ScreenRegistryService {
     return out;
   }
 
+  /**
+   * Every screen id (and each merged duplicate's) → where it is, for saying a place ("In office"):
+   * {id (the screen's own), name, shortName?, preposition?}, in one read.
+   * @returns {Promise<Object<string, {id:string, name:string, shortName?:string, preposition?:'in'|'on'}>>}
+   */
+  async places(householdId) {
+    const view = await this.list({ householdId });
+    const out = {};
+    for (const screen of [...view.screens, ...view.notSeenLately, ...view.retired, ...(view.unnamed || [])]) {
+      const place = {
+        id: screen.id,
+        name: screen.name,
+        ...(screen.shortName ? { shortName: screen.shortName } : {}),
+        ...(screen.preposition ? { preposition: screen.preposition } : {}),
+      };
+      out[screen.id] = place;
+      for (const alias of screen.aliases) out[alias] = place;
+    }
+    return out;
+  }
+
   /** Routines whose target is this screen (or a duplicate merged into it). */
   async routinesFor({ householdId, id } = {}) {
     if (!this.#routines?.targeting) return [];

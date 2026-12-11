@@ -112,6 +112,14 @@ describe('renameScreen', () => {
     expect(renamed.name).toBe('Music Room');
     expect(renamed).not.toHaveProperty('shortName');
   });
+  it('a configured preposition travels with the screen, through an app rename', () => {
+    const withPrep = [...configured, { id: 'fleet:piano', screenId: 'piano', name: 'Piano Tablet', room: null, type: 'android-tablet', shortName: 'Piano', preposition: 'on' }];
+    const view = buildScreenView({ configured: withPrep, state: emptyRegistry(), now: NOW });
+    expect(view.screens.find((s) => s.id === 'fleet:piano').preposition).toBe('on');
+    expect(view.screens.find((s) => s.id === 'fleet:office-tv')).not.toHaveProperty('preposition');
+    const { state } = renameScreen(emptyRegistry(), 'fleet:piano', 'Music Room', { at: iso(NOW), configured: withPrep });
+    expect(buildScreenView({ configured: withPrep, state, now: NOW }).screens.find((s) => s.id === 'fleet:piano').preposition).toBe('on');
+  });
   it('rejects an empty name and an unknown screen', () => {
     expect(() => renameScreen(emptyRegistry(), 'browser:a', '  ', { at: iso(NOW), configured }))
       .toThrow(expect.objectContaining({ code: 'INVALID_NAME' }));

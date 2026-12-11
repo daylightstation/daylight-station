@@ -1782,14 +1782,23 @@ public class PhoneHomeActivity extends Activity {
         if (!continueExpanded) shelfView = shelf;
     }
 
-    /** A Continue card's width in the shelf: about two and a half across a phone, more on a tablet. */
-    private int continueCardDp() { return wc == WindowClass.COMPACT ? 148 : 176; }
+    /**
+     * A Continue card's width in the shelf (owner, 2026-12-11): four across the page's content width, worked
+     * out from the window's width (ContinueRow.cardDp), about 74 dp on a 360 dp phone. A fifth card is in the
+     * row beyond them, reached by a swipe.
+     */
+    private int continueCardDp() {
+        return ContinueRow.cardDp(wc.contentDp(getResources().getConfiguration().screenWidthDp), wc.gutterDp());
+    }
 
     private boolean continueExpanded;
 
     /**
-     * One book or talk in the Continue shelf (design system): its cover large, how far in as a
-     * thin bar under it, the title and the by-line with what is left. A tap resumes it here.
+     * One book or talk in the Continue shelf (design system): its cover in a square box the card's width
+     * (its own ratio inside, the longer edge at the side), how far in as a thin line along the cover's
+     * bottom edge, then the title (one line) and the second line (two at most, 13 sp) at the card's width.
+     * The box and both lines are reserved from the first frame, so a cover arriving moves nothing.
+     * A tap resumes it here, or shows the device it was left on.
      */
     private View continueCard(JSONObject item) {
         long played = item.optLong("playhead"), duration = item.optLong("duration");
@@ -1798,24 +1807,32 @@ public class PhoneHomeActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(0, 0, 0, dp(Space.S));
         card.setBackground(t.pressable(t.round(0x00000000, Radius.MEDIUM)));
-        AspectCover cover = new AspectCover(this);
+        // The square box the card's width; the cover sits at its bottom, start, in its own ratio.
+        SquareBox box = new SquareBox(this);
+        CoverFrame framed = new CoverFrame(this);
+        RatioCover cover = new RatioCover(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        dev.daylightstation.daylight.shellkit.CoverGlyph.behind(cover, t, dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK, dp(continueCardDp()), t.radius(Radius.MEDIUM));
-        card.addView(cover, new LinearLayout.LayoutParams(-1, -2));
-        loadCover(cover, item.optString("art"));
-        // How far in: a thin bar under the cover, as every audiobook player shows it.
+        dev.daylightstation.daylight.shellkit.CoverGlyph.behind(cover, t, dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK, dp(continueCardDp()), t.radius(Radius.SMALL));
+        framed.addView(cover, new android.widget.FrameLayout.LayoutParams(-2, -2));
+        // How far in: a thin line along the cover's bottom edge, as every audiobook player shows it.
         android.widget.FrameLayout bar = new android.widget.FrameLayout(this);
-        bar.setBackground(DaylightTheme.round(t.outline, dp(2)));
+        bar.setBackgroundColor(0x66000000);
         View fill = new View(this);
-        fill.setBackground(DaylightTheme.round(t.primary, dp(2)));
+        fill.setBackgroundColor(t.primary);
         fill.setPivotX(0);
         fill.setScaleX(duration > 0 ? Math.min(1f, played / (float) duration) : 0f);
         bar.addView(fill, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(4));
-        barLp.topMargin = dp(Space.S);
-        card.addView(bar, barLp);
+        framed.addView(bar, new android.widget.FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM));
+        final float corner = t.radius(Radius.SMALL);
+        framed.setClipToOutline(true);
+        framed.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner); }
+        });
+        box.addView(framed, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        card.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        loadCover(cover, item.optString("art"));
         TextView name = t.listTitle(this, title);
-        name.setMaxLines(2);
+        name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setPadding(0, dp(Space.S), 0, 0);
         card.addView(name);
@@ -1835,14 +1852,20 @@ public class PhoneHomeActivity extends Activity {
             line.setCompoundDrawablesRelative(glyph, null, null, null);
             line.setCompoundDrawablePadding(dp(4));
         }
+        line.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+        // Two lines held whether the words need them or not: every card the same height from the first frame.
+        line.setMinLines(2);
         line.setMaxLines(2);
         line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         card.addView(line);
-        card.setContentDescription("Continue " + title + ", " + (reachable ? left : "needs a connection"));
+        String where = ContinueRow.place(item);
+        card.setContentDescription("Continue " + title + ", " + (reachable ? left : "needs a connection") + (where.isEmpty() ? "" : ", " + where));
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(card, "play.continue");
         String id = item.optString("id");
         if (!reachable) card.setAlpha(0.45f);
         card.setOnClickListener(v -> {
+            // Left on another device (home says so): a tap shows that device's Now playing, nothing moves.
+            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE && online()) { showDevice(item); return; }
             if (!here && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
             playHere(id, title, sub, item.optString("art"), true);
         });
@@ -1873,6 +1896,9 @@ public class PhoneHomeActivity extends Activity {
                     if (ContinueRow.grouped(item)) openPage(cid, "book", title, item.optString("art"));
                     else openBookOf(cid, title, item.optString("art"));
                 });
+        // Left on another device: bring it here (a move when that device has it now).
+        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
+                "Resume on this phone", () -> resumeOnPhone(item, () -> playHere(id, title, item.optString("subtitle"), item.optString("art"), true)));
         if (kept == null) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_download, "Keep on this phone",
                 () -> keepHere(id, title));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describe(kept), () -> {
@@ -1883,6 +1909,36 @@ public class PhoneHomeActivity extends Activity {
                 .destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_remove_circle, "Remove from Continue listening", () -> hideFromContinue(item, true))
                 .show();
         return true;
+    }
+
+    /**
+     * A Continue row left on another device: Now playing showing that device (the view switch, A), nothing
+     * moved. The row's place came from home, so the device is one home knows.
+     */
+    private void showDevice(JSONObject item) {
+        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.show_device", new JSONObject());
+        try {
+            startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
+                    .putExtra("targetName", ContinueRow.targetNameOf(item))
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        } catch (RuntimeException absent) { toast("Not available in this build"); }
+    }
+
+    /**
+     * Resume on this phone (D, a move): when the device has the item now (playing or paused), Now playing opens on
+     * it and pulls it here once its session answers (the device paused, this phone at its place); otherwise it is a
+     * plain resume here ({@code here}) from where home has it.
+     */
+    private void resumeOnPhone(JSONObject item, Runnable here) {
+        boolean moves = ContinueRow.resumeHereMoves(item);
+        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.resume_here", new JSONObject(java.util.Map.of("move", moves)));
+        if (!online()) { toast("Needs a connection"); return; }
+        if (!moves) { here.run(); return; }
+        try {
+            startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
+                    .putExtra("targetName", ContinueRow.targetNameOf(item)).putExtra("np.pull", ContinueRow.pullIds(item))
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        } catch (RuntimeException absent) { toast("Not available in this build"); }
     }
 
     /** A book's page by its own id (a Continue row is the book, §13). */
@@ -2026,7 +2082,7 @@ public class PhoneHomeActivity extends Activity {
     }
 
     private View watchingCard(JSONObject item) {
-        final String title = item.optString("title"), line = item.optString("subtitle");
+        final String title = item.optString("title"), line = WatchingRows.line(item);
         final boolean still = WatchingRows.still(item);
         // A flat row (design sweep D4): cover (an episode's 16:9 still, a film's poster), title, line, thin bar.
         LinearLayout card = new LinearLayout(this);
@@ -2068,10 +2124,13 @@ public class PhoneHomeActivity extends Activity {
             words.addView(bar, barLp);
         }
         card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        card.setContentDescription("Continue watching " + item.optString("spoken", title));
+        String where = ContinueRow.place(item);
+        card.setContentDescription("Continue watching " + item.optString("spoken", title) + (where.isEmpty() ? "" : ", " + where));
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(card, "play.watching");
         card.setOnClickListener(v -> {
             if (!online()) { toast("Needs a connection: video is not kept on the phone"); return; }
+            // Left on another device: a tap shows that device's Now playing, nothing moves.
+            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) { showDevice(item); return; }
             playVideoHere(item, WatchingRows.resumeAtMs(item));
         });
         // Press and hold, and TalkBack's "More options": Play from the start · Play on… · Mark watched · Remove from list.
@@ -2109,6 +2168,8 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
                 .item(item.optString("art"), dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(true,
                         dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), item.optString("title"), item.optString("subtitle"), "");
+        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
+                "Resume on this phone", () -> resumeOnPhone(item, () -> playVideoHere(item, WatchingRows.resumeAtMs(item))));
         if (!item.optBoolean("upNext")) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay, "Play from the start", () -> playVideoHere(item, 0));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Play", () -> playVideoHere(item, -1));
         sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on…", () -> {
@@ -2333,6 +2394,43 @@ public class PhoneHomeActivity extends Activity {
             android.graphics.Bitmap b = dev.daylightstation.daylight.shellkit.PlaylistArtwork.load(wanted, 360);
             if (b != null) runOnUiThread(() -> { if (!isDestroyed() && wanted.equals(into.getTag())) into.setImageBitmap(b); });
         });
+    }
+
+    /** A square box as wide as its tile (the Continue card's cover box: the space is held before the cover comes). */
+    private static final class SquareBox extends android.widget.FrameLayout {
+        SquareBox(android.content.Context c) { super(c); }
+        @Override protected void onMeasure(int w, int h) { super.onMeasure(w, w); }
+    }
+
+    /**
+     * The cover and its progress line: as big as the cover (its first child), the line (its second) as wide
+     * as the cover and laid along its bottom edge.
+     */
+    private static final class CoverFrame extends android.widget.FrameLayout {
+        CoverFrame(android.content.Context c) { super(c); }
+        @Override protected void onMeasure(int w, int h) {
+            if (getChildCount() < 2) { super.onMeasure(w, h); return; }
+            View cover = getChildAt(0), line = getChildAt(1);
+            cover.measure(w, h);
+            int cw = cover.getMeasuredWidth(), ch = cover.getMeasuredHeight();
+            line.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(line.getLayoutParams().height, MeasureSpec.EXACTLY));
+            setMeasuredDimension(cw, ch);
+        }
+    }
+
+    /**
+     * A cover in its own ratio, the longer edge at the space it is given (ContinueRow.coverSize); the
+     * whole square while it has no picture (the placeholder glyph shows).
+     */
+    private static final class RatioCover extends ImageView {
+        RatioCover(android.content.Context c) { super(c); }
+        @Override protected void onMeasure(int w, int h) {
+            int side = Math.min(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+            android.graphics.drawable.Drawable d = getDrawable();
+            int[] size = ContinueRow.coverSize(side, d == null ? 0 : d.getIntrinsicWidth(), d == null ? 0 : d.getIntrinsicHeight());
+            setMeasuredDimension(size[0], size[1]);
+        }
     }
 
     /** A square cover as wide as its tile. */

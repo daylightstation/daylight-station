@@ -260,6 +260,22 @@ public class ScreenRemoteTest {
         assertFalse(byId.get("den-tv").has("shortName"));
     }
 
+    /** devices.yml preposition rides along as "in" or "on"; YAML's true is "on"; unset or junk is left out. */
+    @Test public void aScreensPrepositionComesFromItsConfig() throws Exception {
+        body = "{\"devices\":{"
+                + "\"yellow-room-tablet\":{\"name\":\"Piano Tablet\",\"preposition\":true,\"fleet\":true},"
+                + "\"office-tv\":{\"name\":\"Office Screen\",\"preposition\":\"in\",\"fleet\":true},"
+                + "\"garage-tv\":{\"name\":\"Garage\",\"preposition\":\"under\",\"fleet\":true},"
+                + "\"den-tv\":{\"name\":\"Den TV\",\"fleet\":true}}}";
+        org.json.JSONArray items = remote.screens().getJSONArray("items");
+        Map<String, JSONObject> byId = new java.util.HashMap<>();
+        for (int i = 0; i < items.length(); i++) byId.put(items.getJSONObject(i).getString("id"), items.getJSONObject(i));
+        assertEquals("on", byId.get("yellow-room-tablet").getString("preposition"));
+        assertEquals("in", byId.get("office-tv").getString("preposition"));
+        assertFalse(byId.get("garage-tv").has("preposition"));
+        assertFalse(byId.get("den-tv").has("preposition"));
+    }
+
     @Test public void theScreenListStillAnswersWhenTheBrowserListCannot() throws Exception {
         Http half = new Http() {
             @Override public Reply get(String url) {

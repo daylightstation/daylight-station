@@ -97,6 +97,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     static final String LOCAL = "local";
     /** Open on the D-pad face of the control zone (a screen target only): the phone home's remote rows. */
     static final String EXTRA_PAD = "pad";
+    /**
+     * Resume on this phone from a Continue row left on a screen (the D move, from the phone home): the
+     * ids the row is (its part, its book), comma-joined. Once the screen's session answers with one of
+     * them, it moves here (Act.PULL: the screen paused, this phone at its place).
+     */
+    static final String EXTRA_PULL = "np.pull";
+    /** How long an asked pull waits for the screen's session to answer. */
+    private static final long PULL_WAIT_MS = 8000;
     private static final String PREFS = "daylight.nowplaying";
     private static final int WAVE_SAMPLES = TrackDetail.WAVE_SAMPLES;
 
@@ -106,6 +114,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         final String id, name, type;
         /** devices.yml short_name ("Piano"), what a chip says; "" for none. */
         String shortName = "";
+        /** devices.yml preposition ("in" / "on"; "" for none, said "on"). */
+        String preposition = "";
         /** Home's screen list on it: its power kind ("device", "screen", "" none), its hardware volume steps; null: not said. */
         final String power;
         final Boolean volume;
@@ -562,6 +572,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (saved == null && getIntent() != null && getIntent().getBooleanExtra(EXTRA_PAD, false) && padHere()) showPad(true);
         if (saved == null) openPickerAsked(getIntent());
         if (saved == null) openIntakeMoveAsked(getIntent());
+        if (saved == null) takePullAsked(getIntent());
         render();
         openStageAsked(getIntent());
         Log.i(TAG, "now playing opened, target " + target + (frame != null ? ", first frame from " + frame.why : ""));
@@ -632,6 +643,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         openStageAsked(intent);
         openPickerAsked(intent);
         openIntakeMoveAsked(intent);
+        takePullAsked(intent);
         if (queueStage != null) queueStage.onResume();
     }
 
@@ -1250,6 +1262,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     found.add(new Screen(s.getString("id"), s.optString("name", s.getString("id")), s.optString("type", ""),
                             said ? s.optString("power", "") : null, said ? s.optBoolean("volume", false) : null));
                     found.get(found.size() - 1).shortName = s.optString("shortName", "");
+                    found.get(found.size() - 1).preposition = s.optString("preposition", "");
                 }
                 if (!reply.optBoolean("ok", false)) problem = "Screens unavailable";
             } catch (Exception unavailable) {
@@ -3089,6 +3102,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void render() { renderLoop.render(); }
 
     private void renderNow() {
+        pullIfAsked();
         scheduleStageCheck();
         MediaController c = controller;
         MediaMetadata meta = c == null ? MediaMetadata.EMPTY : c.getMediaMetadata();
@@ -4332,6 +4346,47 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!isFinishing()) snack(r.words());
     }
 
+    /** The ids of an asked pull (EXTRA_PULL), "" for none, and when it was asked (elapsed ms). */
+    private String pullIds = "";
+    private long pullAskedAt;
+
+    /** A Continue row's Resume on this phone: the pull waits for the screen's session (pullIfAsked). */
+    private void takePullAsked(Intent intent) {
+        String ids = intent == null ? null : intent.getStringExtra(EXTRA_PULL);
+        if (ids == null || ids.isEmpty()) return;
+        intent.removeExtra(EXTRA_PULL);
+        if (!remote()) return;
+        pullIds = ids;
+        pullAskedAt = SystemClock.elapsedRealtime();
+        note("device.pull-asked", "from", target);
+        main.postDelayed(this::render, PULL_WAIT_MS + 50);
+    }
+
+    /** Carries out an asked pull once the screen has the row's item; gives up after PULL_WAIT_MS. */
+    private void pullIfAsked() {
+        if (pullIds.isEmpty()) return;
+        MediaController c = controller;
+        boolean session = remote() && c != null && c.isConnected() && c.getMediaItemCount() > 0;
+        if (session) {
+            MediaItem own = c.getCurrentMediaItem();
+            String ids = pullIds;
+            pullIds = "";
+            if (!NowPlayingFrame.pullMatches(ids, own == null ? "" : BrowseActivity.contentIdOf(own.mediaId))) {
+                note("device.pull-other", "from", target);
+                snack(targetName + " is playing something else now");
+                return;
+            }
+            DeviceSurface.Act act = DeviceSurface.act(DeviceSurface.Picker.MOVE, target, true, LOCAL);
+            if (act == DeviceSurface.Act.PULL) main.post(() -> move(act, LOCAL, "This phone", null));
+            return;
+        }
+        if (SystemClock.elapsedRealtime() - pullAskedAt > PULL_WAIT_MS) {
+            pullIds = "";
+            note("device.pull-timeout", "from", target);
+            snack("Couldn't bring it here from " + targetName);
+        }
+    }
+
     /** A short line over the bottom of the screen (shell-kit Snack). */
     private void snack(String words) {
         View host = findViewById(android.R.id.content);
@@ -5210,7 +5265,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void renderTargets() {
         String name = remote() ? targetName : "This phone";
         String id = remote() ? target : LOCAL;
-        String chip = NowPlayingFrame.chipName(id, name, TargetPicker.shortNameOf(knownTargets(), id));
+        List<TargetPicker.Target> known = knownTargets();
+        String chip = NowPlayingFrame.chipName(id, name, TargetPicker.shortNameOf(known, id));
+        String whereSaid = NowPlayingFrame.whereSpoken(id, name, TargetPicker.shortNameOf(known, id), TargetPicker.prepositionOf(known, id));
         int icon = targetIcon(target);
         MediaController c = controller;
         boolean connected = c != null && c.isConnected();
@@ -5218,9 +5275,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         DeviceSurface.Kind kind = deviceKind();
         String doing = DeviceSurface.reachLine(kind, remoteReach, connected, hasItem, active(c), starting != null);
         viewChip.set(icon, chip, NowPlayingFrame.viewSpoken(id, name) + ", " + doing);
-        whereChip.set(icon, chip, NowPlayingFrame.whereSpoken(id, name));
+        whereChip.set(icon, chip, whereSaid);
         whereButton.setImageResource(icon);
-        whereButton.setContentDescription(NowPlayingFrame.whereSpoken(id, name));
+        whereButton.setContentDescription(whereSaid);
         // No session: nothing to move, so no WHERE.
         boolean where = hasItem;
         int v = where ? View.VISIBLE : View.GONE;
@@ -5234,7 +5291,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The screens home listed, as picker rows (for their short names): the last list, else the phone home's cached one. */
     private List<TargetPicker.Target> knownTargets() {
         List<TargetPicker.Target> out = new ArrayList<>();
-        for (Screen sc : screens) out.add(new TargetPicker.Target(sc.id, sc.name, sc.type, sc.shortName));
+        for (Screen sc : screens) out.add(new TargetPicker.Target(sc.id, sc.name, sc.type, sc.shortName, sc.preposition));
         if (out.isEmpty()) out.addAll(cachedScreens(getSharedPreferences("daylight.home", MODE_PRIVATE).getString("screens", "")));
         return out;
     }
@@ -5602,7 +5659,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, ScreenOff.resumesAsVideo(p, placeContext));
     }
 
-    /** The phone home's cached screens list ({id, name, type, shortName?} rows) as picker targets. */
+    /** The phone home's cached screens list ({id, name, type, shortName?, preposition?} rows) as picker targets. */
     static List<TargetPicker.Target> cachedScreens(String json) {
         List<TargetPicker.Target> out = new ArrayList<>();
         try {
@@ -5611,7 +5668,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 JSONObject o = items.optJSONObject(i);
                 if (o == null || o.optString("id").isEmpty()) continue;
                 out.add(new TargetPicker.Target(o.optString("id"), o.optString("name", o.optString("id")), o.optString("type"),
-                        o.optString("shortName", "")));
+                        o.optString("shortName", ""), o.optString("preposition", "")));
             }
         } catch (Exception unreadable) { /* none */ }
         return out;
@@ -5628,7 +5685,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         org.json.JSONObject kept = !remote() && current != null && !current.mediaId.isEmpty() ? KeepStore.get(this).keptHolding(current.mediaId) : null;
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
                 .item(cover, CoverFace.glyphKind(isVideo(), longForm() ? dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK : dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.TRACK),
-                        name, remote() ? "On " + targetName : by, kept == null ? "" : dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept));
+                        name, remote() ? dev.daylightstation.daylight.shellkit.PlaceLabel.of(targetName,
+                                TargetPicker.shortNameOf(knownTargets(), target), TargetPicker.prepositionOf(knownTargets(), target)) : by, kept == null ? "" : dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept));
         // HOW, search and a screen's power first (NowPlayingFrame.moreRows): shuffle and repeat never for a course or
         // a show (they play in order), and music keeps them on its icon row.
         boolean episode = any && ContextBlock.of(namesSeries, namesContext, "").episode();
@@ -5988,7 +6046,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // says, the player's placeholder and what the screen is asked for are one number.
         int level = Math.max(0, Math.min(100, controller.getDeviceVolume() + (up ? 1 : -1) * ScreenCommands.VOLUME_STEP));
         controller.setDeviceVolume(level, 0);
-        volumeLine = "Volume " + level + " on " + targetName;
+        volumeLine = "Volume " + level + " " + TargetPicker.placeOf(knownTargets(), target, targetName);
         main.removeCallbacks(clearVolumeLine);
         main.postDelayed(clearVolumeLine, 1500);
         render();

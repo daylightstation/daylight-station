@@ -531,4 +531,42 @@ public class ItemPageTest {
         assertEquals("All watched", ItemPage.showSummary(5, 5));
         assertEquals("", ItemPage.showSummary(0, 5));
     }
+
+    // ── a show's page from its seasons' household counts (home 2026-12-11) ──
+
+    private static ItemPage.SeasonCounts counts(int eps, int watched, int started, long left) throws Exception {
+        return ItemPage.SeasonCounts.of(new JSONObject().put("episodes", eps).put("watchedEpisodes", watched)
+                .put("startedEpisodes", started).put("leftSec", left));
+    }
+
+    @Test public void theShowHeaderSaysStartedFinishedAndTimeLeft() throws Exception {
+        List<ItemPage.SeasonCounts> s = Arrays.asList(counts(8, 8, 0, 0), counts(10, 3, 1, 50_000), counts(6, 0, 1, 40_000), counts(5, 0, 0, 21_600));
+        assertEquals("2\u00A0started · 1\u00A0finished · 31\u00A0h\u00A0left", ItemPage.showProgress(s));
+        assertEquals("All watched", ItemPage.showProgress(Arrays.asList(counts(8, 8, 0, 0), counts(2, 2, 0, 0))));
+        assertEquals("Not started · 6\u00A0h", ItemPage.showProgress(Arrays.asList(counts(5, 0, 0, 21_600))));
+        // No counts (an older home): null, and the older words stand.
+        assertNull(ItemPage.showProgress(Arrays.asList(ItemPage.SeasonCounts.of(new JSONObject()))));
+    }
+
+    @Test public void aWholeWatchedSeasonIsCheckedAndItsLineIsItsShare() throws Exception {
+        ItemPage.SeasonCounts done = counts(8, 8, 0, 0), half = counts(8, 4, 1, 3600);
+        assertTrue(done.finished());
+        assertEquals("\u2713 8 ep", ItemPage.seasonBadge(done.episodes, done.finished()));
+        assertEquals("8 ep", ItemPage.seasonBadge(half.episodes, half.finished()));
+        assertEquals(0.5f, half.share(), 0.001f);
+        assertFalse(ItemPage.SeasonCounts.of(null).known);
+    }
+
+    @Test public void theShowButtonResumesTheSeasonUnderWay() throws Exception {
+        // An episode under way in season 3: that one, even past a begun season 2.
+        List<ItemPage.SeasonCounts> s = Arrays.asList(counts(8, 8, 0, 0), counts(10, 3, 0, 5000), counts(6, 2, 1, 4000));
+        assertEquals(2, ItemPage.resumeSeason(s));
+        assertEquals("Resume Season 3 · Ep 3", ItemPage.showSeason("Season 3", s.get(2)).head);
+        // None under way: the first begun, then the first not finished.
+        assertEquals(1, ItemPage.resumeSeason(Arrays.asList(counts(8, 8, 0, 0), counts(10, 3, 0, 5000), counts(6, 0, 0, 4000))));
+        assertEquals(1, ItemPage.resumeSeason(Arrays.asList(counts(8, 8, 0, 0), counts(10, 0, 0, 5000))));
+        assertEquals(-1, ItemPage.resumeSeason(Arrays.asList(counts(8, 8, 0, 0))));
+        assertEquals(-1, ItemPage.resumeSeason(Arrays.asList(ItemPage.SeasonCounts.of(new JSONObject()))));
+        assertEquals("Play Season 2", ItemPage.showSeason("Season 2", counts(10, 0, 0, 5000)).head);
+    }
 }

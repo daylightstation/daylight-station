@@ -1121,7 +1121,10 @@ held a minute, asked on its own thread and waited on 2.5 s beside the audio libr
 **Scripture** ("5 volumes"), **General Conference** ("12 conferences"), **Hymns**, **Poems**, in
 home's order. A home without the route, or one with no rows, draws no heading. Each level is
 `GET /api/v1/text/browse/<path>` (`text-browse`, held a minute, the last answer served when home
-is away; a `text:` id is one more container family, `MediaId.container("text:…")`). A scripture
+is away; a `text:` id is one more container family, `MediaId.container("text:…")`). A row's
+picture is home's `thumbnail` (a collection's cover, e.g. Remedy's
+`/api/v1/local-content/collection-cover/readalong/poetry/remedy`), made absolute on home like
+every other row's art (`BrowseTree.fromTextBrowse(level, backend)`); none is the kind's glyph. A scripture
 book is a page with a **number grid** of chapters (`ChapterGrid`: 56 dp cells, filled once heard
 to 90 %, ringed while started; a cell plays that chapter with the rest of the book queued after
 it). A conference lists its talks (under session headings only when home sends `session`); a tap
@@ -2070,7 +2073,8 @@ and the screen remote.
   `continue.minListenedMin` (default 5), never one per part; the row is the book (Remove
   and Mark finished act on it) and resumes its current part. Its line is the author, the
   part and what is left in the book ("William Shakespeare · Part 2 of 5 · 1 h 30 min
-  left"), with the part's progress bar; a tap resumes it here. It is long audio only:
+  left"), with the part's progress bar; a tap resumes it here. A row home says was left on
+  another device (`device`, see below) ends its line with where: "… · In office". It is long audio only:
   never video or music, never anything under 20 minutes in all (a standalone item by its
   own length, a book by its parts' total when known). Home applies the rule
   (`continueListening.judgeContinueGroup`, reason `short`), and the payload applies it
@@ -2383,6 +2387,16 @@ home is a new file (lifecycle spec §3.5). Contract:
   **Add it again**, which asks Android to place another (for an icon the launcher still holds
   but that cannot be found on Home: in a folder, on another page). Each step of a placement is
   logged (see Telemetry: `placement.*`, `home.on_home`).
+- **Continue listening's shelf** (owner, 2026-12-11): four cards across the page's content
+  width, each card (content − 3 gutters) / 4 wide (`ContinueRow.cardDp`, from the window's width:
+  73 dp on a 360 dp phone, 12 dp gutters); more than four scroll sideways, the fifth only just in
+  the page margin. Each card's cover box is a square the card's width, reserved from the first
+  frame (`SquareBox`): the cover sits at its bottom in its own ratio, the longer edge at the side
+  (`ContinueRow.coverSize`, `RatioCover`), the placeholder glyph filling the square until a
+  picture comes; the progress line (3 dp) runs along the cover's bottom edge, at the cover's
+  width (`CoverFrame`). Under it the title (one line) and the second line (13 sp, two lines
+  held whether used or not), at the card's width, so no card changes height. Continue watching
+  is a separate flat list (`watchingCard`) and is unchanged.
 - **The Play section** (D4, D5, D9): Continue listening and On this phone are flat 72 dp
   rows (cover, title, by-line, a progress line under Continue's), no box around them;
   "On this phone" in a by-line is muted with the offline glyph, never the accent. Your
@@ -2873,6 +2887,33 @@ One screen, `BrowseActivity` (not exported), in three modes:
   list sources (Plex's audio playlists as **Playlists**, programs, watchlists, custom
   lists). Offline: what is kept, "Offline · showing what's on this phone" (or "Home
   isn't answering · …").
+- **Places** (owner, 2026-12-11): devices.yml carries `preposition: "in" | "on"` beside
+  `short_name`, and the phone says a device's place with one function,
+  `shellkit.PlaceLabel`: the capitalized preposition and the short name (the configured one,
+  else the name less a trailing Screen / TV / Display), lowercased after it ("In office",
+  "On piano", "In living room"; a word in capitals such as "TV" is kept). `true` (a bare
+  `on` read as YAML 1.1) and a missing or unknown value are "on". The payload's `screens`
+  items carry `preposition` when set (`ScreenRemote.prepositionOf`), and it rides with
+  `shortName` through `TargetPicker.Target`, the cached list, `PlayButton.Candidate`/`Target`
+  and the remembered pick (`play.target.prep`). Used for TalkBack's chip and WHERE words
+  ("Playing in office. Move to another device"), the play button's spoken target ("…, in
+  office"), Now playing's More sheet header for a screen ("In office") and its volume line
+  ("Volume 12 in office"). Not yet: the mini player's "On <screen>", the widget's target chip
+  and `DeviceSurface.volumeLine` (the Devices tab) still say "on <name>".
+- **Where a Continue row was left** (2026-12-11): home's Continue rows (`/household/continue`)
+  and carry-on rows (Continue watching) name the device the item last played on when it is not
+  this phone: `device: {id, name, shortName, preposition}` and, when home knows, `deviceState`
+  (`playing` | `paused` | `idle`: that device and this item). The payload copies them onto
+  its rows (`BrowseTree.placeOnto`; an id that is not a screen id is dropped). Both rows end
+  their second line with the place ("S1 E3 · 42 min left · In office"; `ContinueRow.line`,
+  `WatchingRows.line`) and TalkBack adds it. A **tap** on such a row shows that device's Now
+  playing (the view switch, A: `target` the devices.yml key, nothing moves); offline a
+  Continue listening row resumes here as before. **Press and hold** adds **Resume on this
+  phone** (D, a move): when that device has the item now (playing or paused), Now playing
+  opens on it with `np.pull` (the row's ids) and, once its session answers with one of them,
+  moves it here (`Act.PULL`: the device paused, this phone at its place); another item there,
+  or no answer in 8 s, is a note and nothing moves. When the device is idle it is a plain
+  resume here from home's place. A row with no device, or this phone's, behaves as before.
 - **Continue watching** (Play tab, under Continue listening): the films and episodes this
   household started and did not finish, from `GET /api/v1/media/household/carry-on` (the
   payload's `continue-watching`; `/household/continue` is long audio only). Carry-on mixes
@@ -3310,7 +3351,8 @@ One screen, `BrowseActivity` (not exported), in three modes:
      ▾; at least 48 dp. A screen's short name is its `devices.yml` `short_name` ("Piano" for
      "Piano Tablet"), carried as `shortName` on the `screens` items and in the cached list;
      without one it is guessed by dropping a trailing "Screen", "TV" or "Display" from the name
-     (`PlayButton.shortName`). TalkBack still reads the whole name. Tapped, it opens the screen picker with the target ticked, and a pick
+     (`PlayButton.shortName`). TalkBack says the place: "Playing in office. Change device" (see
+     **Places** below). Tapped, it opens the screen picker with the target ticked, and a pick
      changes only the chip and the remembered target (it plays nothing). **What fits**
      (`PlayButton.fit`, measured as drawn): "left" goes first ("5 min · 2×"), then the time
      (the speed always stays), then the chip's name shortens ("This phone" → "Phone"), then
@@ -3364,8 +3406,17 @@ One screen, `BrowseActivity` (not exported), in three modes:
     "All watched"; "Not started · 11 h 7 min"; narrow, "in progress" goes first, then the time
     left). "Left" is the remaining time of every episode not watched. Under it a 2 dp line the
     full width: watched share in ink 60 %, in progress 30 %, the rest 10 %; then a 1 dp divider
-    at 8 % ink. A show's header is "5 seasons" with "2 finished" / "All watched": the started
-    count and the time left need per-season watched counts the show's list does not carry.
+    at 8 % ink. A show's header is "5 seasons" with "2 started · 1 finished · 31 h left"
+    (`ItemPage.showProgress`, from each season's household counts: home's `leafCount`,
+    `viewedLeafCount` (≥ 90 % watched), `inProgressCount`, `remainingSeconds`, carried by the
+    payload as `episodes`, `watchedEpisodes`, `startedEpisodes`, `leftSec`, and only when home
+    sent `remainingSeconds`; an hour and up is said to the hour); "All watched"; "Not started ·
+    40 h". From a home without the counts, "2 finished" / "All watched" as before. A season row's
+    progress line is its share watched and its badge "✓ 8 ep" once every episode is. On open the
+    show's button arms the season to resume (`ItemPage.resumeSeason`: the last with an episode
+    under way, else the first begun, else the first not finished) and reads "Resume Season 3 ·
+    Ep 3" (`ItemPage.showSeason`: the episode after those watched, so it assumes the season is
+    watched in order; the counts say how many, not which), or "Play Season 2" for one not begun.
   - **The list**, the page's only scroller. On open it is scrolled so the armed row sits whole
     at the top with the row before it cut at its middle (`ItemPage.listScroll`; no offset for
     the first episode). On a 411 × 915 dp phone at least 3 rows show (`listViewportDp`).

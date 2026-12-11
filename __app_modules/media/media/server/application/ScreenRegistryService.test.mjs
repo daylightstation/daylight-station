@@ -201,6 +201,22 @@ describe('ScreenRegistryService', () => {
     expect(await service.nameOf('browser:zzz')).toBeNull();
   });
 
+  it('places answers each screen id with its name, short name and preposition', async () => {
+    const store = memoryStore();
+    const service = new ScreenRegistryService({
+      store,
+      configuredScreens: { list: () => [
+        { id: 'fleet:office-tv', screenId: 'office-tv', name: 'Office Screen', room: null, type: 'linux-pc', shortName: 'Office', preposition: 'in' },
+        { id: 'fleet:den-tv', screenId: 'den-tv', name: 'Den TV', room: null, type: 'shield-tv' },
+      ] },
+      clock: { now: () => NOW },
+      logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+    });
+    const places = await service.places();
+    expect(places['fleet:office-tv']).toEqual({ id: 'fleet:office-tv', name: 'Office Screen', shortName: 'Office', preposition: 'in' });
+    expect(places['fleet:den-tv']).toEqual({ id: 'fleet:den-tv', name: 'Den TV' });
+  });
+
   it('writes are logged', async () => {
     const { service, logger } = build();
     await service.add({ name: 'Garage tablet', room: 'Garage' });

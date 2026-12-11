@@ -14,6 +14,9 @@
  * its own display on and off, GET /device/<id>/screen/toggle), or null.
  * `shortName` = devices.yml `short_name`, what a target chip says ("Piano" for
  * "Piano Tablet"); left out when not set.
+ * `preposition` = devices.yml `preposition`, how a place is said with the short
+ * name ("in" office, "on" piano): 'in' or 'on'. A bare `on` is YAML 1.1's `true`,
+ * read as 'on'; left out when not set (readers say "on").
  * `volume` = home can step the screen's hardware level (GET /device/<id>/volume/+
  * and /-): a `volume:` block, whose provider either reads the level back and
  * sets the next notch (daylight-android) or steps on its own (homeassistant,
@@ -34,6 +37,18 @@ function powerOf(device) {
   return null;
 }
 
+/**
+ * devices.yml `preposition` as 'in' | 'on', or null when not set. A YAML 1.1 parser
+ * reads a bare `on` as `true`, so `true` is 'on'; anything else is not a preposition.
+ * @param {unknown} raw
+ * @returns {'in'|'on'|null}
+ */
+export function prepositionOf(raw) {
+  if (raw === true) return 'on';
+  const word = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return word === 'in' || word === 'on' ? word : null;
+}
+
 export class ConfigMediaScreenCatalog {
   #config;
 
@@ -45,7 +60,7 @@ export class ConfigMediaScreenCatalog {
   /**
    * @param {string} [householdId]
    * @returns {Array<{id:string, screenId:string, name:string, room:string|null, type:string|null,
-   *   wakeable:boolean, power:'device'|'screen'|null, volume:boolean, shortName?:string}>}
+   *   wakeable:boolean, power:'device'|'screen'|null, volume:boolean, shortName?:string, preposition?:'in'|'on'}>}
    */
   list(householdId) {
     const devices = this.#config?.getHouseholdDevices?.(householdId)?.devices;
@@ -56,6 +71,7 @@ export class ConfigMediaScreenCatalog {
       const media = device.content_control || device.fleet || device.plex || PLAYBACK_TYPES.has(device.type);
       if (!media) continue;
       const shortName = typeof device.short_name === 'string' ? device.short_name.trim() : '';
+      const preposition = prepositionOf(device.preposition);
       out.push({
         id: `fleet:${key}`,
         screenId: key,
@@ -66,6 +82,7 @@ export class ConfigMediaScreenCatalog {
         power: powerOf(device),
         volume: Boolean(device.volume && typeof device.volume === 'object'),
         ...(shortName ? { shortName } : {}),
+        ...(preposition ? { preposition } : {}),
       });
     }
     return out;
