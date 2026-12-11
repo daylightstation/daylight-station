@@ -100,7 +100,7 @@ import { UserIdentityService } from "./2_domains/messaging/services/UserIdentity
 import { TelegramIdentityAdapter } from "./1_adapters/messaging/TelegramIdentityAdapter.mjs";
 import { HttpClient } from "./0_system/services/HttpClient.mjs";
 import { PlexSessionAdapter } from "../../__capabilities/playback/server/adapters/plex/PlexSessionAdapter.mjs";
-import { PlexTranscodeCensus } from "../../__capabilities/playback/server/adapters/plex/PlexTranscodeCensus.mjs";
+import { PlexTranscodeCensus } from "../../__capabilities/playback/server/composition/content-api.mjs";
 import { PlaybackSessionRegistry } from "../../__capabilities/playback/server/public.mjs";
 import { ReportPlaybackSession } from "../../__capabilities/playback/server/public.mjs";
 import { createPlexSurfaceIdentityResolver } from '#composition/modules/plexSurfaceIdentity.mjs';
@@ -227,9 +227,8 @@ import { createDevProxy } from '#api/v1/middleware/createDevProxy.mjs';
 import { createFrontendStaticRouter, frameAncestorsPolicy } from '#api/middleware/platformHttp.mjs';
 import { DevRequestForwarder } from '#adapters/http/DevRequestForwarder.mjs';
 import { createAdminRouter } from "./4_api/v1/routers/admin/index.mjs";
-import { createAdminContentSegmentsRouter } from "../../__capabilities/content-catalog/server/api/admin/contentSegments.mjs";
-import { YamlSurroundSegmentWriter } from "../../__capabilities/content-catalog/server/adapters/persistence/YamlSurroundSegmentWriter.mjs";
-import { PlexRecordingPeaks } from "../../__app_modules/media/media/server/adapters/segments/PlexRecordingPeaks.mjs";
+import { createAdminContentSegmentsRouter, YamlSurroundSegmentWriter } from "../../__capabilities/content-catalog/server/composition/api-context.mjs";
+import { PlexRecordingPeaks } from "../../__app_modules/media/media/server/composition/content-api.mjs";
 import { createOAuthRouter } from "./4_api/v1/routers/admin/oauth.mjs";
 // Admin app-services (constructed HERE at the composition root and injected into
 // the admin router; keeps 4_api/**/admin/* free of #apps imports).
@@ -2312,9 +2311,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
 
   // A printer with `power_switch: switch.x` is power cycled when it stops taking jobs.
   const printerSwitches = new Map();
+  const printerScheduler = new NodeApplicationScheduler();
   const printerSelfHealing = new PrinterSelfHealing({
     switches: printerSwitches,
     printer: (name) => printerRegistry.get(name),
+    sleep: (ms) => printerScheduler.wait(ms),
     logger: hardwareLogger,
   });
   const printerRegistry = new ThermalPrinterRegistry({

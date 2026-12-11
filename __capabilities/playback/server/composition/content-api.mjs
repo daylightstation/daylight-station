@@ -178,3 +178,6 @@ export function createPlaybackQueueRouter({ contentIdResolver, contentCatalog, m
         logger,
       });
 }
+
+// Plex's running encodes (read-only census) for capacity admission, wired by installed composition.
+export { PlexTranscodeCensus } from "../adapters/plex/PlexTranscodeCensus.mjs";

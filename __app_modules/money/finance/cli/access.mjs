@@ -1,11 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { readFile } from '#system/utils/FileIO.mjs';
 
 // DAYLIGHT_BASE_PATH from the repo-root .env, the way the media CLIs find it.
 function readRepoDotEnv(key) {
   const file = fileURLToPath(new URL('../../../../.env', import.meta.url));
-  try { return existsSync(file) ? dotenv.parse(readFileSync(file))[key] || undefined : undefined; } catch { return undefined; }
+  try {
+    const text = readFile(file);
+    return text !== null ? dotenv.parse(text)[key] || undefined : undefined;
+  } catch { return undefined; }
 }
 
 /**

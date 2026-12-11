@@ -22,6 +22,8 @@ import os from 'node:os';
 import { BuildMetadataSource } from '#adapters/runtime/BuildMetadataSource.mjs';
 import { RelayWatchdogFirmwareGateway } from '#adapters/hardware/firmware/EventBusFirmwareRelayGateways.mjs';
 import { createLogStoreQuery, logStoreBaseFromSinkUrl } from '#adapters/logging/logStoreQuery.mjs';
+import { createBoardHealthPageReader } from '#adapters/hardware/boardHealthPage.mjs';
+import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationScheduler.mjs';
 import {
   FleetStatusService, createFirmwareLastSeen, firmwareRead, wakeRead, duration, intervalMs,
 } from '#apps/devices/services/FleetStatusService.mjs';
@@ -41,7 +43,12 @@ export function createFleetStatus({ eventBus, playbackHubContainer, haGateway, d
   const queryLogs = logBase ? createLogStoreQuery({ baseUrl: logBase, limit: 200 }) : null;
 
   const firmwareSources = ['kitchen-relay', 'food-scale-relay', 'barcode-relay', 'omr-relay', 'obd-relay', 'fitness'];
-  const lastSeen = createFirmwareLastSeen({ gateway: new RelayWatchdogFirmwareGateway({ eventBus }), eventBus, sources: firmwareSources });
+  // Only which client is which source, and when it goes: not the whole bus.
+  const clientLinks = eventBus ? {
+    onClientMessage: (listener) => eventBus.onClientMessage?.(listener),
+    onClientDisconnection: (listener) => eventBus.onClientDisconnection?.(listener),
+  } : null;
+  const lastSeen = createFirmwareLastSeen({ gateway: new RelayWatchdogFirmwareGateway({ eventBus }), clientLinks, sources: firmwareSources });
   const build = new BuildMetadataSource({ checkoutDirectory });
   const startedAt = Date.now();
 
@@ -153,13 +160,12 @@ export function createFleetStatus({ eventBus, playbackHubContainer, haGateway, d
   }
 
   // Boards that never connect to the server but answer a health page: asked when the pane is read.
+  const readBoardHealthPage = createBoardHealthPageReader({ timeoutMs: 2500 });
   for (const b of Array.isArray(fleetConfig.polled) ? fleetConfig.polled : []) {
     if (!b?.id || !/^https?:\/\//.test(b?.health || '')) continue;
     let last = null; // { at, body }: the last answer, kept for "last heard"
     const ask = async () => {
-      const res = await fetch(b.health, { signal: AbortSignal.timeout(2500) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = await res.json().catch(() => ({}));
+      const body = await readBoardHealthPage(b.health);
       last = { at: Date.now(), body };
       return body;
     };
@@ -216,5 +222,5 @@ export function createFleetStatus({ eventBus, playbackHubContainer, haGateway, d
   }
 
   logger?.info?.('fleet.members', { count: members.length, logStore: Boolean(queryLogs) });
-  return new FleetStatusService({ members, queryLogs });
+  return new FleetStatusService({ members, queryLogs, scheduler: new NodeApplicationScheduler() });
 }

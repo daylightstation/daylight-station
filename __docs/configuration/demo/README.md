@@ -25,7 +25,7 @@ Ages are set relative to 2026 so every feature has someone to use it.
 | `HOUSEHOLD_NAME` | `household/household.yml` | `The March Family` |
 | `TIMEZONE` | `system/config/system.yml` | `America/New_York` |
 | `PUBLIC_HOST` | `system/config/domains.yml`, `household/hardware/devices.yml` | `daylight.example.com` (the name people open in a browser) |
-| `LAN_HOST` | `system/config/domains.yml` | `192.168.1.20:3111` (host and port on the LAN) |
+| `LAN_HOST` | `system/config/domains.yml` | `192.0.2.20:3111` (host and port on the LAN; use your server's own address) |
 
 Also included: a kitchen display at `/screen/kitchen` (`household/screens/kitchen.yml`) built only from widgets that need no outside service, an empty device list, and an empty job list (`system/config/jobs.yml`; every job reaches an outside service).
 

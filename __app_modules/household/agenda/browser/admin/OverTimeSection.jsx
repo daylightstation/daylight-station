@@ -3,10 +3,7 @@
 // household's words; the rule names never show.
 import React, { useState } from 'react';
 import { CloseButton, Group, Radio, SegmentedControl, Stack, Text } from '@mantine/core';
-import ListInputCell from '../../../../../__capabilities/content-catalog/browser/admin/ListInputCell.jsx';
-import {
-  useCatalogContentInfo,
-} from '../../../../../__capabilities/content-catalog/browser/admin/catalogContentInfo.js';
+import { ListInputCell, useCatalogContentInfo } from '../../../../../__capabilities/content-catalog/browser/list-editor.jsx';
 import { itemInput } from './tableModel.js';
 
 const CHOICES = [

@@ -128,3 +128,5 @@ export function createAgendaRuntime({
 export {AgendaResourceAliases};
 
 export {createConfiguredMigrationOwnership} from './adapters/migrationConfiguration.mjs';
+
+export {createContentPlayability} from './adapters/ContentPlayability.mjs';
