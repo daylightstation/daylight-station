@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from '../../../../../tests/_lib/memory-http/request.mjs';
 import { createProxyRouter } from './proxy.mjs';
-import { RegistryPlaybackStreamGateway } from '../../../1_adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '../../../1_adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from '../../../../../tests/_lib/resolvingRegistry.mjs';
 
 // RQ-STEER-14: a stream mint may carry the person's track choice. Without
 // one, the mint request reaching the adapter is exactly what it was before.
@@ -34,18 +35,17 @@ describe('GET /proxy/plex/stream/:ratingKey — track choice', () => {
   });
 });
 
-describe('RegistryPlaybackStreamGateway — track choice', () => {
-  const gatewayWith = (adapter) => new RegistryPlaybackStreamGateway({
-    registry: new Map([['plex', adapter]]), logger: { warn() {}, sampled() {} },
+describe('SourcePlaybackStreamGateway — track choice', () => {
+  const gatewayWith = (adapter) => new SourcePlaybackStreamGateway({ registry: resolvingRegistry(new Map([['plex', adapter]])), logger: { warn() {}, sampled() {} },
   });
 
-  it('hands the tracks to the adapter only when present', async () => {
-    const adapter = { getMediaUrl: vi.fn(async () => ({ url: '/u' })) };
+  it('hands the tracks to the source only when present', async () => {
+    const adapter = { mintStream: vi.fn(async () => ({ kind: 'found', url: '/u' })) };
     const gateway = gatewayWith(adapter);
-    await gateway.mint({ contentId: 'plex:1', startSec: 0 });
-    expect(adapter.getMediaUrl).toHaveBeenLastCalledWith('1', { startOffset: 0, session: null });
-    await gateway.mint({ contentId: 'plex:1', startSec: 0, tracks: { subtitleStreamId: '0' } });
-    expect(adapter.getMediaUrl).toHaveBeenLastCalledWith('1', { startOffset: 0, session: null, tracks: { subtitleStreamId: '0' } });
+    await gateway.mint({ contentId: 'plex:1', quality: 'auto', startSec: 0 });
+    expect(adapter.mintStream).toHaveBeenLastCalledWith('1', { quality: 'auto', startSec: 0 });
+    await gateway.mint({ contentId: 'plex:1', quality: 'auto', startSec: 0, tracks: { subtitleStreamId: '0' } });
+    expect(adapter.mintStream).toHaveBeenLastCalledWith('1', { quality: 'auto', startSec: 0, tracks: { subtitleStreamId: '0' } });
   });
 });
 

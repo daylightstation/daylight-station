@@ -2,7 +2,8 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { createProxyRouter } from '#backend/src/4_api/v1/routers/proxy.mjs';
-import { RegistryPlaybackStreamGateway } from '#adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '#adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from '../../../_lib/resolvingRegistry.mjs';
 import { MintPlaybackStream } from "../../../../__capabilities/content-catalog/server/application/proxy/MintPlaybackStream.mjs";
 
 /**
@@ -20,10 +21,12 @@ function harness({ mediaUrl = 'http://plex.example/video/:/transcode/x.mpd', rea
     error: vi.fn(),
   };
   const adapter = {
-    getMediaUrl: vi.fn(async () => (mediaUrl ? { url: mediaUrl } : { url: null, reason })),
+    mintStream: vi.fn(async () => (mediaUrl
+      ? { kind: 'found', url: mediaUrl, streamSessionId: null, deliveredQuality: '720' }
+      : { kind: 'not_found', reason })),
   };
   const registry = { get: (name) => (name === 'plex' ? adapter : null) };
-  const gateway = new RegistryPlaybackStreamGateway({ registry, logger });
+  const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry), logger });
   const mintPlaybackStream = new MintPlaybackStream({ gateway });
 
   const app = express();
@@ -38,12 +41,12 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   let h;
   beforeEach(() => { h = harness(); });
 
-  test('logs one sampled plex.stream.mint per successful mint', async () => {
+  test('logs one sampled playback.stream.mint per successful mint', async () => {
     await request(h.app).get('/proxy/plex/stream/694719?offset=120');
 
-    const calls = sampledCalls(h.logger, 'plex.stream.mint');
+    const calls = sampledCalls(h.logger, 'playback.stream.mint');
     expect(calls, 'a mint produced no log line').toHaveLength(1);
-    expect(calls[0][1]).toMatchObject({ ratingKey: '694719', startOffset: 120 });
+    expect(calls[0][1]).toMatchObject({ contentId: 'plex:694719', startSec: 120, deliveredQuality: '720' });
     // Budgeted, so a storm reports an aggregate instead of 495 lines.
     expect(calls[0][2]).toMatchObject({ maxPerMinute: 20 });
   });
@@ -51,7 +54,7 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   test('carries the client session id when the caller supplies one', async () => {
     await request(h.app).get('/proxy/plex/stream/694719?session=IIni70e01E');
 
-    expect(sampledCalls(h.logger, 'plex.stream.mint')[0][1]).toMatchObject({ session: 'IIni70e01E' });
+    expect(sampledCalls(h.logger, 'playback.stream.mint')[0][1]).toMatchObject({ session: 'IIni70e01E' });
   });
 
   // Absence has to be unambiguous: a missing field must say WHICH absence it
@@ -59,14 +62,14 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   test('records a null session rather than omitting the field', async () => {
     await request(h.app).get('/proxy/plex/stream/694719');
 
-    expect(sampledCalls(h.logger, 'plex.stream.mint')[0][1]).toHaveProperty('session', null);
+    expect(sampledCalls(h.logger, 'playback.stream.mint')[0][1]).toHaveProperty('session', null);
   });
 
   test('counts every repeat — the storm was one ratingKey minted over and over', async () => {
     for (let i = 0; i < 5; i += 1) {
       await request(h.app).get('/proxy/plex/stream/694719');
     }
-    expect(sampledCalls(h.logger, 'plex.stream.mint')).toHaveLength(5);
+    expect(sampledCalls(h.logger, 'playback.stream.mint')).toHaveLength(5);
   });
 
   test('a mint that yields no URL logs a failure, not a success', async () => {
@@ -75,25 +78,25 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
     const res = await request(failing.app).get('/proxy/plex/stream/694719');
 
     expect(res.status).toBe(404);
-    expect(sampledCalls(failing.logger, 'plex.stream.mint')).toHaveLength(0);
+    expect(sampledCalls(failing.logger, 'playback.stream.mint')).toHaveLength(0);
     expect(failing.logger.warn).toHaveBeenCalledWith(
-      'plex.stream.mint-failed',
-      expect.objectContaining({ ratingKey: '694719', reason: 'no-media-part' }),
+      'playback.stream.mint-failed',
+      expect.objectContaining({ contentId: 'plex:694719', reason: 'no-media-part' }),
     );
   });
 
   test('a missing adapter is skipped, and says so', async () => {
     const app = express();
     const logger = { sampled: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() };
-    const gateway = new RegistryPlaybackStreamGateway({ registry: { get: () => null }, logger });
+    const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry({ get: () => null }), logger });
     app.use('/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger }));
 
     const res = await request(app).get('/proxy/plex/stream/694719');
 
     expect(res.status).toBe(404);
-    expect(logger.warn).toHaveBeenCalledWith(
-      'plex.stream.mint-skipped',
-      expect.objectContaining({ ratingKey: '694719', reason: 'no-plex-adapter' }),
+    expect(logger.info).toHaveBeenCalledWith(
+      'playback.stream.mint-unsupported',
+      expect.objectContaining({ contentId: 'plex:694719', hasSource: false }),
     );
   });
 });

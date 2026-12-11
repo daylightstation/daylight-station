@@ -15,7 +15,8 @@ import { getAppPort } from './configHelper.mjs';
 import { PlexAdapter } from "../../__capabilities/content-catalog/server/adapters/providers/plex/PlexAdapter.mjs";
 import { HttpClient } from '../../__backend/src/0_system/services/HttpClient.mjs';
 import { createLogger } from '../../__backend/src/0_system/logging/logger.mjs';
-import { RegistryPlaybackStreamGateway } from '../../__backend/src/1_adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '../../__backend/src/1_adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from './resolvingRegistry.mjs';
 import { MintPlaybackStream } from "../../__capabilities/content-catalog/server/application/proxy/MintPlaybackStream.mjs";
 import { createProxyRouter } from '../../__backend/src/4_api/v1/routers/proxy.mjs';
 import { createContentRouter } from "../../__capabilities/content-catalog/server/api/content.mjs";
@@ -180,8 +181,7 @@ const adapter = new Adapter({
   logger,
   ...(policy === 'branch' ? {} : { protocol: policy === 'hls-copy-55854' ? 'hls' : 'dash' }),
 }, { httpClient: new AuthenticatedProxyHttpClient({ logger }), logger });
-const gateway = new RegistryPlaybackStreamGateway({
-  registry: new Map([['plex', adapter]]), logger,
+const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry(new Map([['plex', adapter]])), logger,
 });
 const app = express();
 app.use('/api/v1/proxy', createProxyRouter({

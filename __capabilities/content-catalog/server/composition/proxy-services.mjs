@@ -11,7 +11,7 @@ import { FilesystemProxyAssetCache } from "#adapters/proxy/FilesystemProxyAssetC
 import { KomgaCompositeImageSource } from "#adapters/proxy/KomgaCompositeImageSource.mjs";
 import { DeviceFileThumbnailSource } from "#adapters/proxy/DeviceFileThumbnailSource.mjs";
 import { HttpDynamicStreamGateway } from "#adapters/proxy/HttpDynamicStreamGateway.mjs";
-import { RegistryPlaybackStreamGateway } from "#adapters/proxy/RegistryPlaybackStreamGateway.mjs";
+import { SourcePlaybackStreamGateway } from "#adapters/proxy/SourcePlaybackStreamGateway.mjs";
 import { RegistrySubtitleStreamGateway } from "#adapters/proxy/RegistrySubtitleStreamGateway.mjs";
 import { compositeHeroImage } from "#rendering/canvas/compositeHero.mjs";
 
@@ -27,7 +27,7 @@ export function createCatalogProxyServices({ logger, mediaBasePath, registry, pr
     talkAudio: mediaBasePath ? new TalkAudioRendition({ mediaBasePath, logger: proxyLogger }) : null,
   });
   const mintPlaybackStream = new MintPlaybackStream({
-    gateway: new RegistryPlaybackStreamGateway({ registry, logger: proxyLogger }),
+    gateway: new SourcePlaybackStreamGateway({ registry, logger: proxyLogger }),
   });
   const getSubtitleSidecar = new GetSubtitleSidecar({
     gateway: new RegistrySubtitleStreamGateway({ registry }),

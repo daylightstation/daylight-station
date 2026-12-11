@@ -87,3 +87,12 @@ describe('_generateSessionIds — frontend-supplied sessions are unchanged', () 
     expect(a.sessionIdentifier).not.toBe(b.sessionIdentifier);
   });
 });
+
+describe('_generateSessionIds — a named stream session', () => {
+  it('a given streamSessionId is the session identifier', () => {
+    const plex = adapter();
+    const ids = plex._generateSessionIds('phone-1', null, 'abcd-1234-efgh');
+    expect(ids.sessionIdentifier).toBe('abcd-1234-efgh');
+    expect(ids.clientIdentifier).toBe('phone-1');
+  });
+});

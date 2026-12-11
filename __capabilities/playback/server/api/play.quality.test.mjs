@@ -8,7 +8,8 @@ import { PlaybackReadService } from '../application/services/PlaybackReadService
 import { PlayResponseService } from '../application/services/PlayResponseService.mjs';
 import { RegistryContentCatalogGateway } from '../../../content-catalog/server/adapters/RegistryContentCatalogGateway.mjs';
 import { PlexAdapter } from '../../../content-catalog/server/adapters/providers/plex/PlexAdapter.mjs';
-import { RegistryPlaybackStreamGateway } from '../../../../__backend/src/1_adapters/proxy/RegistryPlaybackStreamGateway.mjs';
+import { SourcePlaybackStreamGateway } from '../../../../__backend/src/1_adapters/proxy/SourcePlaybackStreamGateway.mjs';
+import { resolvingRegistry } from '../../../../tests/_lib/resolvingRegistry.mjs';
 import { MintPlaybackStream } from '../../../content-catalog/server/application/proxy/MintPlaybackStream.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, sampled() {} };
@@ -41,7 +42,7 @@ function setup() {
     contentIdResolver: { resolve: id => ({ source: 'plex', localId: String(id).split(':').pop() }) }, logger });
   const app = express();
   app.use('/api/v1/play', createPlayRouter({ playbackReadService, logger }));
-  app.use('/api/v1/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new RegistryPlaybackStreamGateway({ registry, logger }) }), logger }));
+  app.use('/api/v1/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry), logger }) }), logger }));
   app.use((error, _req, res, _next) => res.status(error.status ?? 500).json({ code: error.code, error: error.message }));
   return { app, decisions };
 }
