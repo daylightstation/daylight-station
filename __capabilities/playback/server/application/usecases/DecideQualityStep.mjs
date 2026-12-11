@@ -37,6 +37,7 @@ function evidenceOf(raw) {
       atMs: s.atMs,
       bufferAheadSec: finite(s.bufferAheadSec) ? s.bufferAheadSec : null,
       growthRate: finite(s.growthRate) ? s.growthRate : null,
+      durationMs: finite(s.durationMs) && s.durationMs >= 0 ? s.durationMs : null,
     } : null)),
     samples: listOf(raw.samples, 'evidence.samples', (s) => (finite(s.atMs) && finite(s.bufferAheadSec)
       ? { atMs: s.atMs, bufferAheadSec: s.bufferAheadSec, playing: s.playing === true } : null)),

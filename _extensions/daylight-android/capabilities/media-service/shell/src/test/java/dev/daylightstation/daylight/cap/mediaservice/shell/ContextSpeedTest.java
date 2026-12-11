@@ -81,6 +81,20 @@ public class ContextSpeedTest {
 
     void settle() { io.drain(); main.drain(); later.elapse(); io.drain(); main.drain(); }
 
+    /**
+     * Resume on this phone from a screen that is off (ScreenOff): the screen had declined 2x and played at 1x. The
+     * item plays here at the course's remembered 2x, and nothing is posted: the screen's 1x never replaces it.
+     */
+    @Test public void aResumedItemPlaysAtTheCoursesRateAndRecordsNoChoice() {
+        ScreenOff.Place tv = new ScreenOff.Place("office-tv", "plex:501", "Episode 11", "", true, true, "", 986_000);
+        home.answer = answer(2f, "remembered");
+        speed.onItem(episode(tv.contentId));
+        settle();
+        assertEquals(2f, player.now, 0);
+        assertTrue("no speed choice recorded: " + home.posts, home.posts.isEmpty());
+        assertTrue(prefs.puts.isEmpty());
+    }
+
     @Test public void aCachedRateAppliesAtOnceBeforeHomeAnswers() {
         cache.put("album:a course", 1.5f);
         speed.onItem(episode("plex:501"));

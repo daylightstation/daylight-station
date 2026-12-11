@@ -1,0 +1,2731 @@
+{
+  "playbackRate": 2,
+  "asks": [
+    {
+      "current": "720",
+      "atMs": 34000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 34000,
+        "stalls": [{
+          "atMs": 17300,
+          "bufferAheadSec": 0,
+          "growthRate": 0.3225806451612903,
+          "durationMs": 16700
+        }],
+        "samples": [
+          {
+            "atMs": 2000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 4000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 6000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 8000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 10000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 12000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 14000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 16000,
+            "bufferAheadSec": 2.599999999999999,
+            "playing": true
+          },
+          {
+            "atMs": 18000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 20000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 22000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 24000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 26000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 28000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 30000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 32000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 34000,
+            "bufferAheadSec": 6,
+            "playing": false
+          }
+        ],
+        "seeks": [{
+          "atMs": 0,
+          "source": "start"
+        }]
+      },
+      "steps": []
+    },
+    {
+      "current": "480",
+      "atMs": 68000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 68000,
+        "stalls": [{
+          "atMs": 51400,
+          "bufferAheadSec": 0,
+          "growthRate": 0.3191489361702127,
+          "durationMs": 16600
+        }],
+        "samples": [
+          {
+            "atMs": 36000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 38000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 40000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 42000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 44000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 46000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 48000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 50000,
+            "bufferAheadSec": 2.600000000000003,
+            "playing": true
+          },
+          {
+            "atMs": 52000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 54000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 56000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 58000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 60000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 62000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 64000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 66000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 68000,
+            "bufferAheadSec": 6,
+            "playing": false
+          }
+        ],
+        "seeks": [{
+          "atMs": 34000,
+          "source": "start"
+        }]
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 84000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 84000,
+        "stalls": [
+          {
+            "atMs": 51400,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3191489361702127,
+            "durationMs": 25500
+          },
+          {
+            "atMs": 83000,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3333333333333333,
+            "durationMs": 1000
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 36000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 38000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 40000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 42000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 44000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 46000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 48000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 50000,
+            "bufferAheadSec": 2.600000000000003,
+            "playing": true
+          },
+          {
+            "atMs": 52000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 54000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 56000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 58000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 60000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 62000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 64000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 66000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 68000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 70000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 72000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 74000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 76000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 78000,
+            "bufferAheadSec": 9.800000000000008,
+            "playing": true
+          },
+          {
+            "atMs": 80000,
+            "bufferAheadSec": 5.800000000000022,
+            "playing": true
+          },
+          {
+            "atMs": 82000,
+            "bufferAheadSec": 1.8000000000000362,
+            "playing": true
+          },
+          {
+            "atMs": 84000,
+            "bufferAheadSec": 0,
+            "playing": false
+          }
+        ],
+        "seeks": [{
+          "atMs": 34000,
+          "source": "start"
+        }]
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 100000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 100000,
+        "stalls": [
+          {
+            "atMs": 51400,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3191489361702127,
+            "durationMs": 25500
+          },
+          {
+            "atMs": 83000,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3333333333333333,
+            "durationMs": 17000
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 40000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 42000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 44000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 46000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 48000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 50000,
+            "bufferAheadSec": 2.600000000000003,
+            "playing": true
+          },
+          {
+            "atMs": 52000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 54000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 56000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 58000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 60000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 62000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 64000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 66000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 68000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 70000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 72000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 74000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 76000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 78000,
+            "bufferAheadSec": 9.800000000000008,
+            "playing": true
+          },
+          {
+            "atMs": 80000,
+            "bufferAheadSec": 5.800000000000022,
+            "playing": true
+          },
+          {
+            "atMs": 82000,
+            "bufferAheadSec": 1.8000000000000362,
+            "playing": true
+          },
+          {
+            "atMs": 84000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 86000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 88000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 90000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 92000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 94000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 96000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 98000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 100000,
+            "bufferAheadSec": 9,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 116000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 116000,
+        "stalls": [
+          {
+            "atMs": 83000,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3333333333333333,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 111500,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3157894736842105,
+            "durationMs": 4500
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 56000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 58000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 60000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 62000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 64000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 66000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 68000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 70000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 72000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 74000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 76000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 78000,
+            "bufferAheadSec": 9.800000000000008,
+            "playing": true
+          },
+          {
+            "atMs": 80000,
+            "bufferAheadSec": 5.800000000000022,
+            "playing": true
+          },
+          {
+            "atMs": 82000,
+            "bufferAheadSec": 1.8000000000000362,
+            "playing": true
+          },
+          {
+            "atMs": 84000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 86000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 88000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 90000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 92000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 94000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 96000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 98000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 100000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 102000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 104000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 106000,
+            "bufferAheadSec": 11.000000000000004,
+            "playing": true
+          },
+          {
+            "atMs": 108000,
+            "bufferAheadSec": 7.000000000000018,
+            "playing": true
+          },
+          {
+            "atMs": 110000,
+            "bufferAheadSec": 3.000000000000014,
+            "playing": true
+          },
+          {
+            "atMs": 112000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 114000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 116000,
+            "bufferAheadSec": 3,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 132000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 132000,
+        "stalls": [
+          {
+            "atMs": 83000,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3333333333333333,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 111500,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3157894736842105,
+            "durationMs": 20500
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 72000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 74000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 76000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 78000,
+            "bufferAheadSec": 9.800000000000008,
+            "playing": true
+          },
+          {
+            "atMs": 80000,
+            "bufferAheadSec": 5.800000000000022,
+            "playing": true
+          },
+          {
+            "atMs": 82000,
+            "bufferAheadSec": 1.8000000000000362,
+            "playing": true
+          },
+          {
+            "atMs": 84000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 86000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 88000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 90000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 92000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 94000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 96000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 98000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 100000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 102000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 104000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 106000,
+            "bufferAheadSec": 11.000000000000004,
+            "playing": true
+          },
+          {
+            "atMs": 108000,
+            "bufferAheadSec": 7.000000000000018,
+            "playing": true
+          },
+          {
+            "atMs": 110000,
+            "bufferAheadSec": 3.000000000000014,
+            "playing": true
+          },
+          {
+            "atMs": 112000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 114000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 116000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 118000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 120000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 122000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 124000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 126000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 128000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 130000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 132000,
+            "bufferAheadSec": 9,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 148000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 148000,
+        "stalls": [
+          {
+            "atMs": 111500,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3157894736842105,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 140100,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3703703703703704,
+            "durationMs": 7900
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 88000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 90000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 92000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 94000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 96000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 98000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 100000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 102000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 104000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 106000,
+            "bufferAheadSec": 11.000000000000004,
+            "playing": true
+          },
+          {
+            "atMs": 108000,
+            "bufferAheadSec": 7.000000000000018,
+            "playing": true
+          },
+          {
+            "atMs": 110000,
+            "bufferAheadSec": 3.000000000000014,
+            "playing": true
+          },
+          {
+            "atMs": 112000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 114000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 116000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 118000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 120000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 122000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 124000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 126000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 128000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 130000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 132000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 134000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 136000,
+            "bufferAheadSec": 8.199999999999946,
+            "playing": true
+          },
+          {
+            "atMs": 138000,
+            "bufferAheadSec": 4.199999999999889,
+            "playing": true
+          },
+          {
+            "atMs": 140000,
+            "bufferAheadSec": 0.1999999999998323,
+            "playing": true
+          },
+          {
+            "atMs": 142000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 144000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 146000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 148000,
+            "bufferAheadSec": 3,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 164000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 164000,
+        "stalls": [
+          {
+            "atMs": 111500,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3157894736842105,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 140100,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3703703703703704,
+            "durationMs": 22500
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 104000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 106000,
+            "bufferAheadSec": 11.000000000000004,
+            "playing": true
+          },
+          {
+            "atMs": 108000,
+            "bufferAheadSec": 7.000000000000018,
+            "playing": true
+          },
+          {
+            "atMs": 110000,
+            "bufferAheadSec": 3.000000000000014,
+            "playing": true
+          },
+          {
+            "atMs": 112000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 114000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 116000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 118000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 120000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 122000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 124000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 126000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 128000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 130000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 132000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 134000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 136000,
+            "bufferAheadSec": 8.199999999999946,
+            "playing": true
+          },
+          {
+            "atMs": 138000,
+            "bufferAheadSec": 4.199999999999889,
+            "playing": true
+          },
+          {
+            "atMs": 140000,
+            "bufferAheadSec": 0.1999999999998323,
+            "playing": true
+          },
+          {
+            "atMs": 142000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 144000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 146000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 148000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 150000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 152000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 154000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 156000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 158000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 160000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 162000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 164000,
+            "bufferAheadSec": 9.19999999999996,
+            "playing": true
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 180000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 180000,
+        "stalls": [
+          {
+            "atMs": 140100,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3703703703703704,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 168600,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3488372093023256,
+            "durationMs": 11400
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 120000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 122000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 124000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 126000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 128000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 130000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 132000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 134000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 136000,
+            "bufferAheadSec": 8.199999999999946,
+            "playing": true
+          },
+          {
+            "atMs": 138000,
+            "bufferAheadSec": 4.199999999999889,
+            "playing": true
+          },
+          {
+            "atMs": 140000,
+            "bufferAheadSec": 0.1999999999998323,
+            "playing": true
+          },
+          {
+            "atMs": 142000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 144000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 146000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 148000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 150000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 152000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 154000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 156000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 158000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 160000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 162000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 164000,
+            "bufferAheadSec": 9.19999999999996,
+            "playing": true
+          },
+          {
+            "atMs": 166000,
+            "bufferAheadSec": 5.199999999999903,
+            "playing": true
+          },
+          {
+            "atMs": 168000,
+            "bufferAheadSec": 1.1999999999998465,
+            "playing": true
+          },
+          {
+            "atMs": 170000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 172000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 174000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 176000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 178000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 180000,
+            "bufferAheadSec": 6,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 196000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 196000,
+        "stalls": [
+          {
+            "atMs": 140100,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3703703703703704,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 168600,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3488372093023256,
+            "durationMs": 22600
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 136000,
+            "bufferAheadSec": 8.199999999999946,
+            "playing": true
+          },
+          {
+            "atMs": 138000,
+            "bufferAheadSec": 4.199999999999889,
+            "playing": true
+          },
+          {
+            "atMs": 140000,
+            "bufferAheadSec": 0.1999999999998323,
+            "playing": true
+          },
+          {
+            "atMs": 142000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 144000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 146000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 148000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 150000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 152000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 154000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 156000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 158000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 160000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 162000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 164000,
+            "bufferAheadSec": 9.19999999999996,
+            "playing": true
+          },
+          {
+            "atMs": 166000,
+            "bufferAheadSec": 5.199999999999903,
+            "playing": true
+          },
+          {
+            "atMs": 168000,
+            "bufferAheadSec": 1.1999999999998465,
+            "playing": true
+          },
+          {
+            "atMs": 170000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 172000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 174000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 176000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 178000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 180000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 182000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 184000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 186000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 188000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 190000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 192000,
+            "bufferAheadSec": 10.399999999999977,
+            "playing": true
+          },
+          {
+            "atMs": 194000,
+            "bufferAheadSec": 6.39999999999992,
+            "playing": true
+          },
+          {
+            "atMs": 196000,
+            "bufferAheadSec": 2.3999999999998636,
+            "playing": true
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 212000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 212000,
+        "stalls": [
+          {
+            "atMs": 168600,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3488372093023256,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 197200,
+            "bufferAheadSec": 0,
+            "growthRate": 0.32608695652173914,
+            "durationMs": 14800
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 152000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 154000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 156000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 158000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 160000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 162000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 164000,
+            "bufferAheadSec": 9.19999999999996,
+            "playing": true
+          },
+          {
+            "atMs": 166000,
+            "bufferAheadSec": 5.199999999999903,
+            "playing": true
+          },
+          {
+            "atMs": 168000,
+            "bufferAheadSec": 1.1999999999998465,
+            "playing": true
+          },
+          {
+            "atMs": 170000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 172000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 174000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 176000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 178000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 180000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 182000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 184000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 186000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 188000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 190000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 192000,
+            "bufferAheadSec": 10.399999999999977,
+            "playing": true
+          },
+          {
+            "atMs": 194000,
+            "bufferAheadSec": 6.39999999999992,
+            "playing": true
+          },
+          {
+            "atMs": 196000,
+            "bufferAheadSec": 2.3999999999998636,
+            "playing": true
+          },
+          {
+            "atMs": 198000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 200000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 202000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 204000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 206000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 208000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 210000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 212000,
+            "bufferAheadSec": 6,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 228000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 228000,
+        "stalls": [
+          {
+            "atMs": 168600,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3488372093023256,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 197200,
+            "bufferAheadSec": 0,
+            "growthRate": 0.32608695652173914,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 225800,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3061224489795918,
+            "durationMs": 2200
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 168000,
+            "bufferAheadSec": 1.1999999999998465,
+            "playing": true
+          },
+          {
+            "atMs": 170000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 172000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 174000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 176000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 178000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 180000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 182000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 184000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 186000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 188000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 190000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 192000,
+            "bufferAheadSec": 10.399999999999977,
+            "playing": true
+          },
+          {
+            "atMs": 194000,
+            "bufferAheadSec": 6.39999999999992,
+            "playing": true
+          },
+          {
+            "atMs": 196000,
+            "bufferAheadSec": 2.3999999999998636,
+            "playing": true
+          },
+          {
+            "atMs": 198000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 200000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 202000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 204000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 206000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 208000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 210000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 212000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 214000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 216000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 218000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 220000,
+            "bufferAheadSec": 11.599999999999994,
+            "playing": true
+          },
+          {
+            "atMs": 222000,
+            "bufferAheadSec": 7.5999999999999375,
+            "playing": true
+          },
+          {
+            "atMs": 224000,
+            "bufferAheadSec": 3.5999999999998806,
+            "playing": true
+          },
+          {
+            "atMs": 226000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 228000,
+            "bufferAheadSec": 3,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 244000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 244000,
+        "stalls": [
+          {
+            "atMs": 197200,
+            "bufferAheadSec": 0,
+            "growthRate": 0.32608695652173914,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 225800,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3061224489795918,
+            "durationMs": 18200
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 184000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 186000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 188000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 190000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 192000,
+            "bufferAheadSec": 10.399999999999977,
+            "playing": true
+          },
+          {
+            "atMs": 194000,
+            "bufferAheadSec": 6.39999999999992,
+            "playing": true
+          },
+          {
+            "atMs": 196000,
+            "bufferAheadSec": 2.3999999999998636,
+            "playing": true
+          },
+          {
+            "atMs": 198000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 200000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 202000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 204000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 206000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 208000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 210000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 212000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 214000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 216000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 218000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 220000,
+            "bufferAheadSec": 11.599999999999994,
+            "playing": true
+          },
+          {
+            "atMs": 222000,
+            "bufferAheadSec": 7.5999999999999375,
+            "playing": true
+          },
+          {
+            "atMs": 224000,
+            "bufferAheadSec": 3.5999999999998806,
+            "playing": true
+          },
+          {
+            "atMs": 226000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 228000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 230000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 232000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 234000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 236000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 238000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 240000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 242000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 244000,
+            "bufferAheadSec": 9,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 260000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 260000,
+        "stalls": [
+          {
+            "atMs": 225800,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3061224489795918,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 254300,
+            "bufferAheadSec": 0,
+            "growthRate": 0.36144578313253006,
+            "durationMs": 5700
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 200000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 202000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 204000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 206000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 208000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 210000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 212000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 214000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 216000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 218000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 220000,
+            "bufferAheadSec": 11.599999999999994,
+            "playing": true
+          },
+          {
+            "atMs": 222000,
+            "bufferAheadSec": 7.5999999999999375,
+            "playing": true
+          },
+          {
+            "atMs": 224000,
+            "bufferAheadSec": 3.5999999999998806,
+            "playing": true
+          },
+          {
+            "atMs": 226000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 228000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 230000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 232000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 234000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 236000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 238000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 240000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 242000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 244000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 246000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 248000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 250000,
+            "bufferAheadSec": 8.599999999999952,
+            "playing": true
+          },
+          {
+            "atMs": 252000,
+            "bufferAheadSec": 4.599999999999895,
+            "playing": true
+          },
+          {
+            "atMs": 254000,
+            "bufferAheadSec": 0.599999999999838,
+            "playing": true
+          },
+          {
+            "atMs": 256000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 258000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 260000,
+            "bufferAheadSec": 3,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 276000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 276000,
+        "stalls": [
+          {
+            "atMs": 225800,
+            "bufferAheadSec": 0,
+            "growthRate": 0.3061224489795918,
+            "durationMs": 22500
+          },
+          {
+            "atMs": 254300,
+            "bufferAheadSec": 0,
+            "growthRate": 0.36144578313253006,
+            "durationMs": 21700
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 216000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 218000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 220000,
+            "bufferAheadSec": 11.599999999999994,
+            "playing": true
+          },
+          {
+            "atMs": 222000,
+            "bufferAheadSec": 7.5999999999999375,
+            "playing": true
+          },
+          {
+            "atMs": 224000,
+            "bufferAheadSec": 3.5999999999998806,
+            "playing": true
+          },
+          {
+            "atMs": 226000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 228000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 230000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 232000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 234000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 236000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 238000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 240000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 242000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 244000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 246000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 248000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 250000,
+            "bufferAheadSec": 8.599999999999952,
+            "playing": true
+          },
+          {
+            "atMs": 252000,
+            "bufferAheadSec": 4.599999999999895,
+            "playing": true
+          },
+          {
+            "atMs": 254000,
+            "bufferAheadSec": 0.599999999999838,
+            "playing": true
+          },
+          {
+            "atMs": 256000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 258000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 260000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 262000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 264000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 266000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 268000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 270000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 272000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 274000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 276000,
+            "bufferAheadSec": 9,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    },
+    {
+      "current": "480",
+      "atMs": 292000,
+      "evidence": {
+        "playbackRate": 2,
+        "atMs": 292000,
+        "stalls": [
+          {
+            "atMs": 254300,
+            "bufferAheadSec": 0,
+            "growthRate": 0.36144578313253006,
+            "durationMs": 22600
+          },
+          {
+            "atMs": 282900,
+            "bufferAheadSec": 0,
+            "growthRate": 0.33707865168539325,
+            "durationMs": 9100
+          }
+        ],
+        "samples": [
+          {
+            "atMs": 232000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 234000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 236000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 238000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 240000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 242000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 244000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 246000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 248000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 250000,
+            "bufferAheadSec": 8.599999999999952,
+            "playing": true
+          },
+          {
+            "atMs": 252000,
+            "bufferAheadSec": 4.599999999999895,
+            "playing": true
+          },
+          {
+            "atMs": 254000,
+            "bufferAheadSec": 0.599999999999838,
+            "playing": true
+          },
+          {
+            "atMs": 256000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 258000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 260000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 262000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 264000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 266000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 268000,
+            "bufferAheadSec": 6,
+            "playing": false
+          },
+          {
+            "atMs": 270000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 272000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 274000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 276000,
+            "bufferAheadSec": 9,
+            "playing": false
+          },
+          {
+            "atMs": 278000,
+            "bufferAheadSec": 9.799999999999969,
+            "playing": true
+          },
+          {
+            "atMs": 280000,
+            "bufferAheadSec": 5.799999999999912,
+            "playing": true
+          },
+          {
+            "atMs": 282000,
+            "bufferAheadSec": 1.799999999999855,
+            "playing": true
+          },
+          {
+            "atMs": 284000,
+            "bufferAheadSec": 0,
+            "playing": false
+          },
+          {
+            "atMs": 286000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 288000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 290000,
+            "bufferAheadSec": 3,
+            "playing": false
+          },
+          {
+            "atMs": 292000,
+            "bufferAheadSec": 6,
+            "playing": false
+          }
+        ],
+        "seeks": []
+      },
+      "steps": [{"atMs": 34000}]
+    }
+  ],
+  "pattern": "2026-12-10 Plex throttle: 3 s segments every 7143 ms (0.42x), played at 2x from 720"
+}

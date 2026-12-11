@@ -1334,9 +1334,22 @@ so the timeline and the transport stay in the same thumb zone when playback move
   its way, the chip turns amber and a line under the times says "Office Screen is playing at
   1×. 2× is saved for this course." (or "You asked for 1.5×.") with **Retry 2×**, which sends
   the wanted rate again (`SpeedChip`).
+- **The speed picker.** A tap on the chip opens the speed sheet (0.5× to 3× in 0.05 steps, the
+  presets, unchanged) with two lines at its top: **Playing at 2×** (the target's actual rate, or
+  **Playback speed unconfirmed** from a screen that has not reported one) and **Remembered for this
+  course: 2×**, or **No speed remembered** when home's settings answer for the item is not a
+  remembered choice (`rateSource` other than `remembered`, or no answer; blank while asking).
+  Home is asked afresh each time it opens (`SpeedSteps.playingAt` / `rememberedLine`). A pick
+  applies at once and is remembered for the course: on this phone by the session's ContextSpeed
+  as before; on a screen, when the sheet closes, through `ContextSpeed.record` (the book page's
+  path), and the chip then measures the screen against it.
 - **The bottom row.** Four even controls in the same place on both: **Queue**, **Speed**,
   **Quality**, **⋮**. Quality reads Auto, a fixed rung ("480p"), Audio only, or amber
-  "480p ↓" after an automatic step down, and opens the quality sheet (`QualityChip`). A screen
+  "480p ↓" after an automatic step down, and opens the quality sheet (`QualityChip`). When the step
+  down happens, a short bar over the transport says **Auto switched to 480p** with **Keep 720p**
+  for 6 s (`StepDownPrompt`, once per step, not for a step older than 6 s when Now playing
+  opens; the queue snackbar's bar). Keep is the sheet's Keep row (`ContextQuality.ACTION_CHOOSE`
+  `keep`), which the sheet goes on offering after the bar has gone. A screen
   does not report its quality, so there it reads **Auto** and is not pressable (TalkBack: "Office
   Screen doesn't report it"). A book has no Quality chip (Queue, Speed, ⋮). Music keeps its icon
   row (queue, lyrics, shuffle, ⋮, repeat).
@@ -1347,6 +1360,18 @@ so the timeline and the transport stay in the same thumb zone when playback move
 - **TV power** is in ⋮: **Turn off Office Screen…** opens a confirmation naming the screen
   ("Playback stops there", Cancel / Turn off); an off screen offers **Turn on Office Screen**
   without asking. There is no bare power button.
+- **A screen that is off.** While a screen plays, Now playing keeps what it reports (the item,
+  its names and its place: `ScreenOff.Place`; Turn off keeps it once more as it sends
+  the command). When the screen then reports off (`OFF` or `NOT_ON`, after Turn off or
+  otherwise), the context block and the artwork stay, the status says "Office Screen is off",
+  and in place of the seek bar, transport and chips there are two actions (`ScreenOff`):
+  **Resume on this phone** switches to this phone and starts the item here at the screen's
+  last place (`p:<item>`, as a video when it was one; a text item as the hand-back's leaf),
+  at the course's remembered speed (the session's ContextSpeed), never the screen's rate, so a
+  screen that declined 2× and played 1× cannot save 1× over the course's 2×; nothing is posted
+  as a speed choice; **Choose device** opens the target
+  picker. A screen that is off with nothing known about what was on it keeps the start panel's
+  off rows (Play on this phone instead, Play on another screen).
 
 ### The device surface
 
@@ -2826,7 +2851,8 @@ One screen, `BrowseActivity` (not exported), in three modes:
 - **Automatic steps** (`DeliveryWatch`, home's `POST /api/v1/playback-settings/step`). The service
   measures delivery for a video that can change quality: stalls (buffering while playing, after the
   first READY, not within 5 s of the start or a seek, with the buffer ahead and its growth), and the
-  buffer ahead every 2 s. Three stalls in a minute, or the buffer draining from above 20 s to under
+  buffer ahead every 2 s. Three stalls in a minute, one stall lasting 15 s with delivery under half
+  the rate played (each stall carries its `durationMs`), or the buffer draining from above 20 s to under
   8 s within 30 s while playing, asks home (`quality-step`, at most once per 15 s) with that evidence
   and the rate played; home decides with the shared ladder (at the playback rate: keeping up at 2×
   means twice the delivery). `autoAdjust` from the settings answer: `off` never asks, `down` steps down

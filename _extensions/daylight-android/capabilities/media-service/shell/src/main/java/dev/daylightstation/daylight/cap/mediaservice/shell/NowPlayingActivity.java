@@ -168,6 +168,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The rate home remembers for the screen's item's course, and the item it was asked for (-1: none or not yet). */
     private float rememberedRate = -1f;
     private String rememberedFor = "";
+    /** Home's whole settings answer for {@link #rememberedFor} (the speed picker's remembered line); null for none. */
+    private ContextSpeed.Answer rememberedAnswer;
+    /** Home has answered (or failed to) for {@link #rememberedFor}. */
+    private boolean rememberedAnswered;
 
     /** The rate the target actually plays at: this phone's player, or what the screen reports (-1 when it has not). */
     private float actualRate() {
@@ -181,22 +185,38 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone");
         MediaController c = controller;
         MediaItem now = c == null ? null : c.getCurrentMediaItem();
-        askRemembered(now == null ? "" : now.mediaId);
+        askRemembered(now == null ? "" : now.mediaId, "", false);
         return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName);
     }
 
-    /** Asks home, once per item, the rate it remembers for the screen's item's course (the playback settings layer). */
-    private void askRemembered(String contentId) {
-        if (contentId == null || contentId.equals(rememberedFor)) return;
+    /**
+     * Asks home, once per item (again when {@code fresh}), the rate it remembers for the item's course (the playback
+     * settings layer): the screen's chip, and the speed picker's remembered line on either target.
+     */
+    private void askRemembered(String contentId, String listId, boolean fresh) {
+        if (contentId == null || (!fresh && contentId.equals(rememberedFor))) return;
+        if (!contentId.equals(rememberedFor)) { rememberedRate = -1f; rememberedAnswer = null; }
         rememberedFor = contentId;
-        rememberedRate = -1f;
-        if (contentId.isEmpty() || io == null) return;
-        final String asked = contentId;
+        rememberedAnswered = false;
+        if (contentId.isEmpty() || isRequest(contentId) || io == null) { rememberedAnswered = true; return; }
+        final String asked = contentId, list = listId == null ? "" : listId;
         io.execute(() -> {
-            ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(asked, "", "", true, true));
-            if (a == null) return;
-            main.post(() -> { if (asked.equals(rememberedFor)) { rememberedRate = a.rate; render(); } });
+            ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(asked, list, "", true, true));
+            main.post(() -> {
+                if (!asked.equals(rememberedFor)) return;
+                rememberedAnswered = true;
+                rememberedAnswer = a;
+                if (a != null) rememberedRate = a.rate;
+                render();
+            });
         });
+    }
+
+    /** The open speed picker's two lines: what the target plays at, what home remembers for the course. */
+    private void paintSpeedLines() {
+        SpeedSheet s = speedSheet;
+        if (s == null) return;
+        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered));
     }
 
     /** The fixed speed pill: ink with dark words ("2×" over "SPEED"), amber when it differs; never the cover's tint. */
@@ -315,6 +335,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private String namesBy = "";
     /** The playing item's show and season: this phone's from its item, a screen's from its snapshot. */
     private ShowContext namesContext = ShowContext.NONE;
+    /** What the screen last reported playing (ScreenOff.Place), with its names: its off state shows them. */
+    private ScreenOff.Place screenPlace;
+    private MediaMetadata placeMeta;
+    private SeriesLine placeSeries;
+    private ShowContext placeContext = ShowContext.NONE;
+    /** Resume on this phone / Choose device, in place of the transport while the screen is off (ScreenOff). */
+    private LinearLayout offActions;
+    private TextView offResume, offChoose;
     /** The current chapter's title, the long-form title line ("" without chapters). */
     private String chapterName = "";
     /** Whether the by-line sits under the album line (a book) rather than above the title. */
@@ -1114,6 +1142,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void renderQualityBadge() {
         if (qualityBadge == null) return;
         renderQualityChip();
+        promptStepDown();
         // The chip row's Quality chip says it there; the badge beside the times is for the icon row only.
         String text = chipMode ? "" : qualityBadgeText();
         if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
@@ -1181,6 +1210,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteRate = SpeedChip.decode("");
         rememberedFor = "";
         rememberedRate = -1f;
+        rememberedAnswer = null;
+        rememberedAnswered = false;
         remoteContext = ShowContext.NONE;
         earlyExtras = null;
         shownArtwork = null;
@@ -3065,13 +3096,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         CharSequence name = meta.title != null ? meta.title : meta.displayTitle;
         boolean idleScreen = remote() && !hasItem && "IDLE".equals(remoteReach);
         boolean offScreen = remote() && !hasItem && ("OFF".equals(remoteReach) || "NOT_ON".equals(remoteReach));
+        if (remote() && hasItem && !ScreenOff.off(remoteReach)) keepScreenPlace(c, meta);
+        // Off with what was on it known: its names stay, and Resume on this phone / Choose device replace the transport.
+        boolean screenOff = ScreenOff.showsActions(remote(), remoteReach, screenPlace, target);
         // This phone with nothing loaded: a place to start something, as a screen's start panel is.
         boolean idleHere = !remote() && c != null && c.isConnected() && !hasItem;
         if (hasItem) lastDrawn = NowPlayingNotes.entry(target, targetName, c);
-        showStart(idleScreen ? "idle" : offScreen ? "off" : idleHere ? "here" : "");
+        showStart(idleScreen ? "idle" : offScreen && !screenOff ? "off" : idleHere ? "here" : "");
         // Nothing loaded and the start panel up: the title says what is (not) happening. The empty seek row, the
         // transport and icon row (nothing to press) and a status that repeats the title give their height to the panel.
-        boolean bareDeck = !hasItem && (idleScreen || offScreen || idleHere) && starting == null;
+        boolean bareDeck = !hasItem && !screenOff && (idleScreen || offScreen || idleHere) && starting == null;
         // An idle screen: the header already says Ready and the panel is the invitation; no title line.
         title.setVisibility(bareDeck && idleScreen ? View.GONE : View.VISIBLE);
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
@@ -3084,6 +3118,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             // A screen's player names the screen as the artist: that is the header's job, never a by-line.
             namesBy = own == null || own.mediaMetadata.artist == null || remote() ? "" : own.mediaMetadata.artist.toString();
             renderNames();
+        } else if (screenOff) {
+            namesMeta = placeMeta;
+            namesSeries = placeSeries;
+            namesContext = placeContext;
+            namesBy = "";
+            renderNames();
         } else {
             namesMeta = null;
             namesContext = ShowContext.NONE;
@@ -3092,12 +3132,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             show(artistLine, null);
             show(albumLine, null);
         }
-        renderContext(hasItem);
+        renderContext(hasItem || screenOff);
 
         String line;
         if (!volumeLine.isEmpty()) line = volumeLine;
         else if (c == null) line = pending != null ? "Connecting…" : connectionLine;
-        else if (remote()) line = remoteStatus;
+        else if (remote()) line = screenOff && remoteStatus.isEmpty() ? ScreenOff.line(targetName) : remoteStatus;
         // A video's error is said once, on its stage (the overlay); music and the rest keep the line.
         else line = c.getPlayerError() != null ? VideoErrors.lineBelow(videoStage.state(), errorLine()) : "";
         if (failedStart != null) line = failedStart.failedLine(remote() ? targetName : "");
@@ -3139,6 +3179,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             padAuto = autoPad;
         }
         showPlayerRows(!bareDeck || zoneKind == DeviceSurface.Kind.SCREEN);
+        showOffActions(screenOff);
 
         boolean playing = active(c);
         drawPlayPause(playing, PlayCue.between(remote() ? remoteStatus : "", false, bufferingToPlay(c)));
@@ -3182,6 +3223,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
         showSpeedLine(hasItem && jumps ? chip : null);
+        paintSpeedLines();
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
                 mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat, off");
@@ -3240,7 +3282,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     speedOk, LongForm.speedLabel(sp), Math.abs(sp - 1f) > 0.001f);
         }
         if (!posterGone) art.setAlpha(1f);
-        renderArtwork(hasItem ? pickArt(meta) : null, hasItem);
+        renderArtwork(hasItem ? pickArt(meta) : screenOff && !screenPlace.art.isEmpty() ? Uri.parse(screenPlace.art) : null,
+                hasItem || screenOff);
         settleTalk();
         syncVideoSurface();
         renderVideoStage();
@@ -5239,6 +5282,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /** {@link #playHereNow} at a place: a text item handed back from a screen, opened on its text stage; {@code paused}: left paused there. */
     private void playHereAt(String mediaId, String title, String art, boolean longForm, String textKind, long at, boolean paused) {
+        playHereAt(mediaId, title, art, longForm, textKind, at, paused, false);
+    }
+
+    /** As above; {@code video}: resolved as a video (Resume on this phone from an off screen). */
+    private void playHereAt(String mediaId, String title, String art, boolean longForm, String textKind, long at, boolean paused,
+                            boolean video) {
         if (remote() || mediaId == null || mediaId.isEmpty()) return;
         note("player.start", "how", "hand-back");
         Starting s = new Starting(LOCAL, mediaId, title, "", art, SystemClock.elapsedRealtime()).withTextKind(textKind);
@@ -5249,11 +5298,55 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         main.postDelayed(this::render, s.giveUpMs + 50);
         playId = mediaId;
         playShuffle = false;
-        playVideo = false;
+        playVideo = video;
         playAt = at;
         playPaused = paused;
         playPending();
         render();
+    }
+
+    /** Keeps what the screen reports playing, its place, and its names: its off state shows them (ScreenOff). */
+    private void keepScreenPlace(MediaController c, MediaMetadata meta) {
+        MediaItem own = c.getCurrentMediaItem();
+        if (own == null || own.mediaId.isEmpty() || isRequest(own.mediaId)) return;
+        CharSequence name = meta == null ? null : meta.title != null ? meta.title : meta.displayTitle;
+        Uri artUri = meta == null ? null : meta.artworkUri;
+        screenPlace = new ScreenOff.Place(target, own.mediaId, name == null ? "" : name.toString(),
+                artUri == null ? "" : artUri.toString(), NodeItems.isVideo(own), longForm(), NodeItems.textKind(own),
+                c.getCurrentPosition());
+        placeMeta = meta;
+        placeSeries = NodeItems.series(own);
+        placeContext = remoteContext;
+    }
+
+    /** Resume on this phone / Choose device in place of the seek row, transport and chips while the screen is off. */
+    private void showOffActions(boolean on) {
+        if (offActions == null) return;
+        if (on) {
+            showPlayerRows(false);
+            // The pad drives the screen, which is off: the actions take the zone.
+            if (padShown) { padAuto = false; showPad(false); }
+            int words = ThemeColors.readableOn(theme.ink);
+            theme.style(offResume, Type.LABEL, words, true);
+            offResume.setBackground(theme.pressable(DaylightTheme.round(theme.ink, dp(12))));
+            theme.style(offChoose, Type.LABEL, theme.ink, true);
+            offChoose.setBackground(theme.pressable(DaylightTheme.round(theme.surfaceVariant, dp(12))));
+        }
+        int v = on ? View.VISIBLE : View.GONE;
+        if (offActions.getVisibility() != v) offActions.setVisibility(v);
+    }
+
+    /**
+     * Resume on this phone, from a screen that is off: the item here at the screen's last reported place. Its speed
+     * is the course's (the session's ContextSpeed), never the screen's rate: a screen that declined 2x must not save
+     * 1x over it. A text item goes as the hand-back's (its leaf).
+     */
+    private void resumeHere() {
+        ScreenOff.Place p = screenPlace;
+        if (p == null || !remote()) return;
+        note("player.resume-here", "from", p.target, "atMs", p.positionMs);
+        switchTo(LOCAL, "This phone", null);
+        playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, p.video);
     }
 
     /** The phone home's cached screens list ({id, name, type} rows) as picker targets. */
@@ -5362,32 +5455,65 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The speed for long items in the speed sheet (D19) over the speed button: it applies as
-     * it moves. The session posts the speed to home as this collection's choice once it rests
-     * (ContextSpeed.QUIET_MS) or when the sheet closes (ContextSpeed.ACTION_SETTLE), and keeps it
-     * on this phone only when home did not save it; music stays at its decided speed.
+     * it moves. At its top, "Playing at 2×" (the target's actual rate) and what home remembers
+     * for the course, asked afresh on each open. On this phone the session posts the speed to
+     * home as this collection's choice once it rests (ContextSpeed.QUIET_MS) or when the sheet
+     * closes (ContextSpeed.ACTION_SETTLE), and keeps it on this phone only when home did not
+     * save it; on a screen the speed picked is posted as the course's choice when the sheet
+     * closes (ContextSpeed.record, the book page's path). Music stays at its decided speed.
      */
     private void chooseSpeed() {
         if (controller == null) return;
         closeSpeedSheet();
-        SpeedSheet sheet = SpeedSheet.show(this, speedButton, controller.getPlaybackParameters().speed, speedScope(), s -> {
+        MediaItem item = controller.getCurrentMediaItem();
+        final String contentId = item == null ? "" : item.mediaId;
+        askRemembered(contentId, remote() || item == null ? "" : NodeItems.listId(item), true);
+        float opened = remote() ? remoteRate[0] : controller.getPlaybackParameters().speed;
+        final float[] picked = { -1f };
+        SpeedSheet sheet = SpeedSheet.show(this, speedButton, opened > 0 ? opened : 1f, speedScope(), s -> {
             if (controller == null) return;
             controller.setPlaybackSpeed(s);
+            picked[0] = s;
             note("player.speed", "speed", s);
             main.postDelayed(this::render, 150);
         });
         speedSheet = sheet;
+        paintSpeedLines();
         sheet.onClose(() -> {
             if (speedSheet == sheet) speedSheet = null;
-            settleSpeed();
+            settleSpeed(contentId, picked[0]);
         });
     }
 
-    /** The speed sheet closed: this phone's session posts the speed chosen in it now. A screen keeps no speed memory. */
-    private void settleSpeed() {
+    /**
+     * The speed sheet closed: this phone's session posts the speed chosen in it now. On a screen the rate picked
+     * there is posted to home for the course (ContextSpeed.record; the screen keeps no memory of its own, and
+     * nothing is kept on this phone for it: the item has no local key).
+     */
+    private void settleSpeed(String contentId, float picked) {
         MediaController c = controller;
-        if (c == null || remote()) return;
-        SessionCommand settle = new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY);
-        if (c.isSessionCommandAvailable(settle)) c.sendCustomCommand(settle, Bundle.EMPTY);
+        if (c == null) return;
+        if (!remote()) {
+            SessionCommand settle = new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY);
+            if (c.isSessionCommandAvailable(settle)) c.sendCustomCommand(settle, Bundle.EMPTY);
+            return;
+        }
+        if (picked <= 0 || contentId.isEmpty() || isRequest(contentId) || io == null) return;
+        final android.content.Context app = getApplicationContext();
+        final float rate = LongForm.clampSpeed(picked);
+        io.execute(() -> {
+            ContextSpeed.Saved saved = ContextSpeed.record(new ContextSpeed.Item(contentId, "", "", true, true), rate,
+                    new PayloadSettings(media), SettingsCache.get(app),
+                    new PrefsSpeedMemory(app.getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)));
+            main.post(() -> {
+                note("player.speed-remembered", "speed", rate, "saved", saved.toString());
+                if (!saved.saved() || !contentId.equals(rememberedFor)) return;
+                rememberedRate = rate;
+                rememberedAnswer = new ContextSpeed.Answer(rate, "remembered", "", "");
+                rememberedAnswered = true;
+                render();
+            });
+        });
     }
 
         /** What the session remembers the speed for: nothing on a screen (it keeps no speed memory), else the video or the book. */
@@ -5442,6 +5568,37 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         sheet.show();
     }
 
+    /** Once per automatic step down: "Auto switched to 480p" with Keep 720p, for 6 s (StepDownPrompt). */
+    private final StepDownPrompt stepDownPrompt = new StepDownPrompt();
+
+    /** This phone's video stepped down a moment ago: the short message over the transport, its Keep the sheet's. */
+    private void promptStepDown() {
+        MediaController c = controller;
+        if (c == null || remote() || !isVideo()) return;
+        ContextQuality q = DaylightMediaService.qualityNow();
+        MediaItem item = c.getCurrentMediaItem();
+        if (q == null || item == null) return;
+        java.util.List<Long> steps = q.stepsAt();
+        long ago = steps.isEmpty() ? Long.MAX_VALUE : SystemClock.elapsedRealtime() - steps.get(steps.size() - 1);
+        String to = ContextQuality.qualityId(q.playing());
+        StepDownPrompt.Shown shown = stepDownPrompt.check(item.mediaId, q.steppedDown(), steps.size(), ago,
+                to == null ? "" : to, q.keepLabelQuality());
+        if (shown == null) return;
+        note("player.quality-stepped", "to", to, "keep", q.keepLabelQuality());
+        QueueSnackbar.show(this, shown.words, shown.action, "quality.keep", () -> sendQuality(QualityRows.KEEP));
+    }
+
+    /** A quality choice for this phone's session (ContextQuality.ACTION_CHOOSE): a rung, Auto, Audio only, or Keep. */
+    private void sendQuality(String id) {
+        Bundle args = new Bundle();
+        args.putString(ContextQuality.ARG_QUALITY, id);
+        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
+        MediaController now = controller;
+        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
+        note("player.quality", "quality", id);
+        main.postDelayed(this::render, 300);
+    }
+
     /**
      * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
      * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
@@ -5458,15 +5615,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
             final String id = row.id;
             sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
-                    row.label, row.checked ? "Chosen" : row.detail, () -> {
-                        Bundle args = new Bundle();
-                        args.putString(ContextQuality.ARG_QUALITY, id);
-                        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
-                        MediaController now = controller;
-                        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
-                        note("player.quality", "quality", id);
-                        main.postDelayed(this::render, 300);
-                    });
+                    row.label, row.checked ? "Chosen" : row.detail, () -> sendQuality(id));
         }
         sheet.show();
     }
@@ -5520,7 +5669,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         new AlertDialog.Builder(this, DaylightTheme.alert())
                 .setTitle("Turn off " + name + "?")
                 .setMessage(DeviceSurface.powerOffAsk(name))
-                .setPositiveButton("Turn off", (d, w) -> { if (device.equals(target)) powerTapped(null); })
+                .setPositiveButton("Turn off", (d, w) -> {
+                    if (!device.equals(target)) return;
+                    // The resume point: where the screen was when it was turned off.
+                    MediaController c = controller;
+                    if (c != null && c.getMediaItemCount() > 0) keepScreenPlace(c, c.getMediaMetadata());
+                    powerTapped(null);
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -6521,6 +6676,27 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-1, -2);
         chipsLp.topMargin = dp(Space.M);
         playerFace.addView(chipRow, chipsLp);
+        // A screen that is off (ScreenOff): its two actions take the transport's place.
+        offActions = new LinearLayout(this);
+        offActions.setGravity(Gravity.CENTER_VERTICAL);
+        offResume = new TextView(this);
+        offResume.setGravity(Gravity.CENTER);
+        offResume.setText(ScreenOff.RESUME);
+        offResume.setOnClickListener(v -> resumeHere());
+        UiTelemetry.tag(offResume, "player.resume-here");
+        offChoose = new TextView(this);
+        offChoose.setGravity(Gravity.CENTER);
+        offChoose.setText(ScreenOff.CHOOSE);
+        offChoose.setOnClickListener(v -> openTargets());
+        UiTelemetry.tag(offChoose, "player.choose-device");
+        LinearLayout.LayoutParams resumeLp = new LinearLayout.LayoutParams(0, dp(56), 1);
+        resumeLp.setMarginEnd(dp(Space.S));
+        offActions.addView(offResume, resumeLp);
+        offActions.addView(offChoose, new LinearLayout.LayoutParams(0, dp(56), 1));
+        offActions.setVisibility(View.GONE);
+        LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(-1, -2);
+        offLp.topMargin = dp(Space.M);
+        playerFace.addView(offActions, offLp);
         controlZone.addView(playerFace, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         pad = buildPad();
         pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);

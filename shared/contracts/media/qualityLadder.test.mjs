@@ -345,3 +345,25 @@ describe('nextRungUp', () => {
     expect(nextRungUp({ current: null, resolved: '1080', steps: [], ...stable })).toMatchObject({ action: 'hold', reason: 'unknown-rung' });
   });
 });
+
+describe('a long stall (2026-12-10 throttle)', () => {
+  const stall = (over) => ({ atMs: 20_000, bufferAheadSec: 0, growthRate: 0.33, durationMs: 15_000, ...over });
+
+  it('one stall of 15 s while delivery is under half the rate played is a deficit', () => {
+    expect(decideDeliveryDeficit({ stalls: [stall()], now: 35_000, policy: ON, playbackRate: 2 }))
+      .toMatchObject({ deficit: true, reason: 'long-stall' });
+  });
+
+  it('a shorter stall, delivery at half the rate or more, or none at all is not', () => {
+    expect(decideDeliveryDeficit({ stalls: [stall({ durationMs: 14_000 })], now: 35_000, policy: ON, playbackRate: 2 }).deficit).toBe(false);
+    expect(decideDeliveryDeficit({ stalls: [stall({ growthRate: 1.0 })], now: 35_000, policy: ON, playbackRate: 2 }).deficit).toBe(false);
+    expect(decideDeliveryDeficit({ stalls: [stall({ growthRate: 0.1 })], now: 35_000, policy: ON, playbackRate: 2 }).deficit).toBe(false);
+    expect(decideDeliveryDeficit({ stalls: [stall({ durationMs: undefined })], now: 35_000, policy: ON, playbackRate: 2 }).deficit).toBe(false);
+  });
+
+  it('reads long_stall_seconds and severe_growth_rate', () => {
+    const p = normalizeQualityLadder({ enabled: true, deficit: { long_stall_seconds: 20, severe_growth_rate: 0.3 } });
+    expect(p.deficit).toMatchObject({ longStallMs: 20_000, severeGrowthRate: 0.3 });
+    expect(ON.deficit).toMatchObject({ longStallMs: 15_000, severeGrowthRate: 0.5 });
+  });
+});

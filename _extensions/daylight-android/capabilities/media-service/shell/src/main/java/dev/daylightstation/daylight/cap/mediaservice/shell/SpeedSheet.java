@@ -2,6 +2,7 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 import android.app.Activity;
 import android.content.res.ColorStateList;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -24,7 +25,8 @@ import java.util.function.Consumer;
  * (0.1 each), with a haptic tick at each quarter; five presets as plain text (the current
  * one in ink and checked, never pills); for a long item the footnote "For this book ·
  * remembered". Every change applies at once ({@code apply}); there is no OK. A tap outside
- * or a swipe down closes it. The arithmetic is {@link SpeedSteps}.
+ * or a swipe down closes it. The arithmetic is {@link SpeedSteps}. Now playing adds two lines
+ * at the top ({@link #lines}): "Playing at 2×" and what home remembers for the course.
  */
 final class SpeedSheet {
     private final Activity a;
@@ -34,6 +36,8 @@ final class SpeedSheet {
     private final TextView value;
     private final SeekBar slider;
     private final TextView[] presets = new TextView[SpeedSteps.PRESETS.length];
+    private final LinearLayout body;
+    private TextView playingLine, rememberedLine;
     private float speed;
     private boolean setting;
 
@@ -50,7 +54,7 @@ final class SpeedSheet {
         if (anchor != null) sheet.anchorAbove(anchor);
         t = sheet.theme();
         speed = LongForm.clampSpeed(current);
-        LinearLayout body = sheet.body();
+        body = sheet.body();
         body.setPadding(dp(20), 0, dp(20), dp(4));
 
         value = t.text(a, "", Type.DISPLAY, t.ink, true);
@@ -114,6 +118,31 @@ final class SpeedSheet {
             body.addView(f, new LinearLayout.LayoutParams(-1, -2));
         }
         draw();
+    }
+
+    /**
+     * The two lines over the value: the rate the target actually plays at ({@link SpeedSteps#playingAt}) and
+     * what home remembers for the course ({@link SpeedSteps#rememberedLine}; "" holds its place while asking).
+     * Added on the first call; later calls only change the words.
+     */
+    SpeedSheet lines(String playing, String remembered) {
+        if (playingLine == null) {
+            playingLine = t.text(a, "", Type.BODY, t.ink, false);
+            rememberedLine = t.text(a, "", Type.CAPTION, t.inkMuted, false);
+            for (TextView v : new TextView[] { playingLine, rememberedLine }) {
+                v.setGravity(Gravity.CENTER);
+                v.setFontFeatureSettings("tnum");
+            }
+            playingLine.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            body.addView(playingLine, 0, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(4);
+            body.addView(rememberedLine, 1, lp);
+        }
+        if (!TextUtils.equals(playingLine.getText(), playing)) playingLine.setText(playing);
+        String r = remembered == null || remembered.isEmpty() ? " " : remembered;
+        if (!TextUtils.equals(rememberedLine.getText(), r)) rememberedLine.setText(r);
+        return this;
     }
 
     /** Closes the sheet (its player or item changed: the value it shows is no longer the one playing). */

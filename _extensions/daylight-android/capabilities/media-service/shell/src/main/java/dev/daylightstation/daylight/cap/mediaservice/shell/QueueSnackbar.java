@@ -17,7 +17,7 @@ import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
 /**
  * One line at the bottom naming where a queue verb put the item, with Undo for 6 s
- * (spec §2). Drawn in the tap's own frame, so it is up in well under 100 ms. One at a
+ * (spec §2); Now playing also says an automatic quality step with it (Keep 720p). Drawn in the tap's own frame, so it is up in well under 100 ms. One at a
  * time per screen: a new one replaces the last.
  */
 final class QueueSnackbar {
@@ -40,7 +40,11 @@ final class QueueSnackbar {
 
     // The touch listener only watches for a swipe and never consumes the touch: a tap still clicks (performClick).
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    static void show(Activity activity, String text, Runnable undo) {
+    static void show(Activity activity, String text, Runnable undo) { show(activity, text, "Undo", "queue.undo", undo); }
+
+    /** The same bar with another action ({@code label}, telemetry {@code tag}): Now playing's "Keep 720p" after a step down. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    static void show(Activity activity, String text, String label, String tag, Runnable undo) {
         if (activity == null || activity.isFinishing()) return;
         ViewGroup root = activity.findViewById(android.R.id.content);
         if (!(root instanceof FrameLayout)) return;
@@ -61,11 +65,11 @@ final class QueueSnackbar {
         bar.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         Runnable remove = () -> { if (bar.getParent() == root) root.removeView(bar); };
         if (undo != null) {
-            TextView action = t.text(activity, "Undo", Type.LABEL, t.dark ? t.ink : t.background, true);
+            TextView action = t.text(activity, label, Type.LABEL, t.dark ? t.ink : t.background, true);
             action.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
             action.setBackground(t.pressable(null));
-            action.setContentDescription("Undo");
-            UiTelemetry.tag(action, "queue.undo");
+            action.setContentDescription(label);
+            UiTelemetry.tag(action, tag);
             // Only a tap undoes: a swipe that starts or ends on the bar (the owner aiming at the controls) does not.
             final int slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
             final float[] down = new float[2];
