@@ -2826,7 +2826,8 @@ One screen, `BrowseActivity` (not exported), in three modes:
 - **Automatic steps** (`DeliveryWatch`, home's `POST /api/v1/playback-settings/step`). The service
   measures delivery for a video that can change quality: stalls (buffering while playing, after the
   first READY, not within 5 s of the start or a seek, with the buffer ahead and its growth), and the
-  buffer ahead every 2 s. Three stalls in a minute, or the buffer draining from above 20 s to under
+  buffer ahead every 2 s. Three stalls in a minute, one stall lasting 15 s with delivery under half
+  the rate played (each stall carries its `durationMs`), or the buffer draining from above 20 s to under
   8 s within 30 s while playing, asks home (`quality-step`, at most once per 15 s) with that evidence
   and the rate played; home decides with the shared ladder (at the playback rate: keeping up at 2×
   means twice the delivery). `autoAdjust` from the settings answer: `off` never asks, `down` steps down

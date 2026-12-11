@@ -151,4 +151,37 @@ public class DeliveryWatchTest {
         w.sample(14_000, true, 5, 19);
         assertNull(w.stableSinceMs());
     }
+
+    /** Growth 0.33 media s a wall s (10 s of points), then a stall at 20 s; the watch plays at 2x. */
+    void slowThenStalled() {
+        started(0);
+        w.setPlaybackRate(2f);
+        w.sample(10_000, true, 1, 10);
+        w.sample(16_000, true, 0.5, 12);
+        w.onBuffering(20_000, true, 0, 13.3);
+    }
+
+    @Test public void oneLongStallUnderHalfTheRateAsks() throws Exception {
+        slowThenStalled();
+        assertFalse(w.shouldAsk(34_000));
+        assertTrue(w.shouldAsk(35_000));
+    }
+
+    @Test public void aLongStallNeedsDeliveryUnderHalfTheRate() throws Exception {
+        slowThenStalled();
+        w.setPlaybackRate(0.5f); // 0.33 is two thirds of 0.5x
+        assertFalse(w.shouldAsk(40_000));
+    }
+
+    @Test public void aStallThatEndedEarlyIsNotLong() throws Exception {
+        slowThenStalled();
+        w.onReady(30_000);
+        assertFalse(w.shouldAsk(40_000));
+        assertEquals(10_000, w.body(40_000).getJSONArray("stalls").getJSONObject(0).getLong("durationMs"));
+    }
+
+    @Test public void anOngoingStallReportsItsDurationSoFar() throws Exception {
+        slowThenStalled();
+        assertEquals(7_000, w.body(27_000).getJSONArray("stalls").getJSONObject(0).getLong("durationMs"));
+    }
 }

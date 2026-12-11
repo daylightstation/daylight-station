@@ -25,6 +25,9 @@ import java.util.List;
  * <p>{@link #shouldAsk} is true on {@link #MIN_STALLS} stalls inside {@link #WINDOW_MS}, or the drain
  * shape (the buffer ahead falling, in one unbroken run of playing samples inside
  * {@link #DRAIN_WINDOW_MS}, from above {@link #HIGH_WATER_SEC} to below {@link #LOW_WATER_SEC}),
+ * or one <b>long stall</b> (buffering for {@link #LONG_STALL_MS}, ongoing or ended, with growth under
+ * {@link #SEVERE_GROWTH_AT_RATE} of the rate played: 2026-12-10, a 2x lecture throttled to 0.42x
+ * rebuffered ~25 s at a time and asked only after 108 s),
  * at most once per {@link #ASK_EVERY_MS}. Home makes the real judgement; these mirror its defaults.
  *
  * <p>Pure: the caller passes the clock and the player's readings. One thread (the player's).
@@ -41,11 +44,18 @@ final class DeliveryWatch {
     static final double LOW_WATER_SEC = 8;
     /** While stable, an up-ask (autoAdjust both) is offered at most this often; home's upAfterMs decides the step. */
     static final long UP_ASK_EVERY_MS = 30_000;
+    /** One stall this long is a deficit by itself when delivery is under {@link #SEVERE_GROWTH_AT_RATE} of the rate. */
+    static final long LONG_STALL_MS = 15_000;
+    static final double SEVERE_GROWTH_AT_RATE = 0.5;
+    /** Growth under this share of the rate is nothing arriving (the jolt ladder's case, not a step). */
+    static final double MIN_GROWTH_AT_RATE = 0.1;
 
     private static final class Stall {
         final long atMs;
         final double bufferAheadSec;
         final Double growthRate;
+        /** When the player was READY again; MIN_VALUE while it still buffers. */
+        long endedAt = Long.MIN_VALUE;
         Stall(long atMs, double bufferAheadSec, Double growthRate) {
             this.atMs = atMs;
             this.bufferAheadSec = bufferAheadSec;
@@ -121,7 +131,24 @@ final class DeliveryWatch {
     }
 
     /** The player reached READY. */
-    void onReady(long now) { ready = true; }
+    void onReady(long now) {
+        ready = true;
+        if (!stalls.isEmpty()) {
+            Stall last = stalls.get(stalls.size() - 1);
+            if (last.endedAt == Long.MIN_VALUE) last.endedAt = now;
+        }
+    }
+
+    private static long durationMs(Stall s, long now) { return (s.endedAt == Long.MIN_VALUE ? now : s.endedAt) - s.atMs; }
+
+    private boolean longStall(long now) {
+        for (Stall s : stalls) {
+            if (s.atMs > now || now - s.atMs > WINDOW_MS || s.growthRate == null || durationMs(s, now) < LONG_STALL_MS) continue;
+            double atRate = s.growthRate / playbackRate;
+            if (atRate >= MIN_GROWTH_AT_RATE && atRate < SEVERE_GROWTH_AT_RATE) return true;
+        }
+        return false;
+    }
 
     void setPlaybackRate(float rate) { playbackRate = rate > 0 ? rate : 1f; }
 
@@ -189,7 +216,7 @@ final class DeliveryWatch {
     /** Worth asking home for a step now; true at most once per {@link #ASK_EVERY_MS}, and counts as the ask. */
     boolean shouldAsk(long now) {
         if (lastAskAt != Long.MIN_VALUE && now - lastAskAt < ASK_EVERY_MS) return false;
-        if (stallCount(now) < MIN_STALLS && !draining(now)) return false;
+        if (stallCount(now) < MIN_STALLS && !draining(now) && !longStall(now)) return false;
         lastAskAt = now;
         return true;
     }
@@ -210,7 +237,7 @@ final class DeliveryWatch {
 
     /**
      * The evidence, as the step request's {@code evidence} (decideQualityStep's shape):
-     * {@code {atMs, playbackRate, stalls:[{atMs, bufferAheadSec, growthRate|null}],
+     * {@code {atMs, playbackRate, stalls:[{atMs, bufferAheadSec, growthRate|null, durationMs}],
      * samples:[{atMs, bufferAheadSec, playing}], seeks:[{atMs, source}]}}. Times are this phone's
      * clock; {@code atMs} is the "now" they are judged at.
      */
@@ -224,6 +251,7 @@ final class DeliveryWatch {
             for (Stall s : stalls) {
                 JSONObject j = new JSONObject().put("atMs", s.atMs).put("bufferAheadSec", s.bufferAheadSec);
                 j.put("growthRate", s.growthRate == null ? JSONObject.NULL : (Object) s.growthRate);
+                j.put("durationMs", Math.max(0, durationMs(s, now)));
                 st.put(j);
             }
             o.put("stalls", st);

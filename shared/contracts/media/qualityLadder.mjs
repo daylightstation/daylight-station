@@ -67,6 +67,12 @@ export const DEFAULT_QUALITY_LADDER = Object.freeze({
     maxGrowthRate: 0.95,
     // Stalls this soon after a start or a person's seek are startup, not deficit.
     seekSettleMs: 5_000,
+    // One stall this long, with delivery under `severeGrowthRate` of the rate played, is a
+    // deficit by itself. 2026-12-10: a 2x lecture throttled to ~0.42x rebuffered ~25 s each
+    // time (Media3 resumes at 5 s of playout = 10 media s), so its third stall came only after
+    // ~80 s and the step after the 60 s window let the first one go (first ask at 108 s).
+    longStallMs: 15_000,
+    severeGrowthRate: 0.5,
   }),
   // Which limit a deficit is: fragments slower than real time inside the
   // window, judged by the median share of each request spent waiting for the
@@ -140,6 +146,8 @@ export function normalizeQualityLadder(raw) {
     minGrowthRate: rate('minGrowthRate', 'min_growth_rate', d.deficit.minGrowthRate),
     maxGrowthRate: rate('maxGrowthRate', 'max_growth_rate', d.deficit.maxGrowthRate),
     seekSettleMs: secs('seekSettleMs', 'seek_settle_seconds', d.deficit.seekSettleMs),
+    longStallMs: secs('longStallMs', 'long_stall_seconds', d.deficit.longStallMs),
+    severeGrowthRate: rate('severeGrowthRate', 'severe_growth_rate', d.deficit.severeGrowthRate),
   });
   const deliveryRaw = raw.delivery && typeof raw.delivery === 'object' ? raw.delivery : {};
   const share = (camel, snake, fallback) => {
@@ -217,9 +225,12 @@ const SETTLING_SEEKS = new Set(['user', 'start']);
 
 /**
  * Is delivery behind real time? Judges declared stalls (`playback.stalled`
- * evidence) inside a rolling window.
+ * evidence) inside a rolling window: `minStalls` of them with the median growth
+ * below `maxGrowthRate` at the rate played, or one stall that has lasted
+ * `longStallMs` (its `durationMs`, ongoing or ended) with its growth under
+ * `severeGrowthRate` at that rate (`long-stall`).
  * @param {object} p
- * @param {{atMs:number, bufferAheadSec:number|null, growthRate:number|null}[]} p.stalls
+ * @param {{atMs:number, bufferAheadSec:number|null, growthRate:number|null, durationMs?:number|null}[]} p.stalls
  * @param {number} p.now
  * @param {number} [p.sinceMs]   only stalls after this count (the last step)
  * @param {{atMs:number, source:string}[]} [p.seeks]
@@ -236,9 +247,15 @@ export function decideDeliveryDeficit({ stalls = [], now, sinceMs = -Infinity, s
     && typeof s.bufferAheadSec === 'number' && s.bufferAheadSec < d.maxBufferAheadSec);
   const medianGrowthRate = median(starved.map((s) => s.growthRate).filter((r) => typeof r === 'number' && Number.isFinite(r)));
   const evidence = { stallCount: starved.length, medianGrowthRate, windowMs: d.windowMs };
+  const rate = rateOf(playbackRate);
+  const severeGrowth = d.severeGrowthRate ?? DEFAULT_QUALITY_LADDER.deficit.severeGrowthRate;
+  const longStallMs = d.longStallMs ?? DEFAULT_QUALITY_LADDER.deficit.longStallMs;
+  const long = starved.find((s) => Number.isFinite(s.durationMs) && s.durationMs >= longStallMs
+    && Number.isFinite(s.growthRate) && s.growthRate / rate >= d.minGrowthRate && s.growthRate / rate < severeGrowth);
+  if (long) return { deficit: true, reason: 'long-stall', evidence };
   if (starved.length < d.minStalls) return { deficit: false, reason: 'too-few-stalls', evidence };
   if (medianGrowthRate == null) return { deficit: false, reason: 'no-evidence', evidence };
-  const atRate = medianGrowthRate / rateOf(playbackRate);
+  const atRate = medianGrowthRate / rate;
   if (atRate >= d.maxGrowthRate) return { deficit: false, reason: 'keeping-up', evidence };
   if (atRate < d.minGrowthRate) return { deficit: false, reason: 'no-delivery', evidence };
   return { deficit: true, reason: 'delivery-below-realtime', evidence };

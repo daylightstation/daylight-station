@@ -36,7 +36,7 @@ const rungIndex = (id) => RUNG_IDS.indexOf(id);
  * @param {string} p.current                      the rung playing ('480'; 'audio'; 'auto' is unknown)
  * @param {string[]} p.options                    announced quality ids for this item
  * @param {object} p.evidence
- * @param {{atMs:number, bufferAheadSec:number|null, growthRate:number|null}[]} [p.evidence.stalls]
+ * @param {{atMs:number, bufferAheadSec:number|null, growthRate:number|null, durationMs?:number|null}[]} [p.evidence.stalls]
  * @param {{atMs:number, bufferAheadSec:number, playing:boolean}[]} [p.evidence.samples]
  * @param {{atMs:number, source:string}[]} [p.evidence.seeks]
  * @param {number} [p.evidence.playbackRate]

@@ -139,6 +139,8 @@ adaptive_quality:
     min_growth_rate: 0.1  # median below this = nothing arrives (the jolt ladder's case)
     max_growth_rate: 0.95 # median at or above this = keeping up
     seek_settle_seconds: 5
+    long_stall_seconds: 15  # one stall this long ...
+    severe_growth_rate: 0.5 # ... with growth under this (at the rate played) is a deficit alone
   dwell_seconds: 45       # time a new rung gets before it is judged
   max_steps: 2            # per visit
 ```
@@ -154,6 +156,14 @@ server); the Player's per-visit state is `lib/qualityLadderRunner.js` and
   between `min_growth_rate` and `max_growth_rate`. Stalls within the settle time
   of the start or a person's seek do not count; the Player's own recovery seeks
   do. A link delivering nothing is not a deficit (the jolt ladder owns it).
+  A *long stall* is a deficit by itself: one stall that has lasted
+  `long_stall_seconds` (its `durationMs`, ongoing or ended; only the phone sends
+  it) with growth between `min_growth_rate` and `severe_growth_rate` at the rate
+  played. 2026-12-10: Plex held every 3 s segment ~6 s (media at ~0.42x); a 2x
+  lecture rebuffers ~25 s each time (Media3 resumes at 5 s of playout, 10 media
+  seconds at 2x), so three stalls never fit in the 60 s window until 108 s. With
+  the long stall it steps 720 -> 480 at 34 s and holds there
+  (`DeliveryThrottleTest`, `DecideQualityStep.throttle.test.mjs`).
 - **Where it runs.** Only on a video re-encode: the play response carries
   `expectedConversion` (`none` original file, `remux` video copied, `video`
   re-encoded), predicted from metadata with the same gates the mint uses. A copy
