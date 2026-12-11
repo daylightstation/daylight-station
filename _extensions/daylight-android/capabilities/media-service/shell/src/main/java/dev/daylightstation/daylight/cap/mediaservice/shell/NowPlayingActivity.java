@@ -160,8 +160,85 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteReach = extras.getString(RemoteControlService.EXTRA_REACH, "");
         remoteLocked = extras.getString(RemoteControlService.EXTRA_LOCKED, "");
         remoteContext = ShowContext.decode(extras.getString(RemoteControlService.EXTRA_CONTEXT, ""));
+        remoteRate = SpeedChip.decode(extras.getString(RemoteControlService.EXTRA_RATE, ""));
         render();
     }
+    /** The screen's rate report (RemoteControlService.EXTRA_RATE, SpeedChip.decode): actual, asked on this item, pending. */
+    private float[] remoteRate = SpeedChip.decode("");
+    /** The rate home remembers for the screen's item's course, and the item it was asked for (-1: none or not yet). */
+    private float rememberedRate = -1f;
+    private String rememberedFor = "";
+
+    /** The rate the target actually plays at: this phone's player, or what the screen reports (-1 when it has not). */
+    private float actualRate() {
+        MediaController c = controller;
+        if (remote()) return remoteRate[0];
+        return c == null ? 1f : c.getPlaybackParameters().speed;
+    }
+
+    /** The speed chip's state now (SpeedChip). {@code item}: an item with speed is loaded. */
+    private SpeedChip speedChip(boolean item) {
+        if (!remote() || !item) return SpeedChip.of(actualRate(), -1f, -1f, false, remote() ? targetName : "This phone");
+        MediaController c = controller;
+        MediaItem now = c == null ? null : c.getCurrentMediaItem();
+        askRemembered(now == null ? "" : now.mediaId);
+        return SpeedChip.of(remoteRate[0], remoteRate[1], rememberedRate, remoteRate[2] > 0, targetName);
+    }
+
+    /** Asks home, once per item, the rate it remembers for the screen's item's course (the playback settings layer). */
+    private void askRemembered(String contentId) {
+        if (contentId == null || contentId.equals(rememberedFor)) return;
+        rememberedFor = contentId;
+        rememberedRate = -1f;
+        if (contentId.isEmpty() || io == null) return;
+        final String asked = contentId;
+        io.execute(() -> {
+            ContextSpeed.Answer a = new PayloadSettings(media).resolve(new ContextSpeed.Item(asked, "", "", true, true));
+            if (a == null) return;
+            main.post(() -> { if (asked.equals(rememberedFor)) { rememberedRate = a.rate; render(); } });
+        });
+    }
+
+    /** The fixed speed pill: ink with dark words ("2×" over "SPEED"), amber when it differs; never the cover's tint. */
+    private void paintSpeedChip(SpeedChip chip) {
+        int fill = chip.warn ? theme.attention : theme.ink, words = ThemeColors.readableOn(fill);
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(chip.label).append('\n');
+        int from = b.length();
+        b.append("SPEED");
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.62f), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!TextUtils.equals(speedButton.getText(), b)) speedButton.setText(b);
+        speedButton.setTextColor(words);
+        speedButton.setBackground(theme.pressable(DaylightTheme.round(fill, dp(12))));
+        speedButton.setContentDescription(chip.description);
+    }
+
+    /** The amber line under the times when the rate is not the wanted one, with its retry; gone otherwise. */
+    private void showSpeedLine(SpeedChip chip) {
+        if (speedLine == null) return;
+        if (chip == null || !chip.warn) { speedLine.setVisibility(View.GONE); return; }
+        final float rate = chip.retryRate;
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(chip.line).append(' ');
+        int from = b.length();
+        b.append(chip.retry);
+        b.setSpan(new android.text.style.UnderlineSpan(), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!TextUtils.equals(speedLine.getText(), b)) speedLine.setText(b);
+        speedLine.setTextColor(theme.attention);
+        speedLine.setContentDescription(chip.line + " " + chip.retry);
+        speedLine.setOnClickListener(v -> retrySpeed(rate));
+        speedLine.setVisibility(View.VISIBLE);
+    }
+
+    /** Retry 2×: the wanted rate sent again, as the speed sheet sends it. */
+    private void retrySpeed(float rate) {
+        MediaController c = controller;
+        if (c == null || !can(Player.COMMAND_SET_SPEED_AND_PITCH)) return;
+        note("player.speed-retry", "speed", rate, "target", remote() ? "screen" : "local");
+        c.setPlaybackSpeed(rate);
+        main.postDelayed(this::render, 150);
+    }
+
     /** The screen's current item's show and season (RemoteControlService.EXTRA_CONTEXT): View season / View show. */
     private ShowContext remoteContext = ShowContext.NONE;
     /** The target's refused controls (RemoteControlService.EXTRA_LOCKED); "" for a screen. */
@@ -362,6 +439,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
     /** In the shuffle slot for long items: the speed ("1.2×"); music has no speed. */
     private TextView speedButton;
+    /** The amber line under the times when the target plays at another rate than the wanted one (SpeedChip). */
+    private TextView speedLine;
     private FrameLayout leftEdgeBox, rightEdgeBox, stageBox;
     private LinearLayout player, pad;
     /** Under the stage: the names, the status line and the control zone (gone while the queue is open). */
@@ -1098,6 +1177,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteStatus = "";
         remoteReach = "";
         remoteLocked = "";
+        remoteRate = SpeedChip.decode("");
+        rememberedFor = "";
+        rememberedRate = -1f;
         remoteContext = ShowContext.NONE;
         earlyExtras = null;
         shownArtwork = null;
@@ -1952,11 +2034,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (deck == null) return;
         boolean over = layoutMode.overlaysControls();
         int ink = VideoLayout.overlayInk(layoutMode, theme.ink), muted = VideoLayout.overlayMuted(layoutMode, theme.inkMuted);
-        TextView[] texts = { elapsed, remaining, title, artistLine, albumLine, chapterLine, qualityLine, status, speedButton, targetLabel, reachLabel };
+        // The speed chip keeps its own fixed pill (paintSpeedChip): never re-inked over the picture.
+        TextView[] texts = { elapsed, remaining, title, artistLine, albumLine, chapterLine, qualityLine, status, targetLabel, reachLabel };
         for (TextView t : texts) {
             if (t == null) continue;
             if (over) {
-                t.setTextColor(t == title || t == speedButton ? ink : muted);
+                t.setTextColor(t == title ? ink : muted);
                 t.setShadowLayer(dp(3), 0, dp(1), 0xcc000000);
             } else t.setShadowLayer(0, 0, 0, 0);
         }
@@ -2941,11 +3024,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             rightEdgeBox.setVisibility(sf.jumps ? View.VISIBLE : View.INVISIBLE);
             shuffleButton.setVisibility(sf.controls.shuffle ? View.VISIBLE : View.GONE);
             speedButton.setVisibility(sf.controls.speed ? View.VISIBLE : View.GONE);
-            if (sf.controls.speed) {
-                float speed = startSpeed(begun);
-                speedButton.setText(LongForm.speedLabel(speed));
-                speedButton.setTextColor(Math.abs(speed - 1f) > 0.001f ? theme.primary : theme.ink);
-            }
+            if (sf.controls.speed) paintSpeedChip(SpeedChip.of(startSpeed(begun), -1f, -1f, false, targetName));
+            showSpeedLine(null);
             repeatButton.setVisibility(sf.controls.repeat ? View.VISIBLE : View.GONE);
             placeShuffle(ShuffleControl.Slot.SHUFFLE);
             renderContext(false);
@@ -3092,14 +3172,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         placeShuffle(sc.slot);
         // Long items trade shuffle for speed; music never shows one (the session puts a music item back
         // to its decided speed, 1x unless home says otherwise, whoever asks: LongFormPolicy).
-        float speed = c == null ? 1f : c.getPlaybackParameters().speed;
         shuffleButton.setVisibility(sc.slot == ShuffleControl.Slot.NONE ? View.GONE : View.VISIBLE);
         speedButton.setVisibility(jumps ? View.VISIBLE : View.GONE);
-        speedButton.setText(LongForm.speedLabel(speed));
-        speedButton.setTextColor(Math.abs(speed - 1f) > 0.001f ? theme.primary : theme.ink);
         boolean speedOk = jumps && can(Player.COMMAND_SET_SPEED_AND_PITCH);
-        speedButton.setContentDescription(speedOk || !remote() ? "Speed " + LongForm.speedLabel(speed) : "Speed, not available on this screen");
+        // The chip says the rate the target actually plays at; amber, with a line and a retry, when it is not the one
+        // asked for on this item or remembered for the course (SpeedChip).
+        SpeedChip chip = speedChip(hasItem && jumps);
+        paintSpeedChip(chip);
+        if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
+        showSpeedLine(hasItem && jumps ? chip : null);
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
                 mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat, off");
@@ -3667,7 +3749,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             wave.setFraction(known ? position / (float) duration : 0f, clock(position) + (known ? " of " + clock(duration) : ""));
             if (!any) { elapsed.setText(""); remaining.setText(""); }
             else if (!known) showTimes(PlayTimes.of(position, 0, 1f));
-            else setTimes(position, duration, c.getPlaybackParameters().speed);
+            else setTimes(position, duration, actualRate());
         }
         if (stage == Stage.LYRICS) lyricsView.setPosition(position);
         // The text's mark from the same clock (it never waits for a player report); paused, it stays put.
@@ -6138,7 +6220,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 long d = c.getDuration();
                 if (d == C.TIME_UNSET || d <= 0) return;
                 long to = (long) (fraction * d);
-                setTimes(to, d, c.getPlaybackParameters().speed);
+                setTimes(to, d, actualRate());
                 if (done && can(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
                     note("player.scrub", "fromPct", Math.round(100f * c.getCurrentPosition() / d), "toPct", Math.round(100f * fraction));
                     if (!remote()) localSeek.ask(to);
@@ -6169,6 +6251,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         times.addView(qualityBadge);
         times.addView(remaining, new LinearLayout.LayoutParams(0, -2, 1));
         seekRow.addView(times, new LinearLayout.LayoutParams(-1, -2));
+        // "Office Screen is playing at 1×. 2× is saved for this course. Retry 2×" (SpeedChip): a tap retries.
+        speedLine = new TextView(this);
+        speedLine.setMinHeight(dp(48));
+        speedLine.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        speedLine.setVisibility(View.GONE);
+        UiTelemetry.tag(speedLine, "player.speed-retry");
+        seekRow.addView(speedLine, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
         seekLp.topMargin = dp(Space.L);
         playerFace.addView(seekRow, seekLp);
@@ -6601,8 +6690,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The row's icons that render() does not tint through toggle(): their vector is black.
         moreButton.setImageTintList(ColorStateList.valueOf(t.inkMuted));
         t.style(queueHeading, Type.TITLE, t.ink, true);
-        t.style(speedButton, Type.BODY, t.ink, true);
-        speedButton.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
+        t.style(speedButton, Type.BODY, ThemeColors.readableOn(t.ink), true);
+        speedButton.setLineSpacing(0f, 0.9f);
+        t.style(speedLine, Type.LABEL, t.attention, false);
         // A text button: ink, never the accent (Buttons.text).
         t.style(clearButton, Type.LABEL, t.ink, true);
         clearButton.setBackground(t.pressable(null));
