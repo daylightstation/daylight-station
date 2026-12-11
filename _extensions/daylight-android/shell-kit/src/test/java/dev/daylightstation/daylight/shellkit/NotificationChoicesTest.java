@@ -13,7 +13,7 @@ public class NotificationChoicesTest {
     }
 
     @Test public void noticesARunningServiceMustShowHaveNoSwitch() {
-        for (String id : new String[] { "daylight_recording", "default_channel_id", "daylight_play_start", "daylight_service" }) {
+        for (String id : new String[] { "daylight_recording", "default_channel_id", "daylight_play_start", "daylight_service", "daylight_downloads_running" }) {
             assertFalse(id, NotificationChoices.switchable(id));
         }
     }

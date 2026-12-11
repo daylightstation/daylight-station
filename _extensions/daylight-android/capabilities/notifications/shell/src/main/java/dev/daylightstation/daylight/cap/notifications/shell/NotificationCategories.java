@@ -32,6 +32,7 @@ final class NotificationCategories {
             case "default_channel_id": return "Shown while playing";
             case "daylight_play_start": return "Shown while a play starts";
             case "daylight_service": return "Shown while running in the background";
+            case "daylight_downloads_running": return "Shown while downloading";
             default: return "";
         }
     }
@@ -44,7 +45,7 @@ final class NotificationCategories {
         if (androidOff || importance == 0) return "Off";
         String running = shownWhile(id);
         if (!running.isEmpty()) return running;
-        if (!personOn) return DOWNLOADS.equals(id) ? "Off, except while downloading" : "Off";
+        if (!personOn) return "Off";
         if (PUSH_LINK.equals(id)) return "Shown while connected";
         return level(importance);
     }

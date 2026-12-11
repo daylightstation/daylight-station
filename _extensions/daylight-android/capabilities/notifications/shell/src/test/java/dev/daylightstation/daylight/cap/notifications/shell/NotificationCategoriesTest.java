@@ -55,7 +55,8 @@ public class NotificationCategoriesTest {
 
     /** Downloads off stops the keep and undo notices; the running download's own card is Android's. */
     @Test public void downloadsOffSaysTheDownloadCardStays() {
-        assertEquals("Off, except while downloading", NotificationCategories.state("daylight_downloads", 2, false, false));
+        assertEquals("Off", NotificationCategories.state("daylight_downloads", 2, false, false));
+        assertEquals("Shown while downloading", NotificationCategories.state("daylight_downloads_running", 2, false, true));
         assertEquals("Shown, no sound", NotificationCategories.state("daylight_downloads", 2, false, true));
     }
 

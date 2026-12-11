@@ -32,7 +32,7 @@ public final class NotificationChoices {
      * foreground and runs on with no notice (PushLinkService).
      */
     private static final Set<String> SHOWN_WHILE_RUNNING = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            "daylight_recording", "default_channel_id", "daylight_play_start", "daylight_service")));
+            "daylight_recording", "default_channel_id", "daylight_play_start", "daylight_service", "daylight_downloads_running")));
 
     /** Sent to this app's own running services when a choice changes; carries {@link #EXTRA_CHANNEL}. */
     public static final String ACTION_CHANGED = "dev.daylightstation.daylight.NOTIFICATION_CHOICE_CHANGED";
