@@ -24,4 +24,12 @@ final class VideoFields {
     static String mimeFor(TrackAnswer.Track track) {
         return (track.video || track.picture) && track.mime != null && !track.mime.isEmpty() ? track.mime : null;
     }
+
+    /**
+     * A video playing as its sound alone (its quality is Audio only, NodeItems.EXTRA_QUALITY): Now playing shows its
+     * art, with no picture surface, no small window and no fullscreen. It is still a video for the queue and keep rules.
+     */
+    static boolean audioOnly(String quality) {
+        return ContextQuality.AUDIO.equals(ContextQuality.qualityId(quality));
+    }
 }

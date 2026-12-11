@@ -1268,7 +1268,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean talk = isTalk(item);
         TalkStage.Mode shown = talk ? talkShown(item) : TalkStage.Mode.READ;
         boolean picture = talk && TalkStage.wantsSurface(shown, stage == Stage.TEXT);
-        videoStage.setItem(item != null && (NodeItems.isVideo(item) || picture), remote(), item == null ? "" : item.mediaId);
+        // A video at Audio only plays its sound with the art: no surface, so no small window and no fullscreen.
+        boolean film = NodeItems.isVideo(item) && !VideoFields.audioOnly(NodeItems.quality(item));
+        videoStage.setItem(item != null && (film || picture), remote(), item == null ? "" : item.mediaId);
         // Watch and read draws on the docked picture's own surface; fullscreen (Watch) and a film on the cover's.
         android.view.SurfaceView target = talk && shown == TalkStage.Mode.BOTH ? talkPicture.surface() : videoSurface;
         boolean want = VideoLayout.surfaceMayAttach(layoutApplied, videoStage.wantsSurface() && c != null && c.isConnected() && c.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE));
