@@ -39,6 +39,16 @@ final class ScreenOff {
         }
     }
 
+    /**
+     * Whether Resume on this phone asks for the item as video: the screen said it was one, or it names its show (a
+     * course at Audio only may report no video format). Asked otherwise, home's audio-only profile answers an episode
+     * as its mp3 rendition, which plays with music's face and no way back to the picture (phone 361).
+     */
+    static boolean resumesAsVideo(Place place, ShowContext context) {
+        if (place == null) return false;
+        return place.video || (place.textKind.isEmpty() && context != null && context.hasShow());
+    }
+
     static boolean off(String reach) { return "OFF".equals(reach) || "NOT_ON".equals(reach); }
 
     /** The two actions show: a screen target that reports off, and what was last on that screen is known. */

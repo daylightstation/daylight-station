@@ -5376,7 +5376,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (p == null || !remote()) return;
         note("player.resume-here", "from", p.target, "atMs", p.positionMs);
         switchTo(LOCAL, "This phone", null);
-        playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, p.video);
+        playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, ScreenOff.resumesAsVideo(p, placeContext));
     }
 
     /** The phone home's cached screens list ({id, name, type} rows) as picker targets. */

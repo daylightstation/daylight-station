@@ -42,4 +42,17 @@ public class ScreenOffTest {
         ScreenOff.Place talk = new ScreenOff.Place("office-tv", "plex:77", "A talk", "", false, true, "talk", 1000);
         assertEquals("p:" + TextIds.leafCanonical("plex:77"), talk.playId());
     }
+
+    /**
+     * Phone 361: Resume on this phone is the same item. A screen playing a course at Audio only may not report a video
+     * format; an item that names its show is still asked for as video, so home's audio-only profile never answers it.
+     */
+    @Test public void aCourseEpisodeResumesAsVideoEvenWhenTheScreenDidNotSaySo() {
+        ScreenOff.Place said = new ScreenOff.Place("office-tv", "plex:900", "Episode 11", "", false, true, "", 23_000);
+        ShowContext course = ShowContext.decode("{\"showId\":\"plex:226458\",\"seasonId\":\"plex:643859\"}");
+        assertTrue(ScreenOff.resumesAsVideo(said, course));
+        assertTrue(ScreenOff.resumesAsVideo(lecture(2f), ShowContext.NONE));
+        assertFalse("a song is never asked as video", ScreenOff.resumesAsVideo(said, ShowContext.NONE));
+        assertFalse(ScreenOff.resumesAsVideo(null, course));
+    }
 }
