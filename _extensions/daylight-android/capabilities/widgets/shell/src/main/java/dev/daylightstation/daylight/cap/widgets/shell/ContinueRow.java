@@ -133,7 +133,11 @@ final class ContinueRow {
             p.lookup = true;
         }
         int n = row.optInt("partIndex", 0);
-        p.armHead = n > 0 && row.optInt("partCount", 0) > 1 ? "Resume " + n : "Resume";
+        // "Resume poem 70": the part by the Lexicon's word for it, from what the row says it is (phone 378: "Resume 70").
+        if (n > 0 && row.optInt("partCount", 0) > 1) {
+            String place = dev.daylightstation.daylight.shellkit.Lexicon.of(p.kind, textKind, cid).ordinal(n, 0);
+            p.armHead = "Resume " + Character.toLowerCase(place.charAt(0)) + place.substring(1);
+        } else p.armHead = "Resume";
         // What is left of the part it resumes when its length is known (a poem's minute), else of the whole.
         long duration = row.optLong("duration", 0);
         long left = duration > 0 && n > 0 ? Math.max(0, duration - row.optLong("playhead", 0)) : leftSeconds(row);

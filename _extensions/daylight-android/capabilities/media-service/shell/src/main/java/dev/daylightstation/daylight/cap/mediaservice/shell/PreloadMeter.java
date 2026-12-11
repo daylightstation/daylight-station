@@ -68,6 +68,16 @@ final class PreloadMeter {
     void tap(String how, long now) { tapAt = now; tapHow = how; }
 
     /**
+     * A new source was set (a play from a page, a resume). It is measured from now: a change still waiting for sound
+     * (phone 378: the queue restored at launch, paused, then the same poem played 14 s later) is this start's, not
+     * the restore's, and a change that comes is the start's too.
+     */
+    void newSource(long now) {
+        tap("start", now);
+        if (pendingId != null && !watching) { startedAt = now; how = "start"; }
+    }
+
+    /**
      * The item {@code id} became current. {@code automatic} is a natural change (the last one
      * ended); a change soon after a tap is the tap's. {@code sounding}: the player is READY and
      * playing at the change (a natural change then is watched, see the class note).

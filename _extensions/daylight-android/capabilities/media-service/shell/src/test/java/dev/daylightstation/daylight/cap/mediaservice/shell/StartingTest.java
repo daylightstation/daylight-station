@@ -282,4 +282,19 @@ public class StartingTest {
         assertEquals("only home's four kinds", "", Starting.of("local", 1_000, "p:plex:1", "Song", "", "", true, false, null).withTextKind("album").textKind);
         assertEquals("", Starting.of("local", 1_000, "p:plex:1", "Song", "", "", true, false, null).withTextKind(null).textKind);
     }
+
+    /** Phone 378: a poem started from its page draws a reading's frame first, never music's; a video is never long-form. */
+    @Test public void theTapsFaceIsTheFirstFrames() {
+        Starting poem = new Starting("local", "p:readalong:poetry/remedy/70|text:poem/remedy", "Failing and Flying", "", "", 0).withTextKind("poem");
+        assertTrue(poem.longFace());
+        Starting book = new Starting("local", "p:plex:502", "Part", "", "", 0);
+        book.longForm = true;
+        assertTrue(book.longFace());
+        Starting song = new Starting("local", "p:plex:9", "Song", "", "", 0);
+        assertFalse(song.longFace());
+        Starting film = new Starting("local", "p:plex:7", "Film", "", "", 0);
+        film.longForm = true;
+        film.video = true;
+        assertFalse(film.longFace());
+    }
 }

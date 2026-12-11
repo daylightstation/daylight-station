@@ -4888,7 +4888,7 @@ public final class BrowseActivity extends Activity {
             playOnTarget(mediaId, shuffle, name, by, cover, longItem);
             return;
         }
-        action(shuffle ? "shuffle" : "play");
+        action(shuffle ? "shuffle" : "play", mediaId);
         // One Now playing: an open one takes the new item (onNewIntent reads the Starting extras).
         Intent now = Starting.put(new Intent(this, NowPlayingActivity.class)
                 .putExtra(NowPlayingActivity.EXTRA_TARGET, NowPlayingActivity.LOCAL)
@@ -4948,6 +4948,8 @@ public final class BrowseActivity extends Activity {
                 .putExtra(Starting.EXTRA_PLAY, true)
                 .putExtra(Starting.EXTRA_SHUFFLE, shuffle)
                 .putExtra(Starting.EXTRA_LONG, longItem)
+                // The first frame's face (Starting.faceKnown): a Movies or Shows page's item is a video.
+                .putExtra(Starting.EXTRA_VIDEO, MediaKind.isVideo(kind) && !shuffle)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), mediaId, name, by, cover));
     }
 
@@ -5031,9 +5033,15 @@ public final class BrowseActivity extends Activity {
 
     // ── small parts ─────────────────────────────────────────────────────────
 
-    private void action(String verb) {
-        try { UiTelemetry.event("Browse", "browse.action", new JSONObject().put("verb", verb).put("kind", kind)); }
-        catch (Exception ignored) { }
+    private void action(String verb) { action(verb, ""); }
+
+    /** {@code mediaId}: what a play sent ("" for none); a content id, logged as it is (phone 378). */
+    private void action(String verb, String mediaId) {
+        try {
+            JSONObject d = new JSONObject().put("verb", verb).put("kind", kind);
+            if (mediaId != null && !mediaId.isEmpty()) d.put("id", mediaId);
+            UiTelemetry.event("Browse", "browse.action", d);
+        } catch (Exception ignored) { }
     }
 
     /** A cover seen before (here or on another screen) draws in this frame; others load off the main thread. */

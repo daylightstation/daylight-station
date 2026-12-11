@@ -2548,6 +2548,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private boolean longForm() {
         MediaController c = controller;
+        // A start the tap described: its face until it lands, whatever the player still holds (phone 378).
+        Starting s = starting;
+        if (s != null && s.faceKnown) return s.longFace();
         // Before the player connects, the first frame's entry says it (phone 375: a poem's first frame was music's).
         if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.longForm(remote());
         long d = c.getDuration();
@@ -2561,6 +2564,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Whether the item playing is a video (the payload's flag, never its length). */
     private boolean isVideo() {
         MediaController c = controller;
+        Starting s = starting;
+        if (s != null && s.faceKnown) return s.video;
         if (c == null || c.getMediaItemCount() == 0) return frame != null && frame.video();
         return NodeItems.isVideo(c.getCurrentMediaItem());
     }

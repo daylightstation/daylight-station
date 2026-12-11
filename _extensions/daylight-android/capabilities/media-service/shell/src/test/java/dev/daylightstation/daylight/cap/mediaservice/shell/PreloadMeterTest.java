@@ -149,4 +149,18 @@ public class PreloadMeterTest {
         assertNull(m.playing("a", PreloadMeter.GIVE_UP_MS + 1));
         assertEquals(0, m.count());
     }
+
+    /** Phone 378: a restored item waits paused; a play from a page 14 s later is measured from the play, not the restore. */
+    @Test public void aNewSourceIsMeasuredFromItsStartNotARestore() {
+        PreloadMeter m = new PreloadMeter();
+        m.transition("poem70", false, Ready.MISS, false, false, 15_000);
+        m.newSource(28_900);
+        PreloadMeter.Record r = m.playing("poem70", 29_100);
+        assertEquals(200, r.ms);
+        assertEquals("start", r.how);
+        // A source whose first item changes: the change is the start's.
+        m.newSource(40_000);
+        m.transition("poem71", false, Ready.WHOLE, true, false, 40_100);
+        assertEquals(300, m.playing("poem71", 40_300).ms);
+    }
 }

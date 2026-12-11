@@ -458,9 +458,12 @@ final class QueueStage {
             int part = Math.max(1, q.model().at(r.index).order + 1);
             long left = -q.position();
             for (int i = r.index; i < r.index + r.count && i < q.model().size(); i++) left += NodeItems.durationMs(itemAt(i), 0);
+            // Its words are the Lexicon's, from what the queue knows (phone 378: "Part 70 of 74"; the time is the book's).
+            dev.daylightstation.daylight.shellkit.Lexicon.Words w = dev.daylightstation.daylight.shellkit.Lexicon.of(
+                    q.model().sourceLong() ? "book" : "", NodeItems.textKind(item), q.model().sourceId());
             StringBuilder s = new StringBuilder();
-            if (parts > 1) s.append("Part ").append(part).append(" of ").append(parts);
-            if (left > 0) s.append(s.length() > 0 ? " · " : "").append(QueueRows.left(left));
+            if (parts > 1) s.append(w.ordinal(part, parts));
+            if (left > 0) s.append(s.length() > 0 ? " · " : "").append(QueueRows.left(left)).append(" in ").append(w.thisCollection());
             if (s.length() > 0) row.supporting(s.toString(), 1);
         }
         UiTelemetry.tag(row, "queue.book");

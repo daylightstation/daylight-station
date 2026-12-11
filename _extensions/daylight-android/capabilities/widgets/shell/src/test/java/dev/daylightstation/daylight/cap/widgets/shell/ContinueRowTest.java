@@ -132,7 +132,7 @@ public class ContinueRowTest {
         assertEquals("https://x/remedy.jpg", p.art);
         assertFalse(p.lookup);
         assertEquals("p:readalong:poetry/remedy/70", p.armId);
-        assertEquals("Resume 70", p.armHead);
+        assertEquals("the Lexicon's word for the part (phone 378)", "Resume poem 70", p.armHead);
         assertEquals("1 min left", p.armTime);
         assertEquals("poem", p.armTextKind);
         assertEquals("office-tv", p.target);
@@ -160,7 +160,7 @@ public class ContinueRowTest {
         ContinueRow.Page p = ContinueRow.page(row, false);
         assertEquals("c:text:scripture/bom/alma", p.parent);
         assertEquals("scripture-book", p.kind);
-        assertEquals("Resume 32", p.armHead);
+        assertEquals("Resume chapter 32", p.armHead);
         assertEquals("6 min left", p.armTime);
         assertEquals("local", p.target);
         assertEquals("", p.targetName);
@@ -174,7 +174,7 @@ public class ContinueRowTest {
         assertEquals("c:plex:500", p.parent);
         assertEquals("book", p.kind);
         assertFalse(p.lookup);
-        assertEquals("Resume 2", p.armHead);
+        assertEquals("Resume chapter 2", p.armHead);
         assertEquals("15 min left", p.armTime);
         JSONObject single = new JSONObject().put("id", "p:plex:600").put("contentId", "plex:600").put("playContentId", "plex:600")
                 .put("title", "Snakes").put("playhead", 300).put("duration", 3000);

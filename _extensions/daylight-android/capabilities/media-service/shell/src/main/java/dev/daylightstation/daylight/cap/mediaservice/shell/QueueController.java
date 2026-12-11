@@ -89,6 +89,8 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
         this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.stateFile = new File(new File(this.context.getFilesDir(), "queue"), "state.json");
         this.model = new QueueModel<>(item -> item.mediaId, NodeItems::longFormKind, NodeItems::isVideo, new Random());
+        // A collection of readings (home's text kind) lists its items as rows: each is a piece of its own.
+        model.listParts(item -> !NodeItems.textKind(item).isEmpty());
         model.attach(this);
         player.addListener(new Player.Listener() {
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
@@ -353,7 +355,8 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
                 qt != null ? qt.label : QueueTag.defaultLabel(items.get(s)), qt != null ? qt.sourceId : "",
                 qt == null ? tag : null, qt != null && qt.shuffled);
         lastReplaceAt = SystemClock.elapsedRealtime();
-        event("queue.replace", "kept", kept);
+        // What the new source is (phone 378: a list that loaded read as "the queue is one poem" without this).
+        event("queue.replace", "kept", kept, "items", items.size(), "at", s, "listed", !model.sourceBook());
         modes.run();
         changed();
         if (undoAskedAt >= 0 && lastReplaceAt >= undoAskedAt && lastReplaceAt - undoAskedAt < 15_000) {
