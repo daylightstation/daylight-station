@@ -64,3 +64,37 @@ describe('resolvePlaybackSettings — order and ceiling', () => {
     expect(resolvePlaybackSettings({ contentClass: 'screen', layers: {} }).autoAdjust).toEqual({ value: 'down', source: 'class' });
   });
 });
+
+describe('resolvePlaybackSettings — layer values are validated', () => {
+  it('remembered for this intent beats the intent default', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { remembered: { quality: '240' }, intent: drive } });
+    expect(r.quality).toMatchObject({ value: '240', source: 'remembered' });
+  });
+
+  it('normalizes layer values', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { collection: { quality: '240p', playbackRate: '1.26' } } });
+    expect(r.quality.value).toBe('240');
+    expect(r.playbackRate).toEqual({ value: 1.25, source: 'collection' });
+  });
+
+  it('a numeric quality under a ceiling is not raised', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: { collection: { quality: 240 } }, ceiling: '720' });
+    expect(r.quality).toMatchObject({ value: '240', capped: false, source: 'collection' });
+  });
+
+  it('an invalid value is skipped and the next level answers', () => {
+    const r = resolvePlaybackSettings({ ...course, layers: {
+      remembered: { playbackRate: 9, quality: '4k', autoAdjust: 'up' },
+      library: { playbackRate: 1.5 },
+    } });
+    expect(r.playbackRate).toEqual({ value: 1.5, source: 'library' });
+    expect(r.quality.source).toBe('class');
+    expect(r.autoAdjust.source).toBe('class');
+  });
+
+  it('reads only own properties of a layer', () => {
+    const layer = Object.create({ playbackRate: 2 });
+    expect(resolvePlaybackSettings({ ...course, layers: { remembered: layer } }).playbackRate.source).toBe('class');
+  });
+});
+

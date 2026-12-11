@@ -47,3 +47,26 @@ export function intentIdOf(value) {
   if (typeof value === 'string' && INTENT.test(value)) return value;
   throw new ValidationError('intent must be a kebab-case id', { field: 'intent', value });
 }
+
+const SETTING_CHECKS = Object.freeze({ playbackRate: playbackRateOf, quality: qualityOf, autoAdjust: autoAdjustOf });
+
+/**
+ * The playback settings named in one object, normalized.
+ * strict (a person's choice, a request's explicit values): a bad value throws, and so does an
+ * object that names no setting. Lenient (a stored or configured layer): bad values are dropped.
+ * Own properties only: the object may come from a request or a YAML file.
+ */
+export function settingsOf(obj, { strict = false } = {}) {
+  const out = {};
+  const isObj = obj != null && typeof obj === 'object';
+  for (const [name, check] of Object.entries(SETTING_CHECKS)) {
+    if (!isObj || !Object.hasOwn(obj, name) || obj[name] == null) continue;
+    if (strict) { out[name] = check(obj[name]); continue; }
+    try { out[name] = check(obj[name]); } catch { /* lenient: a bad stored value is skipped */ }
+  }
+  if (strict && Object.keys(out).length === 0) {
+    throw new ValidationError('choice must name playbackRate, quality or autoAdjust', { field: 'choice', value: obj });
+  }
+  return out;
+}
+

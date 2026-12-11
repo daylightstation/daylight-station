@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ValidationError } from '#domains/core/errors/index.mjs';
 import {
   CONTENT_CLASS, QUALITY_LADDER_IDS, AUTO_ADJUST, DEFAULT_INTENT,
-  contentClassOf, playbackRateOf, qualityOf, autoAdjustOf, intentIdOf,
+  contentClassOf, playbackRateOf, qualityOf, autoAdjustOf, intentIdOf, settingsOf,
 } from './vocabulary.mjs';
 
 describe('settings vocabulary', () => {
@@ -44,3 +44,25 @@ describe('settings vocabulary', () => {
     expect(() => intentIdOf('Drive Mode')).toThrow(ValidationError);
   });
 });
+
+describe('settingsOf', () => {
+  it('strict: normalizes every named setting', () => {
+    expect(settingsOf({ playbackRate: '2', quality: '240p', autoAdjust: 'off' }, { strict: true }))
+      .toEqual({ playbackRate: 2, quality: '240', autoAdjust: 'off' });
+  });
+  it('strict: refuses a bad value and a choice that names nothing', () => {
+    expect(() => settingsOf({ playbackRate: 9 }, { strict: true })).toThrow(ValidationError);
+    expect(() => settingsOf({}, { strict: true })).toThrow(ValidationError);
+    expect(() => settingsOf({ foo: 1 }, { strict: true })).toThrow(ValidationError);
+    expect(() => settingsOf(null, { strict: true })).toThrow(ValidationError);
+  });
+  it('lenient: drops bad values and answers what is left', () => {
+    expect(settingsOf({ playbackRate: 9, quality: 480 })).toEqual({ quality: '480' });
+    expect(settingsOf(null)).toEqual({});
+    expect(settingsOf('nope')).toEqual({});
+  });
+  it('reads own properties only', () => {
+    expect(settingsOf(Object.create({ playbackRate: 2 }))).toEqual({});
+  });
+});
+
