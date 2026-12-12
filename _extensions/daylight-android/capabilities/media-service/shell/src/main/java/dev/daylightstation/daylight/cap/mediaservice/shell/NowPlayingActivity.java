@@ -1041,6 +1041,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     seeThrough(true);
                     // The page collapses into the mini player under the finger (MiniMorph); where it cannot (no
                     // layout yet), the sheet slides as before.
+                    morphWay = MiniMorph.Direction.MINIMIZE;
                     beginMorph(null);
                     morphStartedAt = SystemClock.elapsedRealtime();
                 }
@@ -1149,14 +1150,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (coverView == null || coverView.getWidth() == 0) return false;
         MiniMorph.Box page = new MiniMorph.Box(hostAt[0], hostAt[1], hostAt[0] + host.getWidth(), hostAt[1] + host.getHeight());
         morph = new MiniMorph(screenBox(coverView), MiniMorph.Box.of(b, 4), page, MiniMorph.Box.of(b, 0),
-                titleWords(), MiniMorph.Box.of(b, 8), 0f,
+                0f,
                 dp(dev.daylightstation.daylight.shellkit.MiniBounds.COVER_CORNER_DP), dp(dev.daylightstation.daylight.shellkit.MiniBounds.BAR_CORNER_DP), dp(24));
         try {
-            // The title before the player has said it (a maximize before the first render): the mini player's.
-            dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry note = dev.daylightstation.daylight.shellkit.NowPlayingNote.forTarget(target);
             int tile = base == null ? android.graphics.Color.DKGRAY : base.tile;
-            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, title,
-                    note == null ? "" : note.title, statusTop, dev.daylightstation.daylight.shellkit.MiniBounds.fill(target, tile), tile, dp(6), morph);
+            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, statusTop, dev.daylightstation.daylight.shellkit.MiniBounds.fill(target, tile), tile, dp(6), morph);
         } catch (RuntimeException refused) {
             Log.i(TAG, "now playing: no morph (" + refused.getClass().getSimpleName() + ")");
             morph = null;
@@ -1165,21 +1163,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return true;
     }
 
-    /** The title's words on the screen (MiniBounds.textBounds: centred or start-aligned as laid out), else its box. */
-    private MiniMorph.Box titleWords() {
-        int[] w = title.getText().length() == 0 ? null : dev.daylightstation.daylight.shellkit.MiniBounds.textBounds(title);
-        return w == null ? screenBox(title) : MiniMorph.Box.of(w, 0);
-    }
-
     private static MiniMorph.Box screenBox(View v) {
         int[] at = new int[2];
         v.getLocationOnScreen(at);
         return new MiniMorph.Box(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
     }
 
+    /** Which way the morph runs: the swipe down and its spring back, or the open from a tap on the mini player. */
+    private MiniMorph.Direction morphWay = MiniMorph.Direction.MINIMIZE;
+
     private void showMorph(float p) {
         morphP = MiniMorph.clamp(p);
-        if (morphLayer != null) morphLayer.show(morphP);
+        if (morphLayer != null) morphLayer.show(morphP, morphWay);
     }
 
     /**
@@ -1191,6 +1186,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         final float from = morphP;
         long ms = MiniMorph.duration(from, to, animatorScale());
         final boolean minimize = "minimize".equals(direction);
+        morphWay = minimize ? MiniMorph.Direction.MINIMIZE : MiniMorph.Direction.MAXIMIZE;
         Runnable done = () -> {
             morphRun = null;
             showMorph(to);
@@ -1238,6 +1234,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     openSettled();
                     return true;
                 }
+                morphWay = MiniMorph.Direction.MAXIMIZE;
                 showMorph(1f);
                 runMorph(0f, "maximize", at);
                 return true;
