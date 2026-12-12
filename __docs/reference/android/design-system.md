@@ -194,8 +194,10 @@ player (`setPlaybackSpeed`, pitch kept), a screen's rate command (`ScreenRemote`
 **The quality scale** (phone 387: the sheet said "Quality" twice and "Auto" twice). One notched
 row, full width: Auto is the first stop, then the item's own rungs low to high ("Auto · 480p ·
 720p · 1080p"), every stop labelled under the track (`QualityScale`, `NotchSlider.noValueRow`).
-One line of state under it: "Auto — playing 1080p now", "720p", "Audio only — no picture". No
-Auto switch. Audio only is a chip (`OptionChip`). The playback options sheet is: Speed over its
+One line of state under it that never repeats a stop's label: "Auto · playing 480p now" while the
+player says, else "Auto · up to 720p"; a fixed rung "Stays at this quality"; audio only "No picture,
+sound only". The first and last labels line up with the track's ends (`NotchSlider.Rules.labelX`),
+inside the 16 dp margin, never past it. No Auto switch. Audio only is a chip (`OptionChip`). The playback options sheet is: Speed over its
 scale, Quality over its scale and state, then Shuffle (or the order's note) and Audio only as two
 chips on one line; a 40 dp title, 8 dp between sections, every edge on the 16 dp line. Every
 sheet's scope line has one verb, "Remembered for this …" (`SpeedSteps.VERB`).
@@ -296,13 +298,38 @@ off the screen and the bar never pops in.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
 
+### Descriptions (`Descriptions.clean`)
+
+A description shown in a row or in the info block has the channel's promotion taken out (phone 387:
+Tropical Beach's row said "Please SUBSCRIBE by clicking here: http://…"). Addresses go, and so
+does every sentence that asks the viewer to subscribe, click, follow or support; a line left with
+only a label or hashtags goes too. Nothing left is nothing shown. The payload cleans at the source
+(rows, the item about, the video about), so every screen gets the same words.
+
+### The mini player's second line for a video
+
+A video on this phone says its own context and the time left: "1990 · 10 min left" for a film
+(its year), the series line for an episode (`MiniPlayerState.videoLine`). A video item always sets
+its artist, empty if it has none: Media3 fills an unset field from the file's tags, and a film's
+file names its cast there (phone 387: "Macaulay Culkin, Joe Pesci, Daniel Stern…").
+
+### A season page by any route
+
+Every route to a show's only season titles it by the show, with the show's art (`OneSeason`). A
+Continue watching card opens the episode's season with no word of its show; the page learns it from
+the kept pair or the show's one season (`OneSeason.standsForShow`, `BrowseActivity.learnOnlySeason`)
+and retitles (phone 387: it said "Season 1").
+
 ### A video's info block on Now playing (`TitleInfoBlock`)
 
 Phone 387, the owner: a video's Now playing in portrait showed the picture, "Home Alone / 1990",
 then about 380 px of nothing before the bar. That room now says what the title is
 (`TitleInfo`, from the video's about: the same call and cache as the browse page):
 
-- a film: its poster (56 × 84 dp) beside its description, then "Directed by … · three of the cast";
+- a film: its poster beside its description and credits ("Directed by … · three of the cast"). The
+  poster is required: 2:3, the block's full height, square corners, the words wrapping beside it.
+  It shows whenever the room is three description lines tall and goes only under that. Its picture is
+  the about's art, else the playing item's artwork (the browse page's thumbnail);
 - an episode: its description, then "Up next · E3 Forest Cabin Fireplace" (tap plays it, hold
   opens the queue); the context line over the title is unchanged;
 - a clip: "Channel · Mar 3, 2021", then its description.
@@ -310,8 +337,9 @@ then about 380 px of nothing before the bar. That room now says what the title i
 The bar, the transport and the bottom row stay anchored at the bottom: the leftover's height is
 its weight's, and the block reads it (`fitInfo`), never sets it. `TitleInfo.fit` fills the
 measured room: the one-line rows first, then the description's lines in what is left (two at
-least, else none; eight at most; a tap opens the item's page), the poster only when the room is
-as tall as it. With little to say the block takes only its rows; with nothing it is GONE. No
+least, else none; eight at most; every line that fits; a tap opens the item's page). It is measured
+again once the leftover has its height, and has no top gap of its own (the title block's spacing
+only). With little to say the block takes only its rows; with nothing it is GONE. No
 placeholder lines. Landscape, full screen, two panes and the audio stack are unchanged
 (`NowPlayingFrame.informs`). The film line under the title stays "year · rating": its length is
 the times under the bar.

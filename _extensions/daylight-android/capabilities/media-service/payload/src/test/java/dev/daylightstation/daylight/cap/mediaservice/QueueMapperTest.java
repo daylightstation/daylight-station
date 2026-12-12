@@ -44,6 +44,19 @@ public class QueueMapperTest {
         assertEquals("https://kiosk.example/api/v1/proxy/plex/thumb/11", t.artUrl);
     }
 
+    /** A film's by-line is its year, never empty for the file's tags to fill (phone 387); music keeps no year. */
+    @Test public void aFilmsByLineIsItsYear() throws Exception {
+        Track film = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:9\",\"title\":\"A film\",\"mediaType\":\"hls_video\","
+                + "\"mediaUrl\":\"/api/v1/stream/plex:9\",\"metadata\":{\"type\":\"movie\",\"year\":\"1990\"}}"), backend, "s");
+        assertEquals("1990", film.artist);
+        Track show = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\","
+                + "\"grandparentTitle\":\"A show\",\"mediaUrl\":\"/api/v1/stream/plex:41\",\"metadata\":{\"year\":\"2001\"}}"), backend, "s");
+        assertEquals("A show", show.artist);
+        Track song = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"files:a.mp3\",\"title\":\"A\",\"mediaType\":\"audio\","
+                + "\"mediaUrl\":\"/api/v1/proxy/media/stream/a.mp3\",\"year\":\"1959\"}"), backend, "s");
+        assertEquals("", song.artist);
+    }
+
     @Test public void aStreamRequestLosesItsStartAndGainsTheSession() throws Exception {
         Track t = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\","
                 + "\"mediaUrl\":\"/api/v1/stream/plex:41?start=300\",\"duration\":1500}"), backend, "daylight-phone");

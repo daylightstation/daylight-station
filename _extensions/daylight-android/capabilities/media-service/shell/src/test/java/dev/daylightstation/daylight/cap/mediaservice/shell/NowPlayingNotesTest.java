@@ -33,4 +33,11 @@ public class NowPlayingNotesTest {
         assertEquals("a tapped track is not a list", "", NowPlayingNotes.listOf("", new QueueTag("Blue", "p:plex:51|plex:50", false)));
         assertEquals("", NowPlayingNotes.listOf(null, null));
     }
+
+    /** Phone 387: a film's file names its cast as its artist; a video item always sets its own, so Media3 never fills it. */
+    @Test public void aVideosArtistIsNeverTheFilesTag() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NodeItems.java")), java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue(src.contains("if (t.video && t.artist.isEmpty()) meta.setArtist(\"\");"));
+    }
 }

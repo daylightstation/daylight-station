@@ -169,7 +169,7 @@ final class BrowseTree {
                 String lastPlayed = Json.str(item, "lastPlayed").trim();
                 if (!lastPlayed.isEmpty()) f.put("lastPlayed", lastPlayed);
                 // The row's description (an episode's or a season's Plex summary): "Title • summary" on the row.
-                String summary = Json.first(Json.str(item, "summary"), Json.str(item, "episodeDescription")).trim();
+                String summary = Descriptions.clean(Json.first(Json.str(item, "summary"), Json.str(item, "episodeDescription")));
                 if (!summary.isEmpty() && !"null".equals(summary)) f.put("summary", summary);
                 n.facts = f;
             } catch (JSONException impossible) {

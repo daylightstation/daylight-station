@@ -55,4 +55,14 @@ public class MiniPlayerStateTest {
         assertEquals("Fetching 40%", MiniPlayerState.line(e("local", "A clip", false, 0, true, "Fetching 40%")));
         assertEquals("Starting…", MiniPlayerState.line(e("local", "A clip", false, 0, true, "")));
     }
+
+    /** A film says its year and the time left, never the cast its file carries (phone 387). */
+    @Test public void aVideoSaysItsContextAndTimeLeft() {
+        assertEquals("1990 · 10 min left", MiniPlayerState.videoLine("1990", 93 * 60_000L, 103 * 60_000L));
+        assertEquals("10 min left", MiniPlayerState.videoLine("", 93 * 60_000L, 103 * 60_000L));
+        assertEquals("1990", MiniPlayerState.videoLine("1990", 0, -1));
+        NowPlayingNote.Entry film = new NowPlayingNote.Entry("local", "", "Home Alone", "1990", "", true, false,
+                93 * 60_000L, 103 * 60_000L, 0, null, false, "", "plex:1", "", true, "");
+        assertEquals("1990 · 10 min left", MiniPlayerState.line(film));
+    }
 }

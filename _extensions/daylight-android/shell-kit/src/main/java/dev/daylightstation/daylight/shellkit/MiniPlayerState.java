@@ -37,7 +37,20 @@ public final class MiniPlayerState {
         if (e.starting) return NowPlayingNote.STARTING_TITLE.equals(e.title) ? "" : e.detail.isEmpty() ? "Starting…" : e.detail;
         boolean screen = !"local".equals(e.target);
         if (screen) return "On " + (e.targetName.isEmpty() ? "a screen" : e.targetName);
-        return e.detail.isEmpty() ? e.artist : e.detail;
+        if (!e.detail.isEmpty()) return e.detail;
+        return e.video ? videoLine(e.artist, e.positionMs, e.durationMs) : e.artist;
+    }
+
+    /**
+     * A video's second line on this phone: its own context (a film's year, an episode's show)
+     * and the time left, "1990 · 10 min left". The context is the item's, set by the queue:
+     * never a file's own tags (a film's file names its cast as its artist; phone 387).
+     */
+    public static String videoLine(String context, long positionMs, long durationMs) {
+        String left = durationMs > 0 ? TimeLeft.words((durationMs - Math.max(0, positionMs)) / 1000) : "";
+        String c = context == null ? "" : context.trim();
+        if (c.isEmpty()) return left;
+        return left.isEmpty() ? c : c + " · " + left;
     }
 
     /**

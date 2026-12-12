@@ -43,11 +43,17 @@ final class QualityScale {
         else q.pick(stops.get(i));
     }
 
-    /** The one line of state: "Auto — playing 1080p now", "Auto", "720p", "Audio only — no picture". */
-    static String state(HowSheet.Quality q, String live) {
-        if (q.audioOnly) return "Audio only — no picture";
-        if (q.auto) return HowSheet.lines(live) > 0 ? "Auto — playing " + HowSheet.lines(live) + "p now" : "Auto";
-        return QualityRows.label(q.fixed);
+    /**
+     * The one line of state, never a stop's own label again (phone 387: the line said "Auto" under "Auto"):
+     * "Auto · playing 480p now" while the player says, else "Auto · up to 720p" (the item's top rung);
+     * a fixed rung "Stays at this quality"; audio only "No picture, sound only".
+     */
+    static String state(HowSheet.Quality q, String live, List<String> stops) {
+        if (q.audioOnly) return "No picture, sound only";
+        if (!q.auto) return "Stays at this quality";
+        if (HowSheet.lines(live) > 0) return "Auto · playing " + HowSheet.lines(live) + "p now";
+        String top = stops == null || stops.size() < 2 ? "" : QualityRows.label(stops.get(stops.size() - 1));
+        return top.isEmpty() ? "Picks the quality for the connection" : "Auto · up to " + top;
     }
 
     /** What TalkBack says for stop {@code i}. */

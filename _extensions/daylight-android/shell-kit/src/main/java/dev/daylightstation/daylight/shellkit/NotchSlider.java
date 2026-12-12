@@ -24,6 +24,17 @@ public final class NotchSlider extends View {
     public static final class Rules {
         private Rules() { }
 
+        /**
+         * A label's centre for a notch at {@code x}: over the notch, but never past the track's ends. The first
+         * and last labels line up with the track's ends, inside the sheet's 16 dp margin (phone 387: "Auto" began
+         * 4 dp from the screen's edge and "720p" ran past the margin).
+         */
+        public static float labelX(float x, float halfWidth, int width, int inset) {
+            float lo = inset + halfWidth, hi = width - inset - halfWidth;
+            if (lo > hi) return width / 2f;
+            return Math.max(lo, Math.min(hi, x));
+        }
+
         /** Notch {@code i} of {@code count}'s x on a view {@code width} wide, {@code inset} kept at each end. */
         public static int xOf(int i, int count, int width, int inset) {
             if (count <= 1) return width / 2;
@@ -206,16 +217,14 @@ public final class NotchSlider extends View {
             if (labelled) {
                 words.setColor(i == index ? accent : muted);
                 words.setFakeBoldText(i == heavy || i == index);
-                // The end labels stay inside the view.
-                float half2 = words.measureText(labels[i]) / 2f;
-                float lx = Math.max(half2, Math.min(w - half2, x));
+                // The end labels line up with the track's ends.
+                float lx = Rules.labelX(x, words.measureText(labels[i]) / 2f, w, in);
                 c.drawText(labels[i], lx, cy + dp(26), words);
             }
         }
         c.drawCircle(tx, cy, dp(dragging ? 11 : 9), thumb);
         if (scaled() && valueRow && value != null) {
-            float half2 = valueWords.measureText(value) / 2f;
-            c.drawText(value, Math.max(half2, Math.min(w - half2, tx)), cy - dp(16), valueWords);
+            c.drawText(value, Rules.labelX(tx, valueWords.measureText(value) / 2f, w, in), cy - dp(16), valueWords);
         }
     }
 

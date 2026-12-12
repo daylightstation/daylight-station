@@ -29,7 +29,7 @@ final class About {
         JSONObject meta = info == null ? null : info.optJSONObject("metadata");
         String art = backend == null || info == null ? null : BrowseTree.art(backend, Json.first(Json.str(info, "thumbnail"), Json.str(info, "image")));
         if (art != null) out.put("portrait", art);
-        String summary = meta == null ? "" : Json.str(meta, "summary").trim();
+        String summary = meta == null ? "" : Descriptions.clean(Json.str(meta, "summary"));
         if (!summary.isEmpty()) out.put("summary", summary);
         out.put("countries", tags(meta, "countries")).put("genres", tags(meta, "genres")).put("styles", tags(meta, "styles"));
         out.put("children", meta == null ? 0 : meta.optInt("childCount", 0));

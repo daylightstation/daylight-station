@@ -30,7 +30,7 @@ final class TitleInfoBlock extends LinearLayout {
         void openQueue();
     }
 
-    static final int ROW_DP = 28, UP_NEXT_DP = 48, POSTER_W_DP = 56, POSTER_H_DP = 84;
+    static final int ROW_DP = 28, UP_NEXT_DP = 48;
 
     private final float d;
     private final TextView meta, description, credits, upNext;
@@ -50,12 +50,11 @@ final class TitleInfoBlock extends LinearLayout {
         middle.setOrientation(HORIZONTAL);
         poster = new ImageView(c);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.setClipToOutline(true);
         poster.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         poster.setVisibility(GONE);
-        LayoutParams pl = new LayoutParams(dp(POSTER_W_DP), dp(POSTER_H_DP));
+        // 2:3, the block's full height, square corners (fit sizes it).
+        LayoutParams pl = new LayoutParams(0, 0);
         pl.setMarginEnd(dp(12));
-        pl.topMargin = dp(4);
         middle.addView(poster, pl);
         words = new LinearLayout(c);
         words.setOrientation(VERTICAL);
@@ -96,9 +95,6 @@ final class TitleInfoBlock extends LinearLayout {
         t.style(upNext, Type.BODY, t.ink, false);
         upNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
         upNext.setBackground(t.pressable(null));
-        poster.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 6 * d); }
-        });
     }
 
     /** The words now (the about landed, the next item changed). */
@@ -120,11 +116,16 @@ final class TitleInfoBlock extends LinearLayout {
     /** Shows what fits {@code availablePx} (TitleInfo.fit); GONE when nothing does. Sets lines and visibility only. */
     TitleInfo.Fit fit(int availablePx) {
         int line = description.getLineHeight();
-        TitleInfo.Fit f = TitleInfo.fit(info, availablePx, dp(ROW_DP), dp(UP_NEXT_DP), line, dp(POSTER_H_DP + 4));
+        TitleInfo.Fit f = TitleInfo.fit(info, availablePx, dp(ROW_DP), dp(UP_NEXT_DP), line);
         show(meta, f.meta);
         show(credits, f.credits);
         show(upNext, f.upNext);
-        show(poster, f.poster);
+        if (f.poster()) {
+            LayoutParams pl = (LayoutParams) poster.getLayoutParams();
+            int w = f.posterPx * 2 / 3;
+            if (pl.height != f.posterPx || pl.width != w) { pl.height = f.posterPx; pl.width = w; poster.setLayoutParams(pl); }
+        }
+        show(poster, f.poster());
         if (f.lines > 0 && description.getMaxLines() != f.lines) description.setMaxLines(f.lines);
         show(description, f.lines > 0);
         show(this, f.any());

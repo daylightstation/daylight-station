@@ -47,7 +47,7 @@ final class VideoAbout {
         if (!title.isEmpty()) out.put("title", title);
         String kind = VideoRows.kindOf(info);
         if (kind != null) out.put("kind", kind);
-        String summary = pick(info, meta, "summary").trim();
+        String summary = Descriptions.clean(pick(info, meta, "summary"));
         if (!summary.isEmpty()) out.put("summary", summary);
         // Now playing's info block (phone 387): who made it and who is in it, and a clip's channel and day, when
         // home's answer carries them (Plex's Director/Role/Genre tags, or plain fields). Left out when it does not.
