@@ -265,7 +265,17 @@ final class PlayButton {
      * cut where it is drawn. {@code chip} null: no chip (Open player).
      */
     static Fit fit(ItemPage.Words w, String indicators, String[] chip, float pillWidth, float dp, Measure m) {
-        String[][] lefts = {
+        String titled = w.headTitled;
+        String[][] lefts = titled == null ? new String[][] {
+                { w.headLong, detail(w.time, indicators) },
+                { w.headLong, detail(w.timeShort, indicators) },
+                { w.headLong, detail("", indicators) },
+                { w.head, detail("", indicators) },
+        } : new String[][] {
+                // The episode's title first, its time after (phone 386: "Resume E3 · Forest Cabin Fireplace").
+                { titled, detail(w.time, indicators) },
+                { titled, detail(w.timeShort, indicators) },
+                { titled, detail("", indicators) },
                 { w.headLong, detail(w.time, indicators) },
                 { w.headLong, detail(w.timeShort, indicators) },
                 { w.headLong, detail("", indicators) },

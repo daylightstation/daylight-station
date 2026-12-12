@@ -460,7 +460,8 @@ public class ScreenRemoteTest {
     }
 
     @Test public void aSpeedOutsideTheScreensRangeOrStepIsRefusedBeforeAnyCall() throws Exception {
-        for (double bad : new double[] { 0.25, 2.5, 1.33, Double.NaN }) {
+        // Phone 386: 0.5 to 3 (2.5 and 3 are stops now); 3.05 and 0.25 are not.
+        for (double bad : new double[] { 0.25, 3.05, 1.33, Double.NaN }) {
             try {
                 remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "rate").put("value", bad));
                 fail("rate " + bad);
@@ -585,5 +586,13 @@ public class ScreenRemoteTest {
         status = 400;
         body = "{\"error\":\"Device does not support volume control\"}";
         assertFalse(remote.volumeStep("office-tv", true).getBoolean("accepted"));
+    }
+
+    /** Phone 386: the scale's ends reach the screen. */
+    @Test public void halfAndThreeTimesReachTheScreen() throws Exception {
+        for (double ok : new double[] { 0.5, 0.75, 2.5, 3.0 }) {
+            remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "rate").put("value", ok));
+        }
+        assertEquals(4, calls.size());
     }
 }

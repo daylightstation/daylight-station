@@ -1992,7 +1992,7 @@ public class PhoneHomeActivity extends Activity {
     }
 
     private void snack(String text, Runnable undo) {
-        if (pageHost != null) dev.daylightstation.daylight.shellkit.Snack.show(pageHost, t, text, "Undo", undo, 6000);
+        if (pageHost != null) dev.daylightstation.daylight.shellkit.Snack.show(pageHost, t, text, "Undo", undo, dev.daylightstation.daylight.shellkit.NoticeRules.SHOW_MS);
     }
 
     /** Remove from Continue listening (or Undo): gone here at once, home told now or when it answers. */

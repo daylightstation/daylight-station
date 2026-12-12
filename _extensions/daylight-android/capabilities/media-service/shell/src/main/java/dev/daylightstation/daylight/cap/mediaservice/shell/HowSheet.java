@@ -44,9 +44,8 @@ final class HowSheet {
     // ---- speed
 
     static int speedNotch(float rate) {
-        int best = 0;
-        for (int i = 1; i < SPEEDS.length; i++) if (Math.abs(SPEEDS[i] - rate) < Math.abs(SPEEDS[best] - rate)) best = i;
-        return best;
+        // By ratio on the log track (SpeedScale), not by difference.
+        return SpeedScale.nearest(rate);
     }
 
     static String speedValue(float rate) { return LongForm.speedLabel(rate); }

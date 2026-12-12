@@ -60,12 +60,15 @@ public class OneSpeedOneQualityGuardTest {
         assertTrue("the book page's Speed too", browse.contains("SpeedControl.sheet("));
     }
 
-    /** The one speed control carries the notch captions (1× … 2×) everywhere it is used: one control, one row. */
+    /** The one speed control carries its scale's labels everywhere it is used (phone 386: the browse sheet had none). */
     @Test public void theSpeedNotchesAreCaptioned() throws Exception {
-        assertArrayEquals(new String[] { "1\u00d7", "1.25\u00d7", "1.5\u00d7", "1.75\u00d7", "2\u00d7" }, SpeedControl.captionWords());
+        assertArrayEquals(new String[] { "0.5\u00d7", null, "1\u00d7", null, "1.5\u00d7", null, "2\u00d7", null, "3\u00d7" }, SpeedControl.captionWords());
         String sc = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/SpeedControl.java")), StandardCharsets.UTF_8);
-        assertTrue(sc.contains("new dev.daylightstation.daylight.shellkit.NotchCaptions("));
-        assertTrue("the current notch's caption follows the rate", sc.contains("captions.current(HowSheet.speedNotch(rate))"));
+        assertTrue(sc.contains(".scale(SpeedScale.positions(), SpeedScale.labels(), SpeedScale.normal())"));
+        assertTrue("the value rides the thumb", sc.contains("slider.value(HowSheet.speedValue(rate))"));
+        String browse = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/BrowseActivity.java")), StandardCharsets.UTF_8);
+        assertTrue("the full width under its label", browse.contains("speedRow.addView(speed.view, new LinearLayout.LayoutParams(-1, -2));"));
     }
 }

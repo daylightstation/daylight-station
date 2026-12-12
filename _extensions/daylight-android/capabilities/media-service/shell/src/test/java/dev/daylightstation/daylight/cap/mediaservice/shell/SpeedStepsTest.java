@@ -7,8 +7,8 @@ import org.junit.Test;
 
 /** The speed control's one scope line (phone 376): from the lexicon, once; nothing when nothing keeps the speed. */
 public class SpeedStepsTest {
-    @Test public void thePresetsAreOneToTwo() {
-        assertArrayEquals(new float[] { 1f, 1.25f, 1.5f, 1.75f, 2f }, SpeedSteps.PRESETS, 0f);
+    @Test public void thePresetsAreHalfToThree() {
+        assertArrayEquals(new float[] { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f }, SpeedSteps.PRESETS, 0f);
     }
 
     @Test public void theScopeLineIsTheLexicons() {

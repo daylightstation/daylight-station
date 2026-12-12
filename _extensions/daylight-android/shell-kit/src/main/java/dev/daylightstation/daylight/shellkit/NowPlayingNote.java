@@ -28,7 +28,7 @@ public final class NowPlayingNote {
     }
 
     /** How long the Undo line after Stop and clear stays up; the service's undo window is a little longer. */
-    public static final long UNDO_SNACK_MS = 6000;
+    public static final long UNDO_SNACK_MS = NoticeRules.SHOW_MS;
 
     /** {@link Transport#stopAndClear}'s answer for a stop that cannot be undone. */
     public static final Object NO_UNDO = new Object();

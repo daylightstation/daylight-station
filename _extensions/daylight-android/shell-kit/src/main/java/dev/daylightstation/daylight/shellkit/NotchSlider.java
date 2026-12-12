@@ -40,6 +40,22 @@ public final class NotchSlider extends View {
             return Math.max(0, Math.min(count - 1, Math.round(at)));
         }
 
+        /** Notch {@code i}'s x when the notches sit at {@code positions} (0..1 along the track; null: evenly). */
+        public static int xOf(int i, float[] positions, int count, int width, int inset) {
+            if (positions == null || positions.length != count) return xOf(i, count, width, inset);
+            return inset + Math.round((width - 2 * inset) * positions[i]);
+        }
+
+        /** The notch nearest {@code x} when the notches sit at {@code positions} (null: evenly). */
+        public static int indexAt(float x, float[] positions, int count, int width, int inset) {
+            if (positions == null || positions.length != count) return indexAt(x, count, width, inset);
+            if (count <= 0) return -1;
+            float at = (x - inset) / Math.max(1f, width - 2 * inset);
+            int best = 0;
+            for (int i = 1; i < count; i++) if (Math.abs(positions[i] - at) < Math.abs(positions[best] - at)) best = i;
+            return best;
+        }
+
         /** One notch from {@code index} in {@code direction}, within the ends. */
         public static int step(int index, int direction, int count) {
             if (count <= 0) return 0;
@@ -67,6 +83,13 @@ public final class NotchSlider extends View {
     private Listener listener;
     private Spoken spoken = i -> String.valueOf(i);
     private boolean dragging;
+    /** Where the notches sit (0..1; null: evenly), their labels under the track (null entries: a smaller dot), the heavier one, the value over the thumb. */
+    private float[] positions;
+    private String[] labels;
+    private int heavy = -1;
+    private String value;
+    private final Paint words = new Paint(Paint.ANTI_ALIAS_FLAG), valueWords = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int ink, muted, accent;
 
     public NotchSlider(Context context) {
         super(context);
@@ -76,6 +99,16 @@ public final class NotchSlider extends View {
         fill.setColor(t.primary);
         notch.setColor(t.inkMuted);
         thumb.setColor(t.primary);
+        ink = t.ink;
+        muted = t.inkMuted;
+        accent = t.primary;
+        words.setTextAlign(Paint.Align.CENTER);
+        words.setTextSize(12 * context.getResources().getDisplayMetrics().scaledDensity);
+        words.setColor(t.inkMuted);
+        valueWords.setTextAlign(Paint.Align.CENTER);
+        valueWords.setTextSize(14 * context.getResources().getDisplayMetrics().scaledDensity);
+        valueWords.setFakeBoldText(true);
+        valueWords.setColor(t.ink);
         setFocusable(true);
         setClickable(true);
         setMinimumHeight(dp(48));
@@ -96,6 +129,29 @@ public final class NotchSlider extends View {
     }
 
     public NotchSlider onPick(Listener l) { listener = l; return this; }
+
+    /**
+     * A scale (the speed control): notches at {@code positions} along the track (0..1), {@code labels} under it (a null
+     * entry is a smaller, unlabelled dot), notch {@code heavy} drawn heavier (the "normal" anchor). The slider grows to
+     * 72 dp: the value over the thumb ({@link #value}), the track, the labels.
+     */
+    public NotchSlider scale(float[] positions, String[] labels, int heavy) {
+        this.positions = positions;
+        this.labels = labels;
+        this.heavy = heavy;
+        setMinimumHeight(dp(SCALE_DP));
+        requestLayout();
+        invalidate();
+        return this;
+    }
+
+    /** The scale's height. */
+    public static final int SCALE_DP = 72;
+
+    /** The words over the thumb ("1.25×"), moving with it; null for none. */
+    public NotchSlider value(String words) { value = words; invalidate(); return this; }
+
+    private boolean scaled() { return labels != null; }
     public NotchSlider spoken(Spoken s) { spoken = s; announceValue(); return this; }
     public int index() { return index; }
     public int count() { return count; }
@@ -117,23 +173,43 @@ public final class NotchSlider extends View {
     private void announceValue() { setStateDescription(count == 0 ? "" : spoken.of(index)); }
 
     @Override protected void onMeasure(int w, int h) {
-        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), resolveSize(dp(48), h));
+        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), resolveSize(dp(scaled() ? SCALE_DP : 48), h));
     }
 
     @Override protected void onDraw(Canvas c) {
         if (count == 0) return;
-        int w = getWidth(), cy = getHeight() / 2, in = inset();
+        int w = getWidth(), in = inset();
+        // A scale: the value over the thumb (top 24 dp), the track at 36 dp, the labels under it.
+        int cy = scaled() ? dp(36) : getHeight() / 2;
         float half = dp(2);
         c.drawRoundRect(in, cy - half, w - in, cy + half, half, half, track);
-        int tx = Rules.xOf(index, count, w, in);
+        int tx = Rules.xOf(index, positions, count, w, in);
         c.drawRoundRect(in, cy - half, tx, cy + half, half, half, fill);
-        for (int i = 0; i < count; i++) c.drawCircle(Rules.xOf(i, count, w, in), cy, dp(2.5f), notch);
+        for (int i = 0; i < count; i++) {
+            int x = Rules.xOf(i, positions, count, w, in);
+            if (!scaled()) { c.drawCircle(x, cy, dp(2.5f), notch); continue; }
+            boolean labelled = labels.length == count && labels[i] != null;
+            if (i == heavy) c.drawRoundRect(x - dp(1.25f), cy - dp(7), x + dp(1.25f), cy + dp(7), dp(1), dp(1), notch);
+            else c.drawCircle(x, cy, dp(labelled ? 3f : 1.75f), notch);
+            if (labelled) {
+                words.setColor(i == index ? accent : muted);
+                words.setFakeBoldText(i == heavy || i == index);
+                // The end labels stay inside the view.
+                float half2 = words.measureText(labels[i]) / 2f;
+                float lx = Math.max(half2, Math.min(w - half2, x));
+                c.drawText(labels[i], lx, cy + dp(26), words);
+            }
+        }
         c.drawCircle(tx, cy, dp(dragging ? 11 : 9), thumb);
+        if (scaled() && value != null) {
+            float half2 = valueWords.measureText(value) / 2f;
+            c.drawText(value, Math.max(half2, Math.min(w - half2, tx)), cy - dp(16), valueWords);
+        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (count == 0) return false;
-        int at = Rules.indexAt(e.getX(), count, getWidth(), inset());
+        int at = Rules.indexAt(e.getX(), positions, count, getWidth(), inset());
         if (!isEnabled()) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP && listener != null) listener.tappedWhileOff(at);
             return true;

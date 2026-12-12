@@ -80,6 +80,9 @@ final class SeriesLine {
     /** The episode count in its season; 0 when not known. */
     int episodes() { return episodes; }
 
+    /** How many seasons the show has (Specials left out); 0 when not known. */
+    int seasons() { return seasons; }
+
     /**
      * The season as Now playing's context line says it, every time there is one: its own name ("Talking With
      * Kids"), "Specials", or "Season 1" (even a show's only season); "" when the block names none.

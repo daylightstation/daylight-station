@@ -88,10 +88,10 @@ public class HowSheetTest {
     /** Speed's notches: SpeedSteps' presets, 1× to 2× in quarters; a rate between them sits at the nearest and says itself. */
     @Test public void speedNotchesAndTheirWords() {
         assertArrayEquals("SpeedSteps' presets", SpeedSteps.PRESETS, HowSheet.SPEEDS, 0.001f);
-        assertEquals(4, HowSheet.speedNotch(2f));
-        assertEquals(0, HowSheet.speedNotch(1f));
-        assertEquals(1, HowSheet.speedNotch(1.3f));
-        assertEquals(4, HowSheet.speedNotch(3f));
+        assertEquals(6, HowSheet.speedNotch(2f));
+        assertEquals(2, HowSheet.speedNotch(1f));
+        assertEquals(3, HowSheet.speedNotch(1.3f));
+        assertEquals(8, HowSheet.speedNotch(3f));
         assertEquals(0, HowSheet.speedNotch(0.5f));
         assertEquals("2×", HowSheet.speedValue(2f));
         assertEquals("1.3×", HowSheet.speedValue(1.3f));

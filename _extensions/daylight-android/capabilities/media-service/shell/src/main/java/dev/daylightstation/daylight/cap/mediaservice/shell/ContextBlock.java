@@ -103,10 +103,14 @@ final class ContextBlock {
 
     static final String ELLIPSIS = "\u2026";
 
-    /** Where a tap on the context line goes: the show it starts with, else the season. */
+    /**
+     * Where a tap on the context line goes: the current season when the item names it, else the show (phone 386:
+     * it went to the show, which for a one-season show was a page listing one season; OneSeason titles that season
+     * by the show).
+     */
     Opens contextTap() {
-        if (!course.isEmpty() && courseOpens) return Opens.SHOW;
         if (seasonOpens && !(season.isEmpty() && detail.isEmpty())) return Opens.SEASON;
+        if (!course.isEmpty() && courseOpens) return Opens.SHOW;
         return Opens.NONE;
     }
 

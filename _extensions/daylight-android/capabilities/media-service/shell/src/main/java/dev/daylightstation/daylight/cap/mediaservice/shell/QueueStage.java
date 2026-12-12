@@ -782,7 +782,7 @@ final class QueueStage {
         if (q.model().size() > q.model().nowIndex() + 1) {
             sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear all but now playing", () -> {
                 QueueModel.Undo u = q.clearUpcoming();
-                if (u != null) QueueSnackbar.show(activity, "Cleared the queue", () -> q.undo(u, "clear"));
+                if (u != null) QueueSnackbar.show(activity, "Queue cleared", () -> q.undo(u, "clear"));
                 fill(controller, remote);
             });
         }

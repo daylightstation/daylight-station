@@ -187,6 +187,44 @@ public final class BrowseActivity extends Activity {
     private Neighbours neighbours = Neighbours.NONE;
     private GestureDetector swipe;
 
+    /** A season page that stands for its show (OneSeason): titled by the show, its own title for its words. */
+    private boolean onlySeason;
+    private String seasonOwnTitle = "";
+
+    /**
+     * Opens a season's page (Now playing's context line). {@code only}: the show has this one season, so the page is
+     * titled by the show and stands for it (OneSeason). {@code device} non-empty: scoped to that screen.
+     */
+    static void openSeason(Context c, String seasonPage, String showTitle, String seasonTitle, boolean only, String device, String deviceName) {
+        Intent i = new Intent(c, BrowseActivity.class).putExtra("mode", "level").putExtra("parent", seasonPage).putExtra("kind", "season")
+                .putExtra("title", OneSeason.title(only, showTitle, seasonTitle)).putExtra("subtitle", only ? "" : nz(showTitle)).putExtra("art", "")
+                .putExtra(OneSeason.EXTRA, only).putExtra(OneSeason.EXTRA_SEASON_TITLE, nz(seasonTitle));
+        if (device != null && !device.isEmpty()) i.putExtra(EXTRA_ON, device).putExtra(EXTRA_ON_NAME, deviceName == null ? device : deviceName);
+        if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(i);
+    }
+
+    /**
+     * This show's page gives way to its one season (OneSeason): the season opens with everything this page was opened
+     * with (its device scope, a Continue card's arming, where it came from), titled by the show; this page goes
+     * without a transition and its result is forwarded, so Back from the season lands where the show was opened from.
+     */
+    private void insteadSeason(String seasonPage, String seasonTitle, String seasonArt, String why) {
+        Intent i = new Intent(getIntent());
+        i.putExtra("parent", seasonPage).putExtra("kind", "season").putExtra("title", title).putExtra("subtitle", "")
+                .putExtra(OneSeason.EXTRA, true).putExtra(OneSeason.EXTRA_SEASON_TITLE, nz(seasonTitle));
+        i.removeExtra(EXTRA_ROW_COUNT);
+        i.removeExtra(EXTRA_NEIGHBOURS);
+        i.removeExtra(EXTRA_INDEX);
+        if (art.isEmpty() && !nz(seasonArt).isEmpty()) i.putExtra("art", seasonArt);
+        if (getCallingActivity() != null) i.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
+        Log.i(TAG, "browse.one-season show=" + parent + " season=" + seasonPage + " why=" + why);
+        UiTelemetry.event("Browse", "browse.one-season", new JSONObject(java.util.Map.of("show", nz(parent), "season", seasonPage, "why", why)));
+        super.startActivityForResult(i, -1, null);
+        finish();
+        overridePendingTransition(0, 0);
+    }
+
     /** Opens the search, the library, or one level of it. */
     static void open(Context c, String mode, String parent, String kind, String title, String subtitle, String art) {
         open(c, mode, parent, kind, title, subtitle, art, null);
@@ -260,6 +298,13 @@ public final class BrowseActivity extends Activity {
         rowCount = in.getIntExtra(EXTRA_ROW_COUNT, 0);
         rowWatchedAt = nz(in.getStringExtra(EXTRA_ROW_WATCHED_AT));
         if (mode == null) mode = parent == null ? MODE_LIBRARY : "level";
+        onlySeason = in.getBooleanExtra(OneSeason.EXTRA, false);
+        seasonOwnTitle = nz(in.getStringExtra(OneSeason.EXTRA_SEASON_TITLE));
+        // A show already known to have one season: straight to it, before this page draws anything (OneSeason).
+        if ("level".equals(mode) && "show".equals(MediaKind.normal(kind)) && parent != null) {
+            String season = OneSeason.kept(prefs().getString(OneSeason.KEY + parent, null), System.currentTimeMillis());
+            if (!season.isEmpty()) { insteadSeason(season, "", "", "kept"); return; }
+        }
         armId = nz(in.getStringExtra(EXTRA_ARM_ID));
         armContent = nz(in.getStringExtra(EXTRA_ARM_CONTENT));
         armHead = nz(in.getStringExtra(EXTRA_ARM_HEAD));
@@ -449,7 +494,7 @@ public final class BrowseActivity extends Activity {
         super.onDestroy();
         if (guardOff != null) { guardOff.run(); guardOff = null; }
         main.removeCallbacks(retryTimer);
-        mini.release();
+        if (mini != null) mini.release();   // null: the page gave way to its one season in onCreate (OneSeason)
         io.shutdownNow();
         searchIo.shutdownNow();
         letSearchGo();
@@ -640,7 +685,8 @@ public final class BrowseActivity extends Activity {
                     about == null ? "" : about.optString("seasonTitle", ""));
         }
         if ("season".equals(kind)) {
-            String show = about == null ? "" : about.optString("showId", "");
+            // A season that stands for its show has no show page to go up to (OneSeason): back only.
+            String show = onlySeason || about == null ? "" : about.optString("showId", "");
             return RowSwipe.up(kind, from == null ? "" : from, show.isEmpty() ? "" : ShowContext.page(show), "show",
                     about == null ? "" : about.optString("show", ""));
         }
@@ -1468,7 +1514,16 @@ public final class BrowseActivity extends Activity {
         if (textBook()) refreshTextHeader();
         // A season's begun episode is marked in its row: known before the rows are drawn.
         if (video() && detail() && "season".equals(kind)) seasonButton();
-        else if (video() && detail() && "show".equals(kind)) showArmed();
+        else if (video() && detail() && "show".equals(kind)) {
+            // A show with one season is its season (OneSeason): kept for next time, and this page gives way to it.
+            JSONObject only = append || offline ? null : OneSeason.only(rows);
+            if (only != null) {
+                prefs().edit().putString(OneSeason.KEY + parent, OneSeason.keep(only.optString("id"), System.currentTimeMillis())).apply();
+                insteadSeason(only.optString("id"), only.optString("title", ""), only.optString("artUrl", ""), "answer");
+                return;
+            }
+            showArmed();
+        }
         if (!keyed.show(rows) && !append) return;   // the same answer: nothing is redrawn
         if (textPage()) {
             // A text level comes a page at a time: the next is asked as its More row nears the screen,
@@ -2649,10 +2704,15 @@ public final class BrowseActivity extends Activity {
 
         // Speed and Quality: the one speed control and the one quality control (SpeedControl, QualityControl), the
         // same as Now playing's.
-        LinearLayout speedRow = howRow("Speed", "");
+        // The full width (phone 386): "Speed" over the scale, not a left column that cut off its labels.
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.VERTICAL);
+        TextView speedLabel = t.text(this, "Speed", Type.BODY, t.ink, false);
+        speedLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
+        speedRow.addView(speedLabel, new LinearLayout.LayoutParams(-1, -2));
         SpeedControl speed = new SpeedControl(this, t, ps.rate(), r -> { ps.speed(r); split.bind(); });
-        speedRow.addView(speed.view, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP)));
+        speedRow.addView(speed.view, new LinearLayout.LayoutParams(-1, -2));
+        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP + dev.daylightstation.daylight.shellkit.NotchSlider.SCALE_DP - 24)));
 
         List<String> offered = leafQuality != null && leafQuality.choosable() ? leafQuality.options : java.util.Arrays.asList(PlaySettings.LADDER);
         QualityControl quality = new QualityControl(this, t, offered, ps.quality(), leafQuality == null ? "" : leafQuality.best,
@@ -2706,7 +2766,7 @@ public final class BrowseActivity extends Activity {
 
     /** What this page is called (the lexicon): a season by its title (a named one is a course), else by its kind and id. */
     private dev.daylightstation.daylight.shellkit.Lexicon.Words pageWords() {
-        if ("season".equals(kind)) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(title));
+        if ("season".equals(kind)) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(onlySeason ? seasonOwnTitle : title));
         return dev.daylightstation.daylight.shellkit.Lexicon.of(kind, armTextKind, contentIdOf(parent));
     }
 
@@ -3160,6 +3220,10 @@ public final class BrowseActivity extends Activity {
         int at = ItemPage.armedIndex(ids, armedId, def.index);
         ItemPage.SeasonButton b = at >= 0 && at != def.index ? ItemPage.armed(list.get(at), at, leafRate) : def;
         seasonFocus = b.index >= 0 ? ids.get(b.index) : "";
+        // With the episode's title ("Resume E3 · Forest Cabin Fireplace"), never the season's (phone 386).
+        if (b.index >= 0) b.headTitled = ItemPage.titled(b, list.get(b.index), eps.get(b.index).optString("title", ""),
+                dev.daylightstation.daylight.shellkit.Lexicon.season(onlySeason ? seasonOwnTitle : title)
+                        == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE);
         return b;
     }
 

@@ -38,7 +38,8 @@ public class StepDownPromptTest {
         assertNotNull(p.check("plex:2", true, 1, 0, "480", "720"));
     }
 
-    @Test public void itLastsAboutSixSeconds() {
-        assertEquals(6_000, StepDownPrompt.SHOW_MS);
+    /** The one notice's time (phone 385: about 4 s, was 6). */
+    @Test public void itLastsTheNoticesTime() {
+        assertEquals(4_000, StepDownPrompt.SHOW_MS);
     }
 }

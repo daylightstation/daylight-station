@@ -168,7 +168,7 @@ Rules:
 
 ### Speed and quality: one control each
 
-`SpeedControl` (the notched slider of 1×, 1.25×, 1.5×, 1.75×, 2× and one value label) and
+`SpeedControl` (the speed scale, below) and
 `QualityControl` (the Auto switch over a notched slider of the item's resolutions, then Audio
 only) are the only speed and quality controls. The playback options sheet builds them in its
 rows; Now playing's speed slot, a book page's Speed action and Now playing's Quality open them
@@ -176,6 +176,18 @@ in a sheet (`SpeedControl.sheet`, `QualityControl.sheet`). The value is said onc
 and its label, never again in a title or a subtitle. A sheet has one scope line, from the
 Lexicon (`SpeedSteps.scopeLine`: "Remembered for this poem collection", "Remembered for this
 episode"). `OneSpeedOneQualityGuardTest` fails on a notched slider built anywhere else.
+
+**The speed scale** (phone 386, the owner: "1× should not be the bottom … down to half speed, so 1× is
+about in the middle, 2× higher, and up to 3×. Labels on the notches"). Stops at 0.5, 0.75, 1, 1.25,
+1.5, 1.75, 2, 2.5 and 3× on a log track (`SpeedScale`: equal steps are equal ratios), so 1× sits at
+about 39 %, with room on both sides. Labels under the track: 0.5×, 1×, 1.5×, 2×, 3× (the current
+one in the accent); the unlabelled stops are smaller dots; 1× has a heavier tick, the "normal"
+anchor. The value rides over the thumb (`NotchSlider.scale`, `value`; 72 dp tall). A drag or a rate
+between stops lands on the stop nearest by ratio. The same control in Now playing's speed sheet
+and the playback options sheet, where it takes the full width under its "Speed" label. The bottom
+row's chip says a non-1 value compactly ("0.75×", "2.5×"). Every link takes the range: this phone's
+player (`setPlaybackSpeed`, pitch kept), a screen's rate command (`ScreenRemote`: 0.5 to 3, was
+2), home's settings (0.5 to 3) and the screens' player (0.25 to 4).
 
 ### `AdaptiveSheet`: a modal sheet or dialog
 
@@ -269,6 +281,25 @@ off the screen and the bar never pops in.
 - **Logged.** `np.transition` {direction: minimize or maximize, ms, outcome: completed or cancelled}.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
+
+### The notice (`Notice`)
+
+One line that says what just happened, with at most one action: "Stopped · Undo", "Queue cleared · Undo",
+"Plays next · Undo", "Removed from Continue listening · Undo". It is the only one: `Snack` and Now
+playing's `QueueSnackbar` both show it. (Phone 385, the owner: "a big old undismissible 'stopped and
+cleared' toast with Undo that covers important buttons oftentimes, and then I can't swipe it away".)
+
+- **Compact.** A 40 dp pill, one line (ellipsized), as wide as its words, centred; the action after a " · ".
+- **Never over controls.** It sits 8 dp above the highest of what it keeps clear: the mini player's
+  rails and the bottom nav (`Notice.keepClear`, registered by `MiniPlayer` and `AdaptiveNav`), and a
+  screen's own controls (`Notice.Anchor`: Now playing keeps its whole deck clear, title to bottom row).
+- **Touches pass through.** Only the pill takes touches; there is no full-width container. A touch
+  anywhere else still reaches the screen beneath, and puts the notice away.
+- **Goes.** After 4 s (`NoticeRules.SHOW_MS`); on a swipe sideways (48 dp, or a fling) or down (24 dp, or
+  a fling), the pill following the finger; on a touch elsewhere; when the screen loses focus (another
+  screen, a sheet, the home key). Each of these keeps what was done: only the action undoes.
+- **One at a time.** A new one replaces the one showing, in any screen of the app.
+- **Logged.** `notice.show` {text}, `notice.dismiss` {how: swipe, timeout, undo, replaced, tap, nav}.
 
 ### Dialogs (`DaylightTheme.alert()`)
 
