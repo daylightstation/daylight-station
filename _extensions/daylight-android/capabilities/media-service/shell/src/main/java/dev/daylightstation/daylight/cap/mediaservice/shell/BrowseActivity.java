@@ -367,7 +367,7 @@ public final class BrowseActivity extends Activity {
         // The window class's side margins; a detail page reads as one column (720 dp), a list
         // page grows to the page's widest (1440 dp), centred past it.
         scroller.addView(MaxWidthFrame.centred(this, column, pageMaxDp()));
-        scroller.setOnScrollChangeListener((v, x, y, ox, oy) -> { focusScrolled(y, oy); nextTextPageIfNear(); });
+        scroller.setOnScrollChangeListener((v, x, y, ox, oy) -> { focusScrolled(y, oy); nextTextPageIfNear(); collapseTitle(); });
         panelColumn = new LinearLayout(this);
         panelColumn.setOrientation(LinearLayout.VERTICAL);
         panel = new ScrollView(this) {
@@ -377,6 +377,7 @@ public final class BrowseActivity extends Activity {
             }
         };
         panel.setVerticalScrollBarEnabled(false);
+        panel.setOnScrollChangeListener((v, x, y, ox, oy) -> collapseTitle());
         panel.addView(MaxWidthFrame.centred(this, panelColumn, pageMaxDp()));
         panel.setVisibility(View.GONE);
         page.addView(panel, new LinearLayout.LayoutParams(-1, -2));
@@ -2003,6 +2004,33 @@ public final class BrowseActivity extends Activity {
 
     /** The bar's course name (muted), and the actions ⋮ offers (as the page last drew them). */
     private TextView barCourse;
+    /** The course or show over this page (the series' name, else the show's): a season opened from here is under it. */
+    private String courseWords = "";
+    /** The page's big title (beside or under the art); the bar's title shows only once it scrolls off (CollapsingTitle). */
+    private View bigTitle;
+    private boolean barTitleShown;
+
+    /** The bar's title fades in once the big title has scrolled off, and out when it is back (CollapsingTitle). */
+    private void collapseTitle() {
+        if (barCourse == null) return;
+        boolean has = bigTitle != null && bigTitle.isAttachedToWindow() && bigTitle.isShown();
+        int[] at = new int[2], top = new int[2];
+        if (has) bigTitle.getLocationOnScreen(at);
+        page.getLocationOnScreen(top);
+        boolean show = CollapsingTitle.barShows(has, at[1] + (has ? bigTitle.getHeight() : 0), top[1]);
+        if (show == barTitleShown) return;
+        barTitleShown = show;
+        barCourse.animate().cancel();
+        barCourse.animate().alpha(show ? 1f : 0f).setDuration(CollapsingTitle.FADE_MS).start();
+    }
+
+    /** {@code name} is this page's big title: the bar's title hides while it is on screen. */
+    private void bigTitle(TextView name) {
+        bigTitle = name;
+        barTitleShown = false;
+        if (barCourse != null) { barCourse.animate().cancel(); barCourse.setAlpha(0f); barCourse.setTextColor(t.ink); barCourse.setText(title); }
+        name.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> collapseTitle());
+    }
     private MediaKind.ActionSet leafSet;
     /** The season's episodes for "In this course", in order, and the season they were asked for ("" for none yet). */
     private final List<JSONObject> courseRows = new ArrayList<>();
@@ -2110,10 +2138,9 @@ public final class BrowseActivity extends Activity {
         leafSet = MediaKind.actions(kind, resume > 0);
         showBarMore(!leafSet.overflow.isEmpty());
 
-        // The bar: the course (the series' name, else the show's), never the title.
+        // The bar: the page's title, shown only once the big one scrolls off (bigTitle, CollapsingTitle).
         if (barCourse != null) {
-            String course = series != null && !series.title.isEmpty() ? series.title : about == null ? "" : about.optString("show", "");
-            barCourse.setText(course);
+            courseWords = series != null && !series.title.isEmpty() ? series.title : about == null ? "" : about.optString("show", "");
         }
 
         LinearLayout words = new LinearLayout(this);
@@ -2125,6 +2152,7 @@ public final class BrowseActivity extends Activity {
         name.setAccessibilityHeading(true);
         words.addView(name);
         framePart("title", name);
+        bigTitle(name);
         // The episode line keeps its 48 dp row from the first frame, so home's answer moves nothing.
         if (episode) words.addView(episodeLine(series), new LinearLayout.LayoutParams(-1, -2));
         String year = about == null ? "" : about.optString("year", "");
@@ -2398,7 +2426,7 @@ public final class BrowseActivity extends Activity {
 
     private void openSeason(String seasonId, String seasonTitle) {
         action("go_to_season");
-        String course = barCourse == null ? "" : barCourse.getText().toString();
+        String course = courseWords;
         open(this, "level", ShowContext.page(seasonId), "season", seasonTitle, course, "");
     }
 
@@ -3221,7 +3249,7 @@ public final class BrowseActivity extends Activity {
         ItemPage.SeasonButton b = at >= 0 && at != def.index ? ItemPage.armed(list.get(at), at, leafRate) : def;
         seasonFocus = b.index >= 0 ? ids.get(b.index) : "";
         // With the episode's title ("Resume E3 · Forest Cabin Fireplace"), never the season's (phone 386).
-        if (b.index >= 0) b.headTitled = ItemPage.titled(b, list.get(b.index), eps.get(b.index).optString("title", ""),
+        if (b.index >= 0) ItemPage.ladder(b, list.get(b.index), eps.get(b.index).optString("title", ""),
                 dev.daylightstation.daylight.shellkit.Lexicon.season(onlySeason ? seasonOwnTitle : title)
                         == dev.daylightstation.daylight.shellkit.Lexicon.Kind.COURSE);
         return b;
@@ -3335,11 +3363,12 @@ public final class BrowseActivity extends Activity {
         // The panel: the poster 8 dp under the bar, the button 16 dp under it, the list header 16 dp under that.
         headerBox.setPaddingRelative(inset, 0, inset, 0);
         boolean season = "season".equals(kind);
-        boolean course = season && ItemPage.isCourse(title);
+        // A season standing for its show is titled by the show: its own title says whether it is a course (OneSeason).
+        boolean course = season && ItemPage.isCourse(onlySeason ? seasonOwnTitle : title);
         leafSet = new MediaKind.ActionSet(MediaKind.Action.PLAY, java.util.Collections.singletonList(MediaKind.Action.PLAY_ON),
                 course ? java.util.Collections.emptyList() : java.util.Collections.singletonList(MediaKind.Action.SHUFFLE_ON));
         showBarMore(!leafSet.overflow.isEmpty());
-        if (barCourse != null) barCourse.setText(season ? (about != null && !about.optString("show", "").isEmpty() ? about.optString("show") : subtitle) : "");
+        courseWords = season ? (about != null && !about.optString("show", "").isEmpty() ? about.optString("show") : subtitle) : "";
 
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -3350,6 +3379,7 @@ public final class BrowseActivity extends Activity {
         name.setAccessibilityHeading(true);
         words.addView(name);
         framePart("title", name);
+        bigTitle(name);
         String facts;
         if (season) {
             // Its length and year; the counts are the list header's (listHeader).
