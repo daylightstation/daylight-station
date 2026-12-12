@@ -347,7 +347,7 @@ final class MiniPlayerRail {
         if ("local".equals(target)) NowPlayingNote.update(target, targetName, "", false, SystemClock.elapsedRealtime());
         if (!MiniPlayerMenu.undoable(row) || token == NowPlayingNote.NO_UNDO) return;
         if (host == null) return;
-        Snack.show(host, t, "Stopped and cleared", "Undo", () -> {
+        Snack.show(host, t, "Stopped", "Undo", () -> {
             if (!MiniPlayerMenu.mayStopOrRestore(startingOn(target))) return;
             boolean ok = transport.restore(token);
             event("mini.undo", "ok", String.valueOf(ok));

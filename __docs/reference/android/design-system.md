@@ -270,6 +270,25 @@ off the screen and the bar never pops in.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
 
+### The notice (`Notice`)
+
+One line that says what just happened, with at most one action: "Stopped · Undo", "Queue cleared · Undo",
+"Plays next · Undo", "Removed from Continue listening · Undo". It is the only one: `Snack` and Now
+playing's `QueueSnackbar` both show it. (Phone 385, the owner: "a big old undismissible 'stopped and
+cleared' toast with Undo that covers important buttons oftentimes, and then I can't swipe it away".)
+
+- **Compact.** A 40 dp pill, one line (ellipsized), as wide as its words, centred; the action after a " · ".
+- **Never over controls.** It sits 8 dp above the highest of what it keeps clear: the mini player's
+  rails and the bottom nav (`Notice.keepClear`, registered by `MiniPlayer` and `AdaptiveNav`), and a
+  screen's own controls (`Notice.Anchor`: Now playing keeps its whole deck clear, title to bottom row).
+- **Touches pass through.** Only the pill takes touches; there is no full-width container. A touch
+  anywhere else still reaches the screen beneath, and puts the notice away.
+- **Goes.** After 4 s (`NoticeRules.SHOW_MS`); on a swipe sideways (48 dp, or a fling) or down (24 dp, or
+  a fling), the pill following the finger; on a touch elsewhere; when the screen loses focus (another
+  screen, a sheet, the home key). Each of these keeps what was done: only the action undoes.
+- **One at a time.** A new one replaces the one showing, in any screen of the app.
+- **Logged.** `notice.show` {text}, `notice.dismiss` {how: swipe, timeout, undo, replaced, tap, nav}.
+
 ### Dialogs (`DaylightTheme.alert()`)
 
 A confirmation that needs an answer (remove a download, discard a draft) is an

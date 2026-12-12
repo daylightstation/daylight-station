@@ -7,7 +7,7 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
  * taken. A step older than {@link #SHOW_MS} (Now playing opened later) is not news. Pure; main thread.
  */
 final class StepDownPrompt {
-    static final long SHOW_MS = QueueSnackbar.SHOW_MS;
+    static final long SHOW_MS = dev.daylightstation.daylight.shellkit.NoticeRules.SHOW_MS;
 
     static final class Shown {
         final String words, action;

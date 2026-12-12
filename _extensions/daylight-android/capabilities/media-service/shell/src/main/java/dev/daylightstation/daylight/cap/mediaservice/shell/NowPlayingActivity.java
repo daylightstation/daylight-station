@@ -91,7 +91,7 @@ import java.util.concurrent.Executors;
  * Not exported. Opened by this app only: the setup screen, a "player:" one-tap action
  * (through the payload's media/now-playing link) and both media notifications.
  */
-public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor {
+public class NowPlayingActivity extends Activity implements dev.daylightstation.daylight.shellkit.Notice.Anchor {
     private static final String TAG = "Daylight-Media";
     static final String EXTRA_TARGET = "target";
     static final String LOCAL = "local";
@@ -8307,9 +8307,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The snackbar keeps clear of the transport: from the top of the highest control row on screen (the deck,
-     * the queue's strip, the text stage's compact transport) to the bottom of the content (QueueSnackbar.Anchor).
+     * the queue's strip, the text stage's compact transport) to the bottom of the content (Notice.Anchor).
      */
-    @Override public int snackbarClearance() {
+    @Override public int noticeClearance() {
         View content = findViewById(android.R.id.content);
         if (content == null) return 0;
         int[] at = new int[2];
