@@ -1152,8 +1152,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 screenBox(title), MiniMorph.Box.of(b, 8), 0f,
                 dp(dev.daylightstation.daylight.shellkit.MiniBounds.COVER_CORNER_DP), dp(dev.daylightstation.daylight.shellkit.MiniBounds.BAR_CORNER_DP), dp(24));
         try {
-            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, title, statusTop,
-                    base == null ? android.graphics.Color.DKGRAY : base.tile, morph);
+            // The title before the player has said it (a maximize before the first render): the mini player's.
+            dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry note = dev.daylightstation.daylight.shellkit.NowPlayingNote.forTarget(target);
+            int tile = base == null ? android.graphics.Color.DKGRAY : base.tile;
+            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, title,
+                    note == null ? "" : note.title, statusTop, dev.daylightstation.daylight.shellkit.MiniBounds.fill(target, tile), tile, dp(6), morph);
         } catch (RuntimeException refused) {
             Log.i(TAG, "now playing: no morph (" + refused.getClass().getSimpleName() + ")");
             morph = null;

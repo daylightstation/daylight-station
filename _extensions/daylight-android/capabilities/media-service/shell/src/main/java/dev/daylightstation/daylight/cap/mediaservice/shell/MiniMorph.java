@@ -6,6 +6,9 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
  * travels to the mini cover, the title to the mini title, the page's background shrinks into the bar's bounds, the
  * rest of the page fades early, and near the end the page and title fade to reveal the real mini bar drawn beneath
  * in the same place, so it never pops in. Geometry depends on progress only: the open runs the same frames backwards.
+ * The card stays solid on the travelling page until it reaches the bar, its colour going from the page's to the
+ * bar's fill, and the page shows only inside it, so the whole reads as one object shrinking (phone 382: a card the
+ * page's own colour over a page of the same colour read as nothing, a cover and a title floating over home).
  * Pure: rects in px, no views.
  */
 final class MiniMorph {
@@ -14,13 +17,21 @@ final class MiniMorph {
     /** A downward fling this fast completes it from anywhere (DismissGesture's fling); one as fast upward cancels it. */
     static final float FLING_PX_S = DismissGesture.FLING_PX_S;
     /** The whole way, at animator scale 1. */
-    static final long FULL_MS = 320;
-    /** A partial run never animates in less than this (unless the animator scale is 0). */
-    static final long MIN_MS = 120;
+    static final long FULL_MS = 360;
+    /**
+     * A partial run never animates in less than this (unless the animator scale is 0): phone 382's release at 60 %
+     * finished the last 40 % in 120 ms, which read as a jump.
+     */
+    static final long MIN_MS = 220;
     /** The rest of the page (header, controls, words) is gone by this progress. */
     static final float CONTENT_GONE = 0.4f;
-    /** The page and the travelling title fade out over the last stretch, from here to 1, revealing the real bar. */
+    /** The card (the page's background) and the travelling cover fade over the last stretch, from here to 1, revealing the real bar. */
     static final float REVEAL_FROM = 0.85f;
+    /**
+     * The travelling title hands over to the real one before the card reveals it: gone between these (phone 382: a
+     * ghost title sat over the bar, the copy's line box not the rail's).
+     */
+    static final float TITLE_FADE_FROM = 0.6f, TITLE_GONE = 0.85f;
 
     /** A rect, left/top/right/bottom in px. */
     static final class Box {
@@ -41,11 +52,14 @@ final class MiniMorph {
         final Box cover, page, title;
         /** The page background's corner radius and the cover's, in px. */
         final float pageCorner, coverCorner;
-        /** The rest of the page; the page background and the travelling cover and title. */
-        final float content, reveal;
-        Frame(Box cover, Box page, Box title, float pageCorner, float coverCorner, float content, float reveal) {
+        /** The rest of the page; the card and the travelling cover; the travelling title. */
+        final float content, reveal, words;
+        /** How far the card's colour has gone from the page's to the bar's fill (0..1). */
+        final float fill;
+        Frame(Box cover, Box page, Box title, float pageCorner, float coverCorner, float content, float reveal, float words, float fill) {
             this.cover = cover; this.page = page; this.title = title;
             this.pageCorner = pageCorner; this.coverCorner = coverCorner; this.content = content; this.reveal = reveal;
+            this.words = words; this.fill = fill;
         }
     }
 
@@ -71,7 +85,8 @@ final class MiniMorph {
         float pageCorner = travelCorner * 4f * q * (1f - q) + Math.max(barCorner, 0) * q;
         return new Frame(coverFrom.lerp(coverTo, q), pageFrom.lerp(barTo, q), titleFrom.lerp(titleTo, q),
                 pageCorner, mix(coverCornerFrom, coverCornerTo, q),
-                1f - clamp(q / CONTENT_GONE), 1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)));
+                1f - clamp(q / CONTENT_GONE), 1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)),
+                1f - clamp((q - TITLE_FADE_FROM) / (TITLE_GONE - TITLE_FADE_FROM)), q);
     }
 
     /** Progress for a finger {@code dy} px down: the page's top travels to the bar's top. */

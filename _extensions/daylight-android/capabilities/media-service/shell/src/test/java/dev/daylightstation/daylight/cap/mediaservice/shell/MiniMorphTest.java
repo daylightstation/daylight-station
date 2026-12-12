@@ -65,6 +65,38 @@ public class MiniMorphTest {
         assertTrue(M.at(-1f).page.near(PAGE, 0.01f));
     }
 
+    /** Phone 382: the card stays solid until the bar; its colour goes to the bar's; the title hands over before. */
+    @Test public void theCardStaysOneObjectUntilTheBar() {
+        for (float p = 0f; p < MiniMorph.REVEAL_FROM; p += 0.05f) assertEquals(1f, M.at(p).reveal, 0f);
+        assertEquals(0f, M.at(0f).fill, 0f);
+        assertEquals(0.5f, M.at(0.5f).fill, 0.0001f);
+        assertEquals(1f, M.at(1f).fill, 0f);
+        assertEquals(1f, M.at(MiniMorph.TITLE_FADE_FROM).words, 0.0001f);
+        assertEquals("no ghost title over the bar", 0f, M.at(MiniMorph.TITLE_GONE).words, 0.0001f);
+        assertTrue("gone before the card reveals the real title", MiniMorph.TITLE_GONE <= MiniMorph.REVEAL_FROM);
+    }
+
+    /** Phone 382: this phone's rail then the Living Room TV's; its Now playing ends on the second rail, by screen coordinates. */
+    @Test public void twoRailsTheScreenRailIsTheTarget() {
+        dev.daylightstation.daylight.shellkit.MiniBounds.clear();
+        int[] phone = { 0, 1650, 1080, 1848, 36, 1680, 168, 1812, 204, 1686, 756, 1752 };
+        int[] screen = { 0, 1848, 1080, 2046, 36, 1878, 168, 2010, 204, 1884, 756, 1950 };
+        dev.daylightstation.daylight.shellkit.MiniBounds.record("local", phone, 0);
+        dev.daylightstation.daylight.shellkit.MiniBounds.record("livingroom-tv", screen, 0);
+        dev.daylightstation.daylight.shellkit.MiniBounds.record("local", phone, 0);
+        int[] bar = dev.daylightstation.daylight.shellkit.MiniBounds.of("livingroom-tv");
+        MiniMorph m = new MiniMorph(COVER, MiniMorph.Box.of(bar, 4), PAGE, MiniMorph.Box.of(bar, 0), TITLE, MiniMorph.Box.of(bar, 8), 0, 24, 0, 72);
+        MiniMorph.Frame end = m.at(1f);
+        assertEquals("the cover lands on the second rail's cover", 1878f, end.cover.t, 0f);
+        assertEquals(36f, end.cover.l, 0f);
+        assertEquals(1848f, end.page.t, 0f);
+        assertEquals(2046f, end.page.b, 0f);
+        assertTrue("never the phone's rail", end.page.t > 1650f);
+        // Tapping that rail grows from the same bounds: the open's first frame is this end frame.
+        assertTrue(m.at(1f).cover.near(MiniMorph.Box.of(screen, 4), 0f));
+        dev.daylightstation.daylight.shellkit.MiniBounds.clear();
+    }
+
     @Test public void theRevealIsOnlyAtTheEnd() {
         assertEquals(1f, M.at(MiniMorph.REVEAL_FROM).reveal, 0.0001f);
         assertEquals(0.5f, M.at((MiniMorph.REVEAL_FROM + 1f) / 2).reveal, 0.0001f);
