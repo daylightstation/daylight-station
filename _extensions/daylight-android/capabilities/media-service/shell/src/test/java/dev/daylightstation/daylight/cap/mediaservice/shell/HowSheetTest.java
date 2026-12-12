@@ -123,8 +123,8 @@ public class HowSheetTest {
         assertTrue(content + " px", content < Math.round(0.45f * 780 * d));
         // Without quality (an audiobook) it is shorter still.
         assertTrue(HowSheet.contentDp(false, false) < HowSheet.contentDp(true, true));
-        // Each section's height (title, order, speed, quality, audio only), as sheet.frame logs them.
-        assertEquals(Arrays.asList(44, 48, 48, 96, 48), HowSheet.sectionsDp(true, true));
-        assertEquals(44 + 48 + 48 + 96 + 48 + 4 * 12, HowSheet.contentDp(true, true));
+        // Each section's height (title, speed, quality and its state, the chips), as sheet.frame logs them (phone 387).
+        assertEquals(Arrays.asList(40, 92, 90, 48), HowSheet.sectionsDp(true, true));
+        assertEquals(40 + 92 + 90 + 48 + 3 * 8, HowSheet.contentDp(true, true));
     }
 }

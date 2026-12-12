@@ -1371,6 +1371,22 @@ public class MediaServiceCapabilityTest {
         assertFalse(about.has("resumeSec"));
     }
 
+    /** Phone 387: Home Alone in progress read "Play 1 h 43 min"; home's play answer has its place. */
+    @Test public void aFilmInProgressTakesItsPlaceFromHomesPlayAnswer() throws Exception {
+        api.responses.put("info plex:101", "{\"contentId\":\"plex:101\",\"id\":\"plex:101\",\"type\":\"movie\",\"title\":\"Sample Film\",\"duration\":6174,"
+                + "\"metadata\":{\"type\":\"movie\",\"year\":1990}}");
+        api.responses.put("play plex:101", "{\"resume_position\":4782,\"resume_percent\":78,\"lastPlayedAt\":\"2026-12-11T16:50:19-08:00\"}");
+        JSONObject about = cap.call(new JSONObject().put("op", "about").put("id", "plex:101").put("video", true)).body.getJSONObject("about");
+        assertEquals(4782, about.getLong("resumeSec"));
+        assertFalse(about.getBoolean("watched"));
+    }
+
+    @Test public void aShowsAboutNeverAsksForAPlace() throws Exception {
+        api.responses.put("info plex:200", "{\"contentId\":\"plex:200\",\"id\":\"plex:200\",\"type\":\"show\",\"title\":\"A Show\",\"metadata\":{\"type\":\"show\"}}");
+        cap.call(new JSONObject().put("op", "about").put("id", "plex:200").put("video", true));
+        assertFalse(api.calls.contains("play plex:200"));
+    }
+
     @Test public void aMarkMakesTheVideoLevelsAskHomeAgain() throws Exception {
         api.responses.put("list plex:library/sections/3/all 50 0", "{\"total\":1,\"items\":[{\"id\":\"plex:101\",\"title\":\"Sample Film\",\"itemType\":\"leaf\",\"type\":\"movie\"}]}");
         JSONObject browse = new JSONObject().put("op", "browse").put("parent", "c:plex:library/sections/3/all").put("kind", "library-movies");

@@ -487,6 +487,12 @@ final class NowPlayingFrame {
     /** Only an episode (or a lecture) with its leftover under the block shows its description; music and books do not. */
     static boolean describes(Face f, boolean under) { return under && f == Face.EPISODE; }
 
+    /**
+     * A video in one column, its leftover under its block, says what it is there (TitleInfoBlock, phone 387: a film
+     * had ~380 px of nothing between its title and the bar). A film or an episode; music and books keep their stack.
+     */
+    static boolean informs(Face f, boolean under) { return under && (f == Face.EPISODE || f == Face.MOVIE); }
+
     // ── the status line's place (phone 369) ──
 
     /** The text stage's compact transport (CompactTransport): its bar row and its button row (the 64 dp play). */

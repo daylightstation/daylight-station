@@ -117,4 +117,21 @@ public class VideoAboutTest {
         JSONObject ep = info("episode");
         assertFalse("the info answer has none today", VideoAbout.of(ep, null).has("watchedAt"));
     }
+
+    /** Phone 387: Now playing's info block takes the credits and a clip's channel when home's answer carries them. */
+    @Test public void creditsAndAClipsChannel() throws Exception {
+        JSONObject film = new JSONObject().put("title", "A Film").put("type", "movie").put("metadata", new JSONObject().put("type", "movie")
+                .put("Director", new org.json.JSONArray().put(new JSONObject().put("tag", "A Director")))
+                .put("Role", new org.json.JSONArray().put(new JSONObject().put("tag", "One")).put(new JSONObject().put("tag", "Two"))
+                        .put(new JSONObject().put("tag", "Three")).put(new JSONObject().put("tag", "Four"))));
+        JSONObject a = VideoAbout.of(film, null);
+        assertEquals("A Director", a.getString("director"));
+        assertEquals(3, a.getJSONArray("cast").length());
+        JSONObject clip = new JSONObject().put("title", "How to").put("metadata", new JSONObject().put("channel", "A Channel").put("uploadDate", "2021-03-03T10:00:00Z"));
+        JSONObject c = VideoAbout.of(clip, null);
+        assertEquals("A Channel", c.getString("channel"));
+        assertEquals("2021-03-03", c.getString("uploaded"));
+        JSONObject none = VideoAbout.of(new JSONObject().put("title", "Bare").put("metadata", new JSONObject()), null);
+        assertFalse(none.has("director") || none.has("cast") || none.has("channel") || none.has("uploaded"));
+    }
 }

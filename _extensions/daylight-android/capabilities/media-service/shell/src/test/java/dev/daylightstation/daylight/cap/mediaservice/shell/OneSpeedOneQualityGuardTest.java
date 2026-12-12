@@ -69,6 +69,6 @@ public class OneSpeedOneQualityGuardTest {
         assertTrue("the value rides the thumb", sc.contains("slider.value(HowSheet.speedValue(rate))"));
         String browse = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/BrowseActivity.java")), StandardCharsets.UTF_8);
-        assertTrue("the full width under its label", browse.contains("speedRow.addView(speed.view, new LinearLayout.LayoutParams(-1, -2));"));
+        assertTrue("the full width under its label", browse.contains("labelled(\"Speed\", speed.view, slider)"));
     }
 }

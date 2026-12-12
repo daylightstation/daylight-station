@@ -847,6 +847,18 @@ final class ItemPage {
         return b.head + " " + (lessons ? "" : "E") + numberOf(e, b.index) + DOT + t;
     }
 
+    /**
+     * A season button's three rungs (phone 387): the titled words, then the episode alone, then the action. An
+     * episode keeps its "E" on every rung that names it ("Resume E2 · Log Fireplace" → "Resume E2" → "Resume"); a
+     * course's lesson is said as one ("Play 3 · Boundaries" → "Lesson 3" → "Play"). Start over keeps its one rung.
+     */
+    static void ladder(SeasonButton b, Episode e, String episodeTitle, boolean lessons) {
+        if (b == null || e == null || b.index < 0 || b.head.equals(b.headLong)) return;
+        int n = numberOf(e, b.index);
+        b.headTitled = titled(b, e, episodeTitle, lessons);
+        b.headLong = lessons ? "Lesson " + n : b.head + " E" + n;
+    }
+
     private static int numberOf(Episode e, int index) { return e.number > 0 ? e.number : index + 1; }
 
 }

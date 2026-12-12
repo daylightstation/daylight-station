@@ -172,8 +172,7 @@ Rules:
 ### Speed and quality: one control each
 
 `SpeedControl` (the speed scale, below) and
-`QualityControl` (the Auto switch over a notched slider of the item's resolutions, then Audio
-only) are the only speed and quality controls. The playback options sheet builds them in its
+`QualityControl` (the quality scale, below) are the only speed and quality controls. The playback options sheet builds them in its
 rows; Now playing's speed slot, a book page's Speed action and Now playing's Quality open them
 in a sheet (`SpeedControl.sheet`, `QualityControl.sheet`). The value is said once: by the thumb
 and its label, never again in a title or a subtitle. A sheet has one scope line, from the
@@ -191,6 +190,18 @@ and the playback options sheet, where it takes the full width under its "Speed" 
 row's chip says a non-1 value compactly ("0.75×", "2.5×"). Every link takes the range: this phone's
 player (`setPlaybackSpeed`, pitch kept), a screen's rate command (`ScreenRemote`: 0.5 to 3, was
 2), home's settings (0.5 to 3) and the screens' player (0.25 to 4).
+
+**The quality scale** (phone 387: the sheet said "Quality" twice and "Auto" twice). One notched
+row, full width: Auto is the first stop, then the item's own rungs low to high ("Auto · 480p ·
+720p · 1080p"), every stop labelled under the track (`QualityScale`, `NotchSlider.noValueRow`).
+One line of state under it: "Auto — playing 1080p now", "720p", "Audio only — no picture". No
+Auto switch. Audio only is a chip (`OptionChip`). The playback options sheet is: Speed over its
+scale, Quality over its scale and state, then Shuffle (or the order's note) and Audio only as two
+chips on one line; a 40 dp title, 8 dp between sections, every edge on the 16 dp line. Every
+sheet's scope line has one verb, "Remembered for this …" (`SpeedSteps.VERB`).
+
+**The bar title collapses** (phone 387). A browse page's bar shows no title while the page's
+big title is on screen; it fades in once the big one has scrolled off (`CollapsingTitle`).
 
 ### `AdaptiveSheet`: a modal sheet or dialog
 
@@ -284,6 +295,26 @@ off the screen and the bar never pops in.
 - **Logged.** `np.transition` {direction: minimize or maximize, ms, outcome: completed or cancelled}.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
+
+### A video's info block on Now playing (`TitleInfoBlock`)
+
+Phone 387, the owner: a video's Now playing in portrait showed the picture, "Home Alone / 1990",
+then about 380 px of nothing before the bar. That room now says what the title is
+(`TitleInfo`, from the video's about: the same call and cache as the browse page):
+
+- a film: its poster (56 × 84 dp) beside its description, then "Directed by … · three of the cast";
+- an episode: its description, then "Up next · E3 Forest Cabin Fireplace" (tap plays it, hold
+  opens the queue); the context line over the title is unchanged;
+- a clip: "Channel · Mar 3, 2021", then its description.
+
+The bar, the transport and the bottom row stay anchored at the bottom: the leftover's height is
+its weight's, and the block reads it (`fitInfo`), never sets it. `TitleInfo.fit` fills the
+measured room: the one-line rows first, then the description's lines in what is left (two at
+least, else none; eight at most; a tap opens the item's page), the poster only when the room is
+as tall as it. With little to say the block takes only its rows; with nothing it is GONE. No
+placeholder lines. Landscape, full screen, two panes and the audio stack are unchanged
+(`NowPlayingFrame.informs`). The film line under the title stays "year · rating": its length is
+the times under the bar.
 
 ### The notice (`Notice`)
 

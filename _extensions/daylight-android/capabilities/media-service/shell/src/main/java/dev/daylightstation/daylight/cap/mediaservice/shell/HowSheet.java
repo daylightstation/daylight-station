@@ -15,7 +15,8 @@ final class HowSheet {
     private HowSheet() { }
 
     /** Section heights in dp: title, order, speed, quality (Auto switch row + slider row), audio only. */
-    static final int TITLE_DP = 44, ROW_DP = 48, GAP_DP = 12;
+    /** Phone 387 tightened the sheet: a 40 dp title, 8 dp between sections; a section's label 20 dp over its scale. */
+    static final int TITLE_DP = 40, ROW_DP = 48, GAP_DP = 8, LABEL_DP = 20, STATE_DP = 18, CHIPS_DP = 48;
 
     /** The speed notches: SpeedSteps' presets. A rate between them sits at the nearest and says its own value. */
     static final float[] SPEEDS = SpeedSteps.PRESETS;
@@ -85,7 +86,7 @@ final class HowSheet {
         return best;
     }
 
-    private static int lines(String id) {
+    static int lines(String id) {
         if (id == null) return -1;
         String s = id.endsWith("p") ? id.substring(0, id.length() - 1) : id;
         try { return Integer.parseInt(s); } catch (NumberFormatException e) { return -1; }
@@ -169,11 +170,14 @@ final class HowSheet {
 
     // ---- size
 
-    /** Each section's height (title, order, speed[, quality][, audio only]), as sheet.frame logs them. */
+    /**
+     * Each section's height, as sheet.frame logs them (phone 387): the title; Speed over its scale; Quality over its
+     * scale and its state line (when the item has rungs); the chips (Shuffle or the order's note, Audio only).
+     */
     static List<Integer> sectionsDp(boolean quality, boolean audio) {
-        List<Integer> out = new ArrayList<>(Arrays.asList(TITLE_DP, ROW_DP, ROW_DP));
-        if (quality) out.add(2 * ROW_DP);
-        if (audio) out.add(ROW_DP);
+        List<Integer> out = new ArrayList<>(Arrays.asList(TITLE_DP, LABEL_DP + dev.daylightstation.daylight.shellkit.NotchSlider.SCALE_DP));
+        if (quality) out.add(LABEL_DP + dev.daylightstation.daylight.shellkit.NotchSlider.SCALE_LOW_DP + STATE_DP);
+        out.add(CHIPS_DP);
         return out;
     }
 

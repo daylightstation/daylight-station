@@ -49,6 +49,17 @@ final class VideoAbout {
         if (kind != null) out.put("kind", kind);
         String summary = pick(info, meta, "summary").trim();
         if (!summary.isEmpty()) out.put("summary", summary);
+        // Now playing's info block (phone 387): who made it and who is in it, and a clip's channel and day, when
+        // home's answer carries them (Plex's Director/Role/Genre tags, or plain fields). Left out when it does not.
+        String director = first(tags(info, meta, "Director", "director", "directors"));
+        if (!director.isEmpty()) out.put("director", director);
+        org.json.JSONArray cast = new org.json.JSONArray();
+        for (String name : tags(info, meta, "Role", "cast", "actors")) if (cast.length() < 3) cast.put(name);
+        if (cast.length() > 0) out.put("cast", cast);
+        String channel = Json.first(pick(info, meta, "channel"), Json.first(pick(info, meta, "uploader"), pick(info, meta, "author")));
+        if (!channel.isEmpty()) out.put("channel", channel.trim());
+        String uploaded = Json.first(pick(info, meta, "uploadDate"), Json.first(pick(info, meta, "publishedAt"), pick(info, meta, "originallyAvailableAt")));
+        if (uploaded.trim().length() >= 10) out.put("uploaded", uploaded.trim().substring(0, 10));
         String year = pick(info, meta, "year");
         if (!year.isEmpty() && !"0".equals(year)) out.put("year", year);
         long duration = Math.round(Math.max(info.optDouble("duration", 0), meta == null ? 0 : meta.optDouble("duration", 0)));
@@ -120,4 +131,32 @@ final class VideoAbout {
         }
         return out;
     }
+
+    /** A kind that has a place of its own to resume (a film, an episode), not a show or a season. */
+    static boolean placed(String kind) { return "movie".equals(kind) || "episode".equals(kind); }
+
+    /** The names under {@code keys} in the answer or its metadata: Plex's tag objects ({tag}) or plain strings. */
+    static java.util.List<String> tags(JSONObject info, JSONObject meta, String... keys) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (JSONObject o : new JSONObject[] { info, meta }) {
+            if (o == null) continue;
+            for (String k : keys) {
+                Object v = o.opt(k);
+                if (v instanceof org.json.JSONArray) {
+                    org.json.JSONArray a = (org.json.JSONArray) v;
+                    for (int i = 0; i < a.length(); i++) {
+                        Object e = a.opt(i);
+                        String name = e instanceof JSONObject ? ((JSONObject) e).optString("tag", "") : e instanceof String ? (String) e : "";
+                        if (!name.trim().isEmpty() && !out.contains(name.trim())) out.add(name.trim());
+                    }
+                } else if (v instanceof String && !((String) v).trim().isEmpty() && !out.contains(((String) v).trim())) {
+                    out.add(((String) v).trim());
+                }
+            }
+            if (!out.isEmpty()) return out;
+        }
+        return out;
+    }
+
+    private static String first(java.util.List<String> names) { return names.isEmpty() ? "" : names.get(0); }
 }

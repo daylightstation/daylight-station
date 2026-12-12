@@ -1,5 +1,8 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The detail pages' split play button (show, season and episode pages), as words: one pill in two parts
  * that says WHAT plays, HOW and WHERE before it is pressed. The left part is the action: the headline
@@ -265,22 +268,20 @@ final class PlayButton {
      * cut where it is drawn. {@code chip} null: no chip (Open player).
      */
     static Fit fit(ItemPage.Words w, String indicators, String[] chip, float pillWidth, float dp, Measure m) {
-        String titled = w.headTitled;
-        String[][] lefts = titled == null ? new String[][] {
-                { w.headLong, detail(w.time, indicators) },
-                { w.headLong, detail(w.timeShort, indicators) },
-                { w.headLong, detail("", indicators) },
-                { w.head, detail("", indicators) },
-        } : new String[][] {
-                // The episode's title first, its time after (phone 386: "Resume E3 · Forest Cabin Fireplace").
-                { titled, detail(w.time, indicators) },
-                { titled, detail(w.timeShort, indicators) },
-                { titled, detail("", indicators) },
-                { w.headLong, detail(w.time, indicators) },
-                { w.headLong, detail(w.timeShort, indicators) },
-                { w.headLong, detail("", indicators) },
-                { w.head, detail("", indicators) },
-        };
+        // The head's rungs, longest first (phone 387: "Resume E2 · Log Fireplace" → "Resume E2" → "Resume"); on each
+        // rung the time shortens and goes before the head steps down, so no rung is skipped for a time.
+        List<String> heads = new ArrayList<>();
+        for (String h : new String[] { w.headTitled, w.headLong, w.head }) if (h != null && !h.isEmpty() && !heads.contains(h)) heads.add(h);
+        List<String[]> rungs = new ArrayList<>();
+        for (String h : heads) {
+            boolean last = h.equals(w.head) && heads.size() > 1;
+            if (!last || heads.size() == 1) {
+                rungs.add(new String[] { h, detail(w.time, indicators) });
+                rungs.add(new String[] { h, detail(w.timeShort, indicators) });
+            }
+            rungs.add(new String[] { h, detail("", indicators) });
+        }
+        String[][] lefts = rungs.toArray(new String[0][]);
         String[] names = chip == null ? new String[] { null } : chip;
         for (String[] l : lefts) {
             if (fits(m.head(l[0]), l[1], names[0], pillWidth, dp, m)) return new Fit(l[0], l[1], names[0]);
