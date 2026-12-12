@@ -112,4 +112,29 @@ public class OneSeasonTest {
             @Override public float chip(String s) { return s.length(); }
         };
     }
+
+    /**
+     * Phone 387: Continue watching opens the episode's season with no word of its show (ContinueRow.page: kind
+     * season, no title), and the page said "Season 1". Every route gives the show's name: the season learns it
+     * stands for its show from the kept pair or the show's one season, and takes the show's name and art.
+     */
+    @Test public void theContinueWatchingRouteIsTitledByTheShow() throws Exception {
+        assertTrue(OneSeason.standsForShow("c:plex:2", "", 1));
+        assertTrue(OneSeason.standsForShow("c:plex:2", "c:plex:2", 0));
+        assertFalse(OneSeason.standsForShow("c:plex:2", "", 3));
+        assertFalse(OneSeason.standsForShow("c:plex:2", "c:plex:9", 0));
+        assertFalse(OneSeason.standsForShow("c:plex:2", "", 0));
+        assertEquals("show-portrait", OneSeason.showArt(new JSONObject().put("portrait", "show-portrait").put("art", "a"), "season"));
+        assertEquals("show-art", OneSeason.showArt(new JSONObject().put("art", "show-art"), "season"));
+        assertEquals("season", OneSeason.showArt(null, "season"));
+        String browse = src("BrowseActivity.java");
+        int load = browse.indexOf("private void loadAbout()");
+        String body = browse.substring(load, browse.indexOf("private boolean seasonAsked", load));
+        assertEquals("the cached and the fresh about both teach the page", 2, body.split("learnOnlySeason\\(").length - 1);
+        String learn = browse.substring(browse.indexOf("private void learnOnlySeason("));
+        learn = learn.substring(0, learn.indexOf("/** A page with no name yet"));
+        assertTrue(learn.contains("title = show;"));
+        assertTrue(learn.contains("OneSeason.showArt("));
+        assertTrue(learn.contains("onlySeason = true;"));
+    }
 }

@@ -289,6 +289,9 @@ final class NodeItems {
             // set both, as the browse rows do. The album is the description line.
             if (!t.artist.isEmpty()) meta.setArtist(t.artist).setSubtitle(t.artist);
             else if (!t.album.isEmpty()) meta.setSubtitle(t.album);
+            // A video's artist is always the item's own, empty if none: Media3 fills a field the item
+            // leaves unset from the file's tags, and a film's file names its cast there (phone 387).
+            if (t.video && t.artist.isEmpty()) meta.setArtist("");
             if (!t.album.isEmpty()) meta.setAlbumTitle(t.album).setDescription(t.album);
             if (t.artUrl != null) meta.setArtworkUri(Uri.parse(t.artUrl));
             // The media id is the content id: it is what progress reports are keyed by.

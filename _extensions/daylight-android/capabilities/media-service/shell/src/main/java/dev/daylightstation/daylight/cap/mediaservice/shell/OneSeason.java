@@ -59,4 +59,23 @@ final class OneSeason {
     static String title(boolean only, String showTitle, String seasonTitle) {
         return only && showTitle != null && !showTitle.trim().isEmpty() ? showTitle.trim() : seasonTitle == null ? "" : seasonTitle;
     }
+
+    /**
+     * A season page opened by any route (a Continue card opens the episode's season with no word of its
+     * show): whether it stands for its show. Its show's page is kept as giving way to this season, or the
+     * show's about says it has one season. {@code showSeasons} 0 when not known.
+     */
+    static boolean standsForShow(String thisPage, String keptSeason, int showSeasons) {
+        if (thisPage == null || thisPage.isEmpty()) return false;
+        return thisPage.equals(keptSeason) || showSeasons == 1;
+    }
+
+    /** The art such a page shows: the show's (its portrait, else its art), else what the page had. */
+    static String showArt(org.json.JSONObject showAbout, String had) {
+        if (showAbout == null) return had == null ? "" : had;
+        String portrait = showAbout.optString("portrait", "");
+        if (!portrait.isEmpty()) return portrait;
+        String art = showAbout.optString("art", "");
+        return art.isEmpty() ? (had == null ? "" : had) : art;
+    }
 }

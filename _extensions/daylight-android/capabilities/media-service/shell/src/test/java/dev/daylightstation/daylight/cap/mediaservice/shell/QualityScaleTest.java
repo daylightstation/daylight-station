@@ -43,11 +43,20 @@ public class QualityScaleTest {
         assertEquals("audio only: the scale is dimmed and takes nothing", "audio", audio.stored());
     }
 
+    /** Phone 387: the state line never repeats the stop's own label. */
     @Test public void oneLineOfState() {
-        assertEquals("Auto — playing 1080p now", QualityScale.state(HowSheet.Quality.from("auto"), "1080"));
-        assertEquals("Auto", QualityScale.state(HowSheet.Quality.from("auto"), ""));
-        assertEquals("720p", QualityScale.state(HowSheet.Quality.from("720"), "1080"));
-        assertEquals("Audio only — no picture", QualityScale.state(HowSheet.Quality.from("audio"), "1080"));
+        List<String> stops = java.util.Arrays.asList("auto", "480", "720");
+        assertEquals("Auto · playing 480p now", QualityScale.state(HowSheet.Quality.from("auto"), "480", stops));
+        assertEquals("Auto · up to 720p", QualityScale.state(HowSheet.Quality.from("auto"), "", stops));
+        assertEquals("Stays at this quality", QualityScale.state(HowSheet.Quality.from("720"), "1080", stops));
+        assertEquals("No picture, sound only", QualityScale.state(HowSheet.Quality.from("audio"), "1080", stops));
+        String[] labels = QualityScale.labels(stops);
+        for (String live : new String[] { "", "480" }) {
+            for (String stored : new String[] { "auto", "480", "720", "audio" }) {
+                String said = QualityScale.state(HowSheet.Quality.from(stored), live, stops);
+                for (String l : labels) assertNotEquals(stored + " repeats " + l, l, said);
+            }
+        }
     }
 
     @Test public void oneControlNoSwitchNoSecondRow() throws Exception {

@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 /**
  * The one quality control (phone 376; its one row phone 387, QualityScale): a notched scale, Auto first then the
- * item's rungs low to high, each labelled under the track; one line of state under it ("Auto — playing 1080p now");
+ * item's rungs low to high, each labelled under the track; one line of state under it ("Auto · playing 1080p now");
  * Audio only as a chip ({@link #audioChip}) when the item offers it. No Auto switch, no second row. Used by the
  * playback options sheet and, in {@link #sheet}, by Now playing's Quality. A change is saved at once ({@code save},
  * the stored id: "auto", "720", "audio"). There is no other quality control.
@@ -48,7 +48,7 @@ final class QualityControl {
         Runnable paint = () -> {
             scale.setEnabled(!q.audioOnly);
             scale.show(QualityScale.index(stops, q));
-            state.setText(QualityScale.state(q, playing));
+            state.setText(QualityScale.state(q, playing, stops));
             if (audio[0] != null) audio[0].set(q.audioOnly);
         };
         Runnable saved = () -> { save.accept(q.stored()); paint.run(); };

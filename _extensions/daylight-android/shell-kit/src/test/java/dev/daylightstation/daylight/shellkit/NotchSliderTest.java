@@ -32,4 +32,14 @@ public class NotchSliderTest {
         assertEquals(0, NotchSlider.Rules.step(0, -1, 5));
         assertEquals(0, NotchSlider.Rules.step(-1, 1, 0));
     }
+
+    /** Phone 387: the end labels line up with the track's ends, inside the margin, never past them. */
+    @Test public void theEndLabelsStayOverTheTrack() {
+        int w = 1056, in = 36;   // a 1080 px sheet: the view 12 px in, its track 36 px further (48 px = 16 dp)
+        float auto = NotchSlider.Rules.labelX(in, 30, w, in);
+        assertEquals(in + 30, auto, 0.01);
+        float top = NotchSlider.Rules.labelX(w - in, 40, w, in);
+        assertEquals(w - in - 40, top, 0.01);
+        assertEquals(500, NotchSlider.Rules.labelX(500, 40, w, in), 0.01);
+    }
 }

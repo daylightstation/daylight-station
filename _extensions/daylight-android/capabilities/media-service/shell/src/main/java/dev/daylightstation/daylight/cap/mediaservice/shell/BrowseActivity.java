@@ -4087,6 +4087,7 @@ public final class BrowseActivity extends Activity {
                 // An answer cached before home's about stopped guessing watch state carries a false one: the row's word stands in.
                 if (video()) { about.remove("watched"); about.remove("resumeSec"); }
                 adoptName(about); fillHeader(); redrawRows();
+                learnOnlySeason(about);
             }
             catch (Exception ignored) { }
         }
@@ -4109,6 +4110,49 @@ public final class BrowseActivity extends Activity {
                 fillHeader();
                 // Book rows now know their year and progress: redrawn in place.
                 redrawRows();
+                learnOnlySeason(a);
+            });
+        });
+    }
+
+    /**
+     * A season page opened without its show's word (a Continue card, a link): when the show has this one
+     * season (OneSeason), the page stands for it as from every other route, titled by the show with the show's
+     * art (phone 387: Continue watching opened "Season 1"). Asked once, from the kept pair or the show's about.
+     */
+    private boolean seasonAsked;
+    private void learnOnlySeason(JSONObject a) {
+        if (onlySeason || seasonAsked || a == null || !"season".equals(kind) || !video() || !detail()) return;
+        final String showId = a.optString("showId", ""), show = a.optString("show", "").trim();
+        if (showId.isEmpty() || show.isEmpty() || parent == null) return;
+        seasonAsked = true;
+        final String showPage = ShowContext.page(showId);
+        final String kept = OneSeason.kept(prefs().getString(OneSeason.KEY + showPage, null), System.currentTimeMillis());
+        final String page = parent;
+        final String cachedShow = prefs().getString("about|" + showId, "");
+        io.execute(() -> {
+            JSONObject showAbout = null;
+            try { showAbout = cachedShow.isEmpty() ? null : new JSONObject(cachedShow); } catch (Exception ignored) { }
+            if (showAbout == null || !showAbout.has("seasons")) {
+                try { showAbout = new JSONObject(media.aboutVideo(showId, WAIT_MS)).optJSONObject("about"); }
+                catch (Exception unreachable) { Log.w(TAG, "show about failed: " + unreachable.getClass().getSimpleName()); }
+            }
+            JSONObject sa = showAbout;
+            int seasons = sa == null ? 0 : sa.optInt("seasons", 0);
+            main.post(() -> {
+                if (isFinishing() || onlySeason || !page.equals(parent) || !OneSeason.standsForShow(page, kept, seasons)) return;
+                if (sa != null) prefs().edit().putString("about|" + showId, sa.toString()).apply();
+                prefs().edit().putString(OneSeason.KEY + showPage, OneSeason.keep(page, System.currentTimeMillis())).apply();
+                onlySeason = true;
+                if (seasonOwnTitle.isEmpty()) seasonOwnTitle = title;
+                title = show;
+                subtitle = "";
+                art = OneSeason.showArt(sa, art);
+                setTitle(title);
+                if (barTitle != null) barTitle.setText(title);
+                Log.i(TAG, "browse.one-season learned season=" + page + " show=" + showPage);
+                fillHeader();
+                seasonButton();
             });
         });
     }

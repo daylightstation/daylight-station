@@ -3489,15 +3489,20 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             SeriesLine s = NodeItems.series(n);
             next = TitleInfo.upNext(s == null ? 0 : s.episode(), n.mediaMetadata.title == null ? "" : n.mediaMetadata.title.toString());
         }
-        infoBlock.bind(TitleInfo.of(aboutNow, detailFace == NowPlayingFrame.Face.EPISODE, descriptionFor, next));
-        infoBlock.fit(leftoverBelow.getHeight() - status.getLineHeight() - dp(NowPlayingFrame.GAP_BLOCK_BAR_DP) - dp(8));
+        // A film's poster: the about's, else the playing item's artwork (the browse page's thumbnail).
+        MediaItem now = c == null ? null : c.getCurrentMediaItem();
+        String artwork = now == null || now.mediaMetadata.artworkUri == null ? "" : now.mediaMetadata.artworkUri.toString();
+        infoBlock.bind(TitleInfo.of(aboutNow, detailFace == NowPlayingFrame.Face.EPISODE, descriptionFor, next, artwork));
+        // Measured after layout: no room yet means a second look once the leftover has its height (phone 387: 3 lines in 380 px).
+        if (leftoverBelow.getHeight() == 0) { leftoverBelow.post(() -> { if (leftoverBelow.getHeight() > 0) fitDescription(); }); return; }
+        infoBlock.fit(leftoverBelow.getHeight() - status.getLineHeight() - dp(NowPlayingFrame.GAP_BLOCK_BAR_DP));
         String url = infoBlock.posterUrl();
         if (!url.isEmpty() && !url.equals(posterAsked)) {
             posterAsked = url;
-            Bitmap seen = PlaylistArtwork.cached(url, 256);
+            Bitmap seen = PlaylistArtwork.cached(url, 512);
             if (seen != null) infoBlock.poster(url, seen);
             else detailIo.execute(() -> {
-                Bitmap b = PlaylistArtwork.load(url, 256);
+                Bitmap b = PlaylistArtwork.load(url, 512);
                 if (b != null) main.post(() -> { if (!isFinishing()) infoBlock.poster(url, b); });
             });
         }
@@ -8216,9 +8221,8 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             @Override public void playNext() { note("player.up-next"); skipNext(); }
             @Override public void openQueue() { note("player.up-next-queue"); setStage(Stage.QUEUE); }
         });
-        FrameLayout.LayoutParams infoLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
-        infoLp.topMargin = dp(8);
-        leftoverBelow.addView(infoBlock, infoLp);
+        // No gap of its own over it: the title block's spacing only (phone 387).
+        leftoverBelow.addView(infoBlock, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START));
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
