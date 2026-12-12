@@ -6,8 +6,8 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 final class SpeedSteps {
     private SpeedSteps() { }
 
-    /** The notches: 1× ("Normal"), 1.25×, 1.5×, 1.75×, 2×. */
-    static final float[] PRESETS = { 1f, 1.25f, 1.5f, 1.75f, 2f };
+    /** The notches: 0.5× to 3× (SpeedScale.STOPS, phone 386; 1× is "Normal"). */
+    static final float[] PRESETS = SpeedScale.STOPS;
 
     /** What the chosen speed is remembered for: a long item's book or series, or one video. */
     enum Scope { NONE, BOOK, VIDEO }

@@ -2649,10 +2649,15 @@ public final class BrowseActivity extends Activity {
 
         // Speed and Quality: the one speed control and the one quality control (SpeedControl, QualityControl), the
         // same as Now playing's.
-        LinearLayout speedRow = howRow("Speed", "");
+        // The full width (phone 386): "Speed" over the scale, not a left column that cut off its labels.
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.VERTICAL);
+        TextView speedLabel = t.text(this, "Speed", Type.BODY, t.ink, false);
+        speedLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
+        speedRow.addView(speedLabel, new LinearLayout.LayoutParams(-1, -2));
         SpeedControl speed = new SpeedControl(this, t, ps.rate(), r -> { ps.speed(r); split.bind(); });
-        speedRow.addView(speed.view, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP)));
+        speedRow.addView(speed.view, new LinearLayout.LayoutParams(-1, -2));
+        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP + dev.daylightstation.daylight.shellkit.NotchSlider.SCALE_DP - 24)));
 
         List<String> offered = leafQuality != null && leafQuality.choosable() ? leafQuality.options : java.util.Arrays.asList(PlaySettings.LADDER);
         QualityControl quality = new QualityControl(this, t, offered, ps.quality(), leafQuality == null ? "" : leafQuality.best,

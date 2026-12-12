@@ -383,10 +383,11 @@ final class ScreenRemote {
                 if (!TRANSPORT.matcher(action).matches()) throw new IllegalArgumentException("transport action");
                 body.put("action", action);
                 if (action.startsWith("seek")) body.put("value", finite(request, "value"));
-                // Playback speed: 0.5 to 2.0 in steps of 0.05 (the screen's own range); anything else is a bug here, not a request.
+                // Playback speed: 0.5 to 3 in steps of 0.05 (the phone's scale, SpeedScale; the screen takes 0.25 to 4 and home's
+                // settings 0.5 to 3); anything else is a bug here, not a request. Phone 386: this said 2.0.
                 if (action.equals("rate")) {
                     double rate = finite(request, "value");
-                    if (rate < 0.5 || rate > 2.0 || Math.abs(rate * 20 - Math.round(rate * 20)) > 1e-6) throw new IllegalArgumentException("rate");
+                    if (rate < 0.5 || rate > 3.0 || Math.abs(rate * 20 - Math.round(rate * 20)) > 1e-6) throw new IllegalArgumentException("rate");
                     body.put("value", rate);
                 }
                 path = "/transport";
