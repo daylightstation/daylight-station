@@ -16,6 +16,16 @@ import java.util.Locale;
  * "In this course": the episodes around this one, this one marked, then See all. Pure.
  */
 final class ItemPage {
+    /**
+     * A season page's description: the season's own, else its show's (phone 390: Silly Symphony's one season
+     * has no summary in Plex, its show has one). {@code show} is the show's about as already kept, or null.
+     */
+    static String summary(JSONObject about, JSONObject show) {
+        String own = about == null ? "" : about.optString("summary", "").trim();
+        if (!own.isEmpty() || show == null) return own;
+        return show.optString("summary", "").trim();
+    }
+
     private ItemPage() { }
 
     private static final String DOT = " · ";

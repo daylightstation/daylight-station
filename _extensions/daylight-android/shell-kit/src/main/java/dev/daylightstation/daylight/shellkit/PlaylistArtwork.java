@@ -197,10 +197,20 @@ public final class PlaylistArtwork {
         }
     }
 
-    /** A cover fetch that follows up to {@code hops} https redirects (a CDN's), never to http. */
+    /**
+     * A cover fetch that follows up to {@code hops} https redirects (a CDN's), never to http. A Plex image
+     * comes resized by the proxy (CoverUrl); the caches stay keyed by the item's own URL. When the resize is
+     * refused, the picture as it is (phone 390: every Silly Symphony episode's resized still answered 404
+     * while the plain one answered 200, and each row drew an empty box).
+     */
     private static byte[] fetchFollowing(String url, int hops) {
-        // A Plex image comes resized by the proxy (CoverUrl); the caches stay keyed by the item's own URL.
-        url = CoverUrl.sized(url);
+        String sized = CoverUrl.sized(url);
+        byte[] got = fetchOnce(sized, hops);
+        if (got == null && CoverUrl.unsizedAfter(sized, url)) got = fetchOnce(url, hops);
+        return got;
+    }
+
+    private static byte[] fetchOnce(String url, int hops) {
         String at = url;
         for (int i = 0; i <= hops; i++) {
             javax.net.ssl.HttpsURLConnection c = null;
