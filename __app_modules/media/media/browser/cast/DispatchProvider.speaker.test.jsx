@@ -1,7 +1,7 @@
 // A play sent to a playback-hub speaker (`speaker-<colour>`): the backend
 // answers once the hub takes it; the handle then reads "Starting on <name>…"
 // until the speaker's fleet snapshot reads playing, or "Didn't connect" after
-// 60 s. Never retried on its own. See speakerStart.js.
+// 120 s. Never retried on its own. See speakerStart.js.
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
@@ -64,14 +64,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('a play sent to a hub speaker', () => {
-  it('reads "Starting on <name>…" once the hub took it, then "Didn\'t connect" at 60 s, and is not retried', async () => {
+  it('reads "Starting on <name>…" once the hub took it, then "Didn\'t connect" at 120 s, and is not retried', async () => {
     DaylightAPI.mockResolvedValue({ ok: true, deviceId: 'speaker-grey', delivery: 'playback-hub' });
     mount();
     await send();
     expect(stateLine()).toBe('Starting on Test bulb…');
     expect(screen.getByTestId('screen-handle')).toHaveAttribute('data-status', 'starting');
 
-    await act(async () => { vi.advanceTimersByTime(59_000); });
+    await act(async () => { vi.advanceTimersByTime(119_000); });
     expect(stateLine()).toBe('Starting on Test bulb…');
 
     await act(async () => { vi.advanceTimersByTime(1_500); });
@@ -82,6 +82,18 @@ describe('a play sent to a hub speaker', () => {
 
     await act(async () => { vi.advanceTimersByTime(300_000); });
     expect(DaylightAPI).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the hub\'s connection progress on the Starting line, and drops it when the speaker plays', async () => {
+    DaylightAPI.mockResolvedValue({ ok: true, deviceId: 'speaker-grey', delivery: 'playback-hub' });
+    const store = mount();
+    await send();
+    act(() => store.receive({ deviceId: 'speaker-grey', snapshot: { state: 'idle', link: { code: 'absent', detail: 'reconnecting — 1 try failed, next in 12 s' } } }));
+    expect(stateLine()).toBe('Starting on Test bulb… connecting, try 2 (next in 12 s)');
+    act(() => store.receive({ deviceId: 'speaker-grey', snapshot: { state: 'idle', link: { code: 'idle', detail: '' } } }));
+    expect(stateLine()).toBe('Starting on Test bulb… connected, starting the music');
+    act(() => store.receive({ deviceId: 'speaker-grey', snapshot: { state: 'playing', currentItem: { contentId: 'plex:200002', title: 'A track' } } }));
+    expect(stateLine()).not.toMatch(/Starting|connect/);
   });
 
   it('a playing snapshot clears "Starting on…": the handle shows the speaker playing', async () => {
@@ -103,7 +115,7 @@ describe('a play sent to a hub speaker', () => {
     DaylightAPI.mockResolvedValue({ ok: true, deviceId: 'speaker-grey', delivery: 'playback-hub' });
     const store = mount();
     await send();
-    await act(async () => { vi.advanceTimersByTime(61_000); });
+    await act(async () => { vi.advanceTimersByTime(121_000); });
     expect(stateLine()).toBe("Didn't connect");
     act(() => store.receive({ deviceId: 'speaker-grey', snapshot: { state: 'playing', currentItem: { contentId: 'plex:200002' } } }));
     expect(screen.getByTestId('screen-handle')).toHaveAttribute('data-status', 'playing');
@@ -145,7 +157,7 @@ describe('a play sent to a hub speaker', () => {
     );
     await send();
     expect(screen.getByText('Starting on Test bulb…')).toBeInTheDocument();
-    await act(async () => { vi.advanceTimersByTime(61_000); });
+    await act(async () => { vi.advanceTimersByTime(121_000); });
     expect(screen.getByText("Didn't connect")).toBeInTheDocument();
   });
 

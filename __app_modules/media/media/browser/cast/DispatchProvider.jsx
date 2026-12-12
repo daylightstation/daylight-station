@@ -456,7 +456,7 @@ export function DispatchProvider({ children }) {
   // A start on a playback-hub speaker has no watchdog step: the backend
   // answers once the hub takes the play. It reads "Starting on <name>…" until
   // the speaker's own snapshot reads playing, and "Didn't connect" if it does
-  // not within 60 s (speakerStart.js). Never retried here.
+  // not within 120 s (speakerStart.js). Never retried here.
   const reconcileSpeakers = useCallback(() => {
     const nowMs = Date.now();
     for (const record of recordsRef.current.values()) {

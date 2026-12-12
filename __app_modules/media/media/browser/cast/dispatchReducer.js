@@ -131,7 +131,7 @@ function update(state, attemptId, patch, { targetId } = {}) {
   if (targetId != null && prev.targetId !== targetId) return state;
   const next = new Map(state.byId);
   let record = holdPhase(prev, withPhase({ ...prev, ...patch(prev), updatedAt: now() }));
-  // When it entered `sent` (a speaker start's 60 s count starts here), once.
+  // When it entered `sent` (a speaker start's 120 s count starts here), once.
   if (record.phase === 'sent' && prev.phase !== 'sent' && !record.sentAt) record = { ...record, sentAt: record.updatedAt };
   next.set(attemptId, record);
   if (record.phase === 'unconfirmed' && prev.phase !== 'unconfirmed') supersedeUnconfirmed(next, record);

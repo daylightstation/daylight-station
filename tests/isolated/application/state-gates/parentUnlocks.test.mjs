@@ -277,6 +277,14 @@ describe('parent-locked areas through a real State Gates module and the installe
     r.gates.dispose();
   });
 
+  it('a kiosk that may not raise the card is told so, not that the phone is unreachable', async () => {
+    const r = await rig();
+    r.phone.raise.mockResolvedValueOnce({ ok: false, code: 'REQUESTER_NOT_ALLOWED' });
+    const asked = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(asked.body).toMatchObject({ ok: false, reason: 'not-allowed' });
+    r.gates.dispose();
+  });
+
   it('wrong codes notify no phone until they start a lockout; then one ask per parent per kiosk', async () => {
     const r = await rig();
     for (let i = 0; i < 2; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });

@@ -3,12 +3,12 @@
 // The backend sends a speaker's load as the hub's play command and answers
 // as soon as the hub takes it (HubSpeakerLoad.mjs): there is no screen to
 // report the play, so no `playback` watchdog step follows. A speaker that is
-// off can take 12–60 s to page, switch its light on and cache, so the Media
+// off can take 12–60 s to page (more after a missed first try), switch its light on and cache, so the Media
 // app follows the speaker's own fleet snapshot (HubFleetBridge) instead:
 //
 //   sent, not yet playing          → "Starting on <name>…"
 //   the snapshot reads playing     → confirmed (the handle shows its session)
-//   60 s after the send, not playing → "Didn't connect" (never retried here;
+//   120 s after the send, not playing → "Didn't connect" (never retried here;
 //                                     Retry is the person's)
 //   playing after that             → confirmed after all
 //
@@ -17,7 +17,7 @@ import { outcomePhase } from './dispatchReducer.js';
 import { HUB_SPEAKER_ID_PREFIX } from '../../../../../shared/contracts/media/hubSpeaker.mjs';
 
 export { HUB_SPEAKER_ID_PREFIX };
-export const SPEAKER_CONNECT_TIMEOUT_MS = 60_000;
+export const SPEAKER_CONNECT_TIMEOUT_MS = 120_000; // a cold bulb took 44 s on 2026-12-11; the old 60 s left no room for a retry or two
 export const SPEAKER_DID_NOT_CONNECT = 'speaker-did-not-connect';
 export const SPEAKER_REPORTED_PLAYING = 'speaker-reported-playing';
 
@@ -68,4 +68,21 @@ export function speakerStartResolution(record, entry, nowMs) {
   }
   if (phase === 'unconfirmed' && record.reason === SPEAKER_DID_NOT_CONNECT && readsPlaying(entry)) return 'confirmed';
   return null;
+}
+
+/**
+ * What the hub says it is doing while a speaker is not yet playing, in a few
+ * words for the "Starting on <name>…" line: the try it is on, and when the next
+ * comes. Null when there is nothing worth adding. The words come from the hub's
+ * own link status (`snapshot.link`), never guessed here.
+ */
+export function speakerLinkStep(snapshot) {
+  const link = snapshot?.link;
+  if (!link) return null;
+  if (link.code === 'idle') return 'connected, starting the music';
+  if (link.code !== 'absent') return null;
+  const failed = /(\d+) tr(?:y|ies) failed/.exec(link.detail ?? '');
+  if (!failed) return 'connecting…';
+  const next = /next in (\d+) s/.exec(link.detail ?? '');
+  return `connecting, try ${Number(failed[1]) + 1}${next ? ` (next in ${next[1]} s)` : ''}`;
 }

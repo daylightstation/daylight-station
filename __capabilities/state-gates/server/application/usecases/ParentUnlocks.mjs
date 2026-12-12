@@ -412,6 +412,8 @@ export class ParentUnlocks {
       this.#log('warn', 'phone-raise-refused', { householdId, approverId, deviceId, code });
       if (code === 'ALREADY_OPEN') return { ok: false, reason: 'already-open' };
       if (code === 'LIMIT_REACHED') return { ok: false, reason: 'limit' };
+      // This screen is not on the card type's requester list: say so. It is a permission, not a phone that cannot be reached.
+      if (code === 'REQUESTER_NOT_ALLOWED' || code === 'SUBJECT_NOT_ALLOWED') return { ok: false, reason: 'not-allowed' };
       throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
     }
     this.#requests.set(raised.requestId, {

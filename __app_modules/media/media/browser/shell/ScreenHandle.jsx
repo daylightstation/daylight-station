@@ -47,7 +47,7 @@ import { UndoAction } from "../cast/DispatchProgressTray.jsx";
 import { useNav } from "./NavProvider.jsx";
 import { presentTitle } from "../browse/tilePresentation.js";
 import { pickHandleScreen, pickHandlePlay, handlePlayView } from "./screenHandleModel.js";
-import { isHubSpeaker, SPEAKER_DID_NOT_CONNECT } from "../cast/speakerStart.js";
+import { isHubSpeaker, speakerLinkStep, SPEAKER_DID_NOT_CONNECT } from "../cast/speakerStart.js";
 import { playbackStateLabel } from "./stateCopy.js";
 import { handleStops, handleSuppressed, useHandleStops } from "./handleStop.js";
 import mediaLog from "../logging/mediaLog.js";
@@ -228,7 +228,7 @@ function PlayBar({ record }) {
   const hubSpeaker = isHubSpeaker(deviceId, device);
   if (view.status === 'starting') {
     const last = record.steps?.[record.steps.length - 1];
-    const step = last && !hubSpeaker ? friendlyStepLabel(last.step, deviceKind(device)) : null;
+    const step = hubSpeaker ? speakerLinkStep(snapshot) : (last ? friendlyStepLabel(last.step, deviceKind(device)) : null);
     return (
       <Bar deviceId={deviceId} status="starting" title={title} name={name} onOpen={open}
         stateLine={`Starting on ${name}…${step ? ` ${step}` : ''}`}

@@ -30,7 +30,7 @@ import { rankScreens, SCREEN_TOP_N } from "../fleet/screenRanking.js";
 import { canPlayOn } from "../habits/playDestination.js";
 import { itemKind } from "../habits/mediaHabits.js";
 import { usePlayDestination } from "../habits/usePlayDestination.js";
-import { isHubSpeaker, SPEAKER_DID_NOT_CONNECT } from "./speakerStart.js";
+import { isHubSpeaker, SPEAKER_CONNECT_TIMEOUT_MS, SPEAKER_DID_NOT_CONNECT } from "./speakerStart.js";
 import "./Cast.scss";
 
 // Confirmed playback lingers long enough to be seen, then clears.
@@ -393,7 +393,8 @@ function TrayRow({ d, retry, removeDispatch, sendElsewhere, recordLocal, stopAtt
     if (isLocal && (phase === 'confirmed' || (phase === 'running' && !awaitingConfirmation))) {
       ms = Math.max(LOCAL_LINGER_MS, d.undo ? d.undo.expiresAt - Date.now() : 0);
     } else if (!isLocal && phase === 'confirmed') ms = Math.max(CONFIRMED_LINGER_MS, d.undo ? d.undo.expiresAt - Date.now() : 0);
-    else if (!isLocal && phase === 'sent') ms = SENT_RESOLUTION_TIMEOUT_MS;
+    // A speaker start is resolved by the speaker's own deadline ("Didn't connect"), so its row must outlive it.
+    else if (!isLocal && phase === 'sent') ms = isHubSpeaker(d.targetId ?? d.deviceId) ? SPEAKER_CONNECT_TIMEOUT_MS + 30_000 : SENT_RESOLUTION_TIMEOUT_MS;
     // Start over (PLAY.4a) must stay reachable long enough to be tapped.
     if (ms != null && d.startOver === true && phase !== 'sent') ms = Math.max(ms, START_OVER_LINGER_MS);
     if (ms == null) return undefined;

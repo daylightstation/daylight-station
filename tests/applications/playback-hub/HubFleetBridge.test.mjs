@@ -100,6 +100,23 @@ const idleLane = (color = 'white') => statusFromFixture({
 describe('mapLaneToSnapshot', () => {
   const nowIso = '2026-07-14T12:00:00.000Z';
 
+  it('carries the hub\'s own connection words on an idle speaker, so a cast can show its tries', () => {
+    const lane = statusFromFixture({
+      slot: 5, color: 'white', bt_connected: false, paused: false, now_playing: null, volume: null,
+      playlist_pos: null, playlist_count: null, armed_source: null,
+      status: 'Speaker off or out of range', status_code: 'absent',
+      status_detail: 'reconnecting — 2 tries failed, next in 8 s',
+    });
+    const { snapshot } = mapLaneToSnapshot(lane, nowIso);
+    expect(snapshot.state).toBe('idle');
+    expect(snapshot.link).toEqual({ code: 'absent', detail: 'reconnecting — 2 tries failed, next in 8 s' });
+  });
+
+  it('says nothing about a link while the speaker plays', () => {
+    const { snapshot } = mapLaneToSnapshot(playingLane('red'), nowIso);
+    expect(snapshot.link).toBeUndefined();
+  });
+
   it('maps a playing lane to a valid playing SessionSnapshot', () => {
     const { deviceId, snapshot } = mapLaneToSnapshot(playingLane('red'), nowIso);
     expect(deviceId).toBe('speaker-red');
@@ -212,6 +229,27 @@ describe('HubFleetBridge', () => {
 
     expect(bus.broadcasts).toHaveLength(1);
     expect(bus.broadcasts[0].payload.reason).toBe('initial');
+  });
+
+  it('publishes a new connection try on an idle speaker, not the countdown ticking', () => {
+    const waiting = (detail) => statusFromFixture({
+      slot: 5, color: 'white', bt_connected: false, paused: false, now_playing: null, volume: null,
+      playlist_pos: null, playlist_count: null, armed_source: null,
+      status: 'Speaker off or out of range', status_code: 'absent', status_detail: detail,
+    });
+    bridge.start();
+    for (const detail of [
+      'reconnecting — 1 try failed, next in 12 s',
+      'reconnecting — 1 try failed, next in 8 s',
+      'reconnecting — 1 try failed, next in 4 s',
+      'reconnecting — 2 tries failed, next in 12 s',
+    ]) {
+      bus.emitStatus([waiting(detail)]);
+      clock.advance(3000);
+    }
+    const tries = bus.broadcasts.map((b) => b.payload.snapshot.link.detail);
+    expect(tries).toHaveLength(2);
+    expect(tries[1]).toMatch(/2 tries failed/);
   });
 
   it('publishes reason "change" when the lane state changes', () => {

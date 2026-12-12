@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isHubSpeaker, speakerStartResolution, speakerStartDueAt, SPEAKER_CONNECT_TIMEOUT_MS } from './speakerStart.js';
+import { isHubSpeaker, speakerStartResolution, speakerStartDueAt, speakerLinkStep, SPEAKER_CONNECT_TIMEOUT_MS } from './speakerStart.js';
 
 const T0 = Date.parse('2026-12-01T12:00:00.000Z');
 const sent = (over = {}) => ({
@@ -19,7 +19,7 @@ describe('isHubSpeaker', () => {
 });
 
 describe('speakerStartResolution', () => {
-  it('waits while the speaker does not read playing, inside 60 s', () => {
+  it('waits while the speaker does not read playing, inside 120 s', () => {
     expect(speakerStartResolution(sent(), null, T0 + SPEAKER_CONNECT_TIMEOUT_MS - 1)).toBeNull();
     expect(speakerStartResolution(sent(), { snapshot: { state: 'idle' } }, T0 + 1000)).toBeNull();
   });
@@ -28,7 +28,7 @@ describe('speakerStartResolution', () => {
     expect(speakerStartResolution(sent(), playing, T0 + 5000)).toBe('confirmed');
   });
 
-  it('times out at 60 s without playing', () => {
+  it('times out at 120 s without playing', () => {
     expect(speakerStartResolution(sent(), null, T0 + SPEAKER_CONNECT_TIMEOUT_MS)).toBe('timeout');
   });
 
@@ -58,9 +58,28 @@ describe('speakerStartDueAt', () => {
     expect(speakerStartDueAt(sent({ updatedAt: new Date(T0 + 50_000).toISOString() }))).toBe(T0 + SPEAKER_CONNECT_TIMEOUT_MS);
   });
 
-  it('is 60 s after the hub took the play, for a speaker start still waiting', () => {
+  it('is 120 s after the hub took the play, for a speaker start still waiting', () => {
     expect(speakerStartDueAt(sent())).toBe(T0 + SPEAKER_CONNECT_TIMEOUT_MS);
     expect(speakerStartDueAt(sent({ phase: 'confirmed', outcome: 'confirmed' }))).toBeNull();
     expect(speakerStartDueAt(sent({ targetId: 'office-tv' }))).toBeNull();
+  });
+});
+
+describe('speakerLinkStep: what the hub says it is doing while a speaker connects', () => {
+  const link = (code, detail) => ({ link: { code, detail } });
+  it('names the try the hub is on, and when the next one comes', () => {
+    expect(speakerLinkStep(link('absent', 'reconnecting — 2 tries failed, next in 8 s'))).toBe('connecting, try 3 (next in 8 s)');
+    expect(speakerLinkStep(link('absent', 'reconnecting — 1 try failed, next in 12 s'))).toBe('connecting, try 2 (next in 12 s)');
+  });
+  it('a first try has not failed yet', () => {
+    expect(speakerLinkStep(link('absent', 'reconnecting'))).toBe('connecting…');
+  });
+  it('connected but not yet playing says so', () => {
+    expect(speakerLinkStep(link('idle', 'player not running — press Fix'))).toBe('connected, starting the music');
+  });
+  it('says nothing without a link or for a playing speaker', () => {
+    expect(speakerLinkStep(null)).toBeNull();
+    expect(speakerLinkStep({ state: 'playing' })).toBeNull();
+    expect(speakerLinkStep(link('unpaired', 'press Fix'))).toBeNull();
   });
 });

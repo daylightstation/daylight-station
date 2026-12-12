@@ -170,11 +170,18 @@ export function mapLaneToSnapshot(lane, nowIso, hubQueue = null) {
     ? Math.min(100, Math.max(0, Math.round(rawVolume)))
     : 50;
 
+  // While a speaker is not playing, the hub's own words for its link ("reconnecting
+  // — 2 tries failed, next in 8 s"), so a cast waiting on it can show its progress.
+  const link = state === 'idle' && nonEmpty(lane.status_code)
+    ? { code: lane.status_code, detail: nonEmpty(lane.status_detail) ? lane.status_detail : '' }
+    : null;
+
   return {
     deviceId,
     snapshot: {
       sessionId: `playback-hub-${color}`,
       state,
+      ...(link ? { link } : {}),
       currentItem,
       position,
       queue: queueSnapshot,
@@ -332,6 +339,8 @@ export class HubFleetBridge {
       currentItem: snapshot.currentItem,
       queue: snapshot.queue,
       config: snapshot.config,
+      // A new try is a change; the countdown inside the words ticks every poll and is not.
+      link: snapshot.link ? { code: snapshot.link.code, detail: snapshot.link.detail.replace(/next in \d+ s/, '') } : null,
     });
 
     const prev = this.#lanes.get(deviceId);

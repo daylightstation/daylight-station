@@ -33,6 +33,7 @@ function phoneMessage(reason) {
     'no-phone': 'That parent has no phone for piano unlocks. Enter the code.',
     'already-open': 'That phone was asked already. Check it.',
     limit: 'Too many phone asks today. Enter the code.',
+    'not-allowed': "This screen can't ask a phone. Enter the code.",
     refused: 'Not approved on the phone. Try again.',
     expired: 'No answer from the phone. Try again.',
     'just-asked': 'A phone was asked a moment ago. Try again in a few seconds.',
