@@ -28,10 +28,12 @@ import androidx.media3.session.MediaController;
 import java.util.Locale;
 
 /**
- * Video fullscreen: an edge-to-edge black window with the picture placed by {@link VideoFit}
- * (Fit by default, pinch for Fill) and light controls over it: a top and a bottom scrim only,
- * back / title / settings on top, back 10 / play / forward 10 in the middle, the seek bar at the
- * bottom. Double-tap a side to step 10 s, tap to show or hide the controls, swipe down to leave.
+ * Video fullscreen: an edge-to-edge black window, under the cutout too, with the picture placed by
+ * {@link VideoFit} (Fit, Fill or Original: the scale button cycles them, a pinch out fills and in fits,
+ * kept per collection) and light controls over it: a top and a bottom scrim only, back / title / scale /
+ * settings on top, back 10 / play / forward 10 in the middle, the seek bar at the bottom. Double-tap a
+ * side to step 10 s, tap to show or hide the controls, swipe down to leave; where the picture is cropped,
+ * a drag pans it (past the touch slop: a tap stays a tap).
  * The rules are pure (VideoFit, OverlayTimer, DoubleTapSeek); this class is the views.
  */
 final class FullscreenLayer extends FrameLayout {
@@ -43,7 +45,9 @@ final class FullscreenLayer extends FrameLayout {
         void openTargets();
         boolean touchExploration();
         boolean sheetOpen();
-        void note(String event, String key, Object value);
+        void note(String event, Object... kv);
+        /** "Remembered for this show": the speed and quality wording for where a choice is kept. */
+        String scopeWords();
         /** The quality badge's words ("" for none): QualityBadge. */
         String qualityBadge();
         /** The badge was tapped: the Quality sheet. */
@@ -72,11 +76,16 @@ final class FullscreenLayer extends FrameLayout {
     private TimeLabels labels;
     private LinearLayout bottomBox;
     private VideoFit.Mode fit = VideoFit.Mode.FIT;
-    private VideoFit.Insets cutout = new VideoFit.Insets(0, 0, 0, 0);
+    /** The cutout's safe insets: the controls keep clear of it; the picture does not need to. */
+    private int cutLeft, cutTop, cutRight, cutBottom;
+    /** The pan from centre, px (this item only, never kept); reset on a mode change, a new item or a new window. */
+    private int panX, panY;
+    private int laidW, laidH;
+    private final ImageButton scaleButton;
     private int vw, vh, rotation;
     private float par = 1f;
     private boolean scrubbing;
-    private String key = "library";
+    private String scope = "";
     private String itemId = "";
     private long tapFrom = -1;
     private long tapDurationAtStart;
@@ -131,6 +140,9 @@ final class FullscreenLayer extends FrameLayout {
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         target = button(R.drawable.daylight_np_cast, "Play on", host::openTargets);
         settings = button(R.drawable.daylight_np_more, "Settings: quality, speed", host::openSettings);
+        scaleButton = button(R.drawable.daylight_np_scale_fit, "", () -> setMode(VideoFit.next(fit), "button"));
+        top.addView(scaleButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        paintScaleButton();
         top.addView(target, new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
@@ -223,8 +235,8 @@ final class FullscreenLayer extends FrameLayout {
         setOnApplyWindowInsetsListener((v, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
                 android.view.DisplayCutout dc = insets.getDisplayCutout();
-                cutout = new VideoFit.Insets(dc.getSafeInsetLeft(), dc.getSafeInsetTop(), dc.getSafeInsetRight(), dc.getSafeInsetBottom());
-            } else cutout = new VideoFit.Insets(0, 0, 0, 0);
+                cutLeft = dc.getSafeInsetLeft(); cutTop = dc.getSafeInsetTop(); cutRight = dc.getSafeInsetRight(); cutBottom = dc.getSafeInsetBottom();
+            } else { cutLeft = 0; cutTop = 0; cutRight = 0; cutBottom = 0; }
             applyInsets();
             layoutPicture();
             return insets;
@@ -236,6 +248,13 @@ final class FullscreenLayer extends FrameLayout {
 
     /** The surface of the player moves in here for the time fullscreen lasts. */
     void adopt(View surface, View spinner) {
+        // The portrait frame cropped this surface by its clip bounds and may have scaled it (phone 390: the
+        // newsreel stayed 360 dp wide, pinned top left): here the picture's box alone sizes it.
+        if (android.os.Build.VERSION.SDK_INT >= 18) surface.setClipBounds(null);
+        surface.animate().cancel();
+        surface.setScaleX(1f); surface.setScaleY(1f);
+        surface.setTranslationX(0f); surface.setTranslationY(0f);
+        panX = 0; panY = 0;
         picture.removeAllViews();
         picture.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         picture.addView(spinner, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
@@ -253,17 +272,19 @@ final class FullscreenLayer extends FrameLayout {
         }
     }
 
-    /** The item changed: its words and the remembered zoom for its kind. */
-    void setItem(String contentId, String name, String sub) {
+    /** The item changed: its words, and the scale kept for its collection ({@code scope}, Autoplay.keyOf). */
+    void setItem(String contentId, String name, String sub, String scope) {
         title.setText(name == null ? "" : name);
         subtitle.setText(sub == null ? "" : sub);
         subtitle.setVisibility(sub == null || sub.isEmpty() ? GONE : VISIBLE);
         if (!contentId.equals(itemId)) {
             itemId = contentId;
-            key = VideoFit.prefKey(contentId);
+            this.scope = scope == null ? "" : scope;
             String saved;
-            try { saved = prefs.getString("fit." + key, "FIT"); } catch (RuntimeException e) { saved = "FIT"; }
-            fit = "FILL".equals(saved) ? VideoFit.Mode.FILL : VideoFit.Mode.FIT;
+            try { saved = prefs.getString(VideoFit.prefKey(this.scope), null); } catch (RuntimeException e) { saved = null; }
+            fit = VideoFit.parse(saved);
+            panX = 0; panY = 0;
+            paintScaleButton();
             layoutPicture();
         }
     }
@@ -274,6 +295,7 @@ final class FullscreenLayer extends FrameLayout {
         float p = size.pixelWidthHeightRatio;
         if (w == vw && h == vh && r == rotation && p == par) return;
         vw = w; vh = h; rotation = r; par = p;
+        panX = 0; panY = 0;
         layoutPicture();
     }
 
@@ -305,21 +327,26 @@ final class FullscreenLayer extends FrameLayout {
 
     private void applyInsets() {
         int pad = dp(8);
-        top.setPadding(cutout.left + pad, Math.max(cutout.top, dp(4)), cutout.right + pad, 0);
-        bottomRow.setPadding(cutout.left + pad, 0, cutout.right + pad, Math.max(cutout.bottom, dp(6)));
+        top.setPadding(cutLeft + pad, Math.max(cutTop, dp(4)), cutRight + pad, 0);
+        bottomRow.setPadding(cutLeft + pad, 0, cutRight + pad, Math.max(cutBottom, dp(6)));
     }
 
-    /** Recomputes the picture's box from the window, the cutout and the decoded size (every size, rotation, fold or PiP-exit change). */
+    /**
+     * Recomputes the picture's box from the whole window (the cutout side too: the picture is centred in the
+     * screen, the hole is over black) and the decoded size, then the pan (every size, rotation, fold or PiP-exit
+     * change). The one sizing path in fullscreen: the surface fills this box.
+     */
     private void layoutPicture() {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        VideoFit.Box b = VideoFit.place(fit, w, h, cutout, vw, vh, par, rotation);
+        if (w != laidW || h != laidH) { laidW = w; laidH = h; panX = 0; panY = 0; }
+        VideoFit.Box b = VideoFit.pan(VideoFit.place(fit, w, h, vw, vh, par, rotation), w, h, panX, panY);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) picture.getLayoutParams();
         if (lp.width != b.width || lp.height != b.height || lp.leftMargin != b.left || lp.topMargin != b.top) {
             lp.width = b.width; lp.height = b.height; lp.leftMargin = b.left; lp.topMargin = b.top;
             lp.gravity = Gravity.TOP | Gravity.START;
             picture.setLayoutParams(lp);
-            host.note("player.fullscreen-fit", "box", b.width + "x" + b.height + "@" + b.left + "," + b.top + " " + fit);
+            if (!panning) host.note("player.fullscreen-fit", "box", b + " " + fit);
         }
     }
 
@@ -396,15 +423,7 @@ final class FullscreenLayer extends FrameLayout {
             @Override public boolean onScale(ScaleGestureDetector d) { total *= d.getScaleFactor(); return true; }
             @Override public void onScaleEnd(ScaleGestureDetector d) {
                 VideoFit.Mode next = VideoFit.afterPinch(fit, total);
-                if (next == fit) return;
-                fit = next;
-                try { prefs.edit().putString("fit." + key, fit.name()).apply(); } catch (RuntimeException ignored) { }
-                host.note("player.fullscreen-zoom", "mode", fit.name().toLowerCase(Locale.ROOT));
-                layoutPicture();
-                chip.setText(VideoFit.chip(fit));
-                chip.setVisibility(VISIBLE);
-                main.removeCallbacks(clearChip);
-                main.postDelayed(clearChip, 1000);
+                if (next != fit) setMode(next, "pinch");
             }
         });
         GestureDetector gestures = new GestureDetector(getContext(), new GestureDetector.SimpleOnGestureListener() {
@@ -438,20 +457,89 @@ final class FullscreenLayer extends FrameLayout {
                 main.postDelayed(clearTapLabel, 700);
                 return true;
             }
+            @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                // Past the touch slop: a drag. It pans a cropped axis 1:1 and never toggles the controls or seeks.
+                return panBy(Math.round(-dx), Math.round(-dy));
+            }
             @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
                 if (a == null || b == null) return false;
+                if (dragPanned) return true;   // a pan's flick is not a swipe down to leave
                 float dy = b.getY() - a.getY(), dx = b.getX() - a.getX();
                 if (dy > dp(96) && Math.abs(dy) > Math.abs(dx) * 1.5f && vy > 800) { host.exit(); return true; }
                 return false;
             }
         });
         touch.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { dragPanned = false; dragX = 0; dragY = 0; }
             scale.onTouchEvent(e);
             if (!scale.isInProgress()) gestures.onTouchEvent(e);
+            int a = e.getActionMasked();
+            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && dragPanned) {
+                panning = false;
+                host.note("player.pan", "dx", dragX, "dy", dragY);
+                layoutPicture();
+            }
             return true;
         });
         // TalkBack: the controls stay and every gesture has a button.
         touch.setAccessibilityDelegate(new View.AccessibilityDelegate() { });
+    }
+
+    /** This drag moved the picture; how far it moved it (the clamp's say), px; a layout mid-drag is not logged. */
+    private boolean dragPanned, panning;
+    private int dragX, dragY;
+
+    /** A drag step: pans the axes that are cropped, clamped at the picture's edges. False when nothing is cropped. */
+    private boolean panBy(int dx, int dy) {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return false;
+        VideoFit.Box centred = VideoFit.place(fit, w, h, vw, vh, par, rotation);
+        boolean[] cut = VideoFit.cropped(centred, w, h);
+        if (!cut[0] && !cut[1]) return false;
+        VideoFit.Box before = VideoFit.pan(centred, w, h, panX, panY);
+        int[] off = VideoFit.offset(centred, VideoFit.pan(centred, w, h, panX + (cut[0] ? dx : 0), panY + (cut[1] ? dy : 0)));
+        dragX += off[0] - (before.left - centred.left);
+        dragY += off[1] - (before.top - centred.top);
+        panX = off[0]; panY = off[1];
+        dragPanned = true;
+        panning = true;
+        layoutPicture();
+        return true;
+    }
+
+    /** A new scale: kept for the collection, the pan back to centre, its name shown for a second. */
+    private void setMode(VideoFit.Mode next, String from) {
+        if (next == fit) return;
+        fit = next;
+        panX = 0; panY = 0;
+        try { prefs.edit().putString(VideoFit.prefKey(scope), fit.name()).apply(); } catch (RuntimeException ignored) { }
+        host.note("player.scale", "mode", fit.name().toLowerCase(Locale.ROOT), "scope", scope, "from", from);
+        paintScaleButton();
+        layoutPicture();
+        String words = host.scopeWords();
+        chip.setText(VideoFit.name(fit) + (words == null || words.isEmpty() ? "" : "\n" + words));
+        chip.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(fit), 0, 0, 0);
+        chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
+        chip.setCompoundDrawablePadding(dp(8));
+        chip.setSingleLine(false);
+        chip.setVisibility(VISIBLE);
+        main.removeCallbacks(clearChip);
+        main.postDelayed(clearChip, 1000);
+        timer.touch(SystemClock.elapsedRealtime());
+    }
+
+    private static int icon(VideoFit.Mode m) {
+        switch (m) {
+            case FILL: return R.drawable.daylight_np_scale_fill;
+            case ORIGINAL: return R.drawable.daylight_np_scale_original;
+            default: return R.drawable.daylight_np_scale_fit;
+        }
+    }
+
+    private void paintScaleButton() {
+        if (scaleButton == null) return;
+        scaleButton.setImageResource(icon(fit));
+        scaleButton.setContentDescription("Scale: " + VideoFit.name(fit) + ". Change scale");
     }
 
     /** Small dim time labels under the seek bar at round times (TimeScale.restLabels), drawn at the bar's own x range. */

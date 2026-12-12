@@ -322,6 +322,30 @@ way. Now playing's and a browse page's roots are padded by whatever part of them
 navigation bar (`NavClearance`), so a bottom row or a mini bar ends at or above the screen's height
 less the bar's inset.
 
+### Full-screen video: the window, the scale and the pan (`FullscreenLayer`, `VideoFit`, `FullscreenWindow`)
+
+Phone 390: a 4:3 newsreel in landscape full screen stayed at its portrait size (about 860 x 608 px),
+off centre, with a 103 px strip of the theme's green down the cutout side. The fit box was right;
+the surface still carried the portrait frame's clip bounds (`AspectFrame` crops the picture by them,
+and stopped laying the surface once it moved to the layer). `FullscreenLayer.adopt` now clears the
+clip, scale and translation, so the layer's box is the only size the surface has.
+
+- **The window.** Full screen draws under the cutout on every edge, its content laid out over the
+  bars' places, on a black window background (`FullscreenWindow.apply`); leaving restores all three.
+  The picture is centred in the whole screen; the controls alone keep clear of the cutout.
+- **Scale.** Fit (the default: the whole picture, bars beside it), Fill (covers, the overflow
+  cropped) and Original (the video's own pixels, 1:1 and centred: cropped when larger than the
+  screen, bars all round when smaller). Never a stretch. The button at the top, left of the
+  targets, shows the mode's icon and cycles Fit, Fill, Original; each change shows the icon, its
+  name and "Remembered for this show" for a second. A pinch out goes to Fill, in to Fit. Kept per
+  collection or show (the play-through scope, `Autoplay.keyOf`). Logged as
+  `player.scale {mode, scope, from: button|pinch}`.
+- **Pan.** Where the picture is cropped, a one-finger drag moves it 1:1, clamped so no black shows
+  past an edge; an axis with nothing cropped does not move. Past the touch slop a touch is a drag
+  and neither shows the controls nor seeks; a tap still toggles them and a double tap still steps
+  10 s. The pan is this item's only: it goes back to centre on a mode change, a new item or a new
+  window size (a rotation). Logged once per drag as `player.pan {dx, dy}`.
+
 ### Descriptions (`Descriptions.clean`)
 
 A description shown in a row or in the info block has the channel's promotion taken out (phone 387:

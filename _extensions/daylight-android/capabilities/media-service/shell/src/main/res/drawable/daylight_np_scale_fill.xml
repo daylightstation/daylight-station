@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scale: Fill. The picture runs out past the screen's frame on every side. Tinted in code. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M5,7h14v10H5z" />
+    <path android:fillColor="#FF000000" android:pathData="M2,3h5v2H4v3H2V3zM17,3h5v5h-2V5h-3V3zM2,16h2v3h3v2H2v-5zM20,16h2v5h-5v-2h3v-3z" />
+</vector>

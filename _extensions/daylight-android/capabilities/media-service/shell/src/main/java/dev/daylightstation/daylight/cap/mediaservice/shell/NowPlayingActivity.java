@@ -2262,16 +2262,13 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             ((ViewGroup) upgradeMark.getParent()).removeView(upgradeMark);
             FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(-2, dp(Space.L), Gravity.BOTTOM | Gravity.START);
             if (on) fsLayer.addView(upgradeMark, ml); else artFrame.addView(upgradeMark, ml);
-            insetHeight = -1;
         }
+        // The layer resets the surface's scale (FullscreenLayer.adopt): an inset picture is laid again in its new frame.
+        insetHeight = -1;
         col.setVisibility(on ? View.GONE : View.VISIBLE);
         fsLayer.setActive(on);
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            android.view.WindowManager.LayoutParams wl = getWindow().getAttributes();
-            wl.layoutInDisplayCutoutMode = on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-            getWindow().setAttributes(wl);
-        }
+        // Under the cutout, over the bars' places, black behind (phone 390: the theme's green down the cutout side).
+        FullscreenWindow.apply(getWindow(), on);
         syncVideoSurface();
     }
 
@@ -2286,7 +2283,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             SeriesLine series = NodeItems.series(item);
             String sub = by == null ? "" : by.toString();
             if (series != null) sub = series.withBy(series.title.isEmpty() ? sub : series.title);
-            fsLayer.setItem(item.mediaId == null ? "" : item.mediaId, t == null ? "" : t.toString(), sub);
+            fsLayer.setItem(item.mediaId == null ? "" : item.mediaId, t == null ? "" : t.toString(), sub, Autoplay.keyOf(item));
         }
         fsLayer.setVideoSize(c.getVideoSize());
         // While home repairs a refused source or a decoder is swapped, the pill says so (the error overlay sits in the hidden column).
@@ -2510,8 +2507,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
     @SuppressWarnings("deprecation")
     private void hideSystemBars(boolean on) {
         Window w = getWindow();
-        // The cutout mode stays DEFAULT: in landscape the system letterboxes the notch or camera hole, so the
-        // overlaid controls and the seek bar never sit under it (no cutout insets are read).
+        // The cutout is FullscreenWindow's: the picture's window covers it, and the layer pads its controls clear of it.
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController ic = w.getInsetsController();
             if (ic == null) return;
@@ -7734,7 +7730,8 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             @Override public void openTargets() { if (hasSession()) moveTo(); else NowPlayingActivity.this.openTargets(); }
             @Override public boolean touchExploration() { return touchExploring(); }
             @Override public boolean sheetOpen() { return dev.daylightstation.daylight.shellkit.BottomSheet.anyOpen(NowPlayingActivity.this); }
-            @Override public void note(String event, String key, Object value) { NowPlayingActivity.this.note(event, key, value); }
+            @Override public void note(String event, Object... kv) { NowPlayingActivity.this.note(event, kv); }
+            @Override public String scopeWords() { return lexiconNow().scoped(SpeedSteps.VERB); }
             @Override public String qualityBadge() { return qualityBadgeText(); }
             @Override public void openQuality() { chooseQuality(); }
         });

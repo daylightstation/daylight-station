@@ -65,6 +65,9 @@ Contents:
   the navigation bar's inset (`NavClearance`), with three-button navigation too. When the
   media and the controls do not both fit, the media gives way (cropped to its box), never
   the controls.
+- **Full screen is the whole screen.** A video in full screen covers every pixel, the
+  cutout side included, on black; no theme colour shows. The picture is centred and keeps
+  its aspect ratio in every mode and orientation: never stretched, never pinned to a corner.
 
 ### 2.2 Information: what and where
 
@@ -181,6 +184,8 @@ Keep these apart, everywhere:
 - The sheet says the scope ("Remembered for this collection").
 - Defaults come from the library or collection setting, never from a test someone left
   behind. Poems are 1×.
+- A video's full-screen scale (Fit, Fill, Original) is remembered the same way, per
+  collection or show, and said the same way ("Remembered for this show").
 
 ## 3. Media types
 
