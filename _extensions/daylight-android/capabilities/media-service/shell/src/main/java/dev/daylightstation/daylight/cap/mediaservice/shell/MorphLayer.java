@@ -29,6 +29,8 @@ final class MorphLayer {
     private final android.graphics.drawable.Drawable pageBackground;
     private final int artWas, titleWas;
     private final int[] origin = new int[2];
+    /** The title's text box on the screen (its words sit in it at MiniMorph.titleFrom). */
+    private final MiniMorph.Box titleBox;
     private final android.graphics.Rect clip = new android.graphics.Rect();
     private float coverCorner;
 
@@ -65,13 +67,27 @@ final class MorphLayer {
         this.words = new TextView(c);
         this.words.setText(title.getText().length() > 0 ? title.getText() : words);
         TextView copy = this.words;
+        // The same lines in the same place as the title (phone 383: a copy laid out start-aligned in the title's box
+        // jumped left from a centred title on the drag's first frame). The copy is the title's text box (its width
+        // inside the padding, its gravity, its lines), so its words sit where the title's are; it then moves by its
+        // words' rect (MiniMorph.Frame.title), never by its box.
         copy.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.getTextSize());
         copy.setTypeface(title.getTypeface());
         copy.setTextColor(title.getCurrentTextColor());
-        copy.setSingleLine(true);
-        copy.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copy.setGravity(title.getGravity());
+        copy.setMaxLines(Math.max(1, title.getMaxLines()));
+        copy.setEllipsize(title.getEllipsize());
+        copy.setLineSpacing(title.getLineSpacingExtra(), title.getLineSpacingMultiplier());
+        copy.setLetterSpacing(title.getLetterSpacing());
         copy.setIncludeFontPadding(title.getIncludeFontPadding());
-        place(copy, morph.titleFrom);
+        copy.setPadding(0, 0, 0, 0);
+        int[] at = new int[2];
+        title.getLocationOnScreen(at);
+        float boxL = at[0] + title.getTotalPaddingLeft(), boxT = at[1] + title.getTotalPaddingTop();
+        float boxW = title.getWidth() - title.getTotalPaddingLeft() - title.getTotalPaddingRight();
+        float boxH = title.getHeight() - title.getTotalPaddingTop() - title.getTotalPaddingBottom();
+        titleBox = new MiniMorph.Box(boxL, boxT, boxL + Math.max(1, boxW), boxT + Math.max(1, boxH));
+        place(copy, titleBox);
         pageBackground = page.getBackground();
         page.setBackground(null);
         artWas = art.getVisibility();
@@ -115,7 +131,13 @@ final class MorphLayer {
         coverCorner = f.coverCorner;
         cover.invalidateOutline();
         cover.setAlpha(f.reveal);
-        move(words, morph.titleFrom, f.title, true);
+        // Uniform scale by the words' height; the words' top-left lands on the frame's (x, y and size continuous).
+        float[] m = morph.titleMove(titleBox, f.title);
+        words.setScaleX(m[0]);
+        words.setScaleY(m[0]);
+        words.setTranslationX(m[1]);
+        words.setTranslationY(m[2]);
+        // Cross-fades with the real mini title as the card reveals it.
         words.setAlpha(f.words);
     }
 

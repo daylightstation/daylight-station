@@ -236,13 +236,18 @@ off the screen and the bar never pops in.
 - **What moves.** The cover travels to the mini player's cover, the title to the mini title, and the
   page's background, a raised card (6 dp shadow), shrinks into the bar's bounds. Its corners round as it
   leaves the window's edges (24 dp halfway) and settle on the bar's, and its colour goes from the page's
-  to the bar's fill. The page shows only inside the card. The rest of the page (header, context,
-  controls) has faded by 40 % of the way. The card stays solid until it reaches the bar: over the last
-  15 % it and the travelling cover fade to reveal the real mini bar, drawn beneath in the same place. The
-  travelling title hands over earlier, gone between 60 % and 85 %, so no copy of it sits over the real
-  one. At no frame is the screen empty. (Phone 382: a card in the page's own colour over a home of the
-  same colour read as nothing, leaving a cover and a title floating, and the copied title ghosted over
-  the bar.)
+  to the bar's fill. The page shows only inside the card. The rest of the page (header, the context line,
+  the by-line, controls) has faded by 20 % of the way. The card stays solid until it reaches the bar: over
+  the last 15 % it, the travelling cover and the travelling title fade as the real mini bar, drawn beneath
+  in the same place, shows through, so the big title cross-fades into the mini title. At no frame is the
+  screen empty. (Phone 382: a card in the page's own colour over a home of the same colour read as
+  nothing, leaving a cover and a title floating.)
+- **The title.** It moves by its words, not its box: from the Now playing title's text bounds (centred on
+  the cover layout, start-aligned on the video layout; `MiniBounds.textBounds`, from `Layout.getLineLeft`
+  / `getLineRight`) to the mini title's, x, y and size together (`MiniMorph.titleMove`). The copy is laid
+  out as the title's own text box (its width, gravity and lines), so the first frame is the title exactly;
+  the real title hides as the copy takes over, so two never show. (Phone 383: a copy laid out start-aligned
+  jumped left from a centred title on the drag's first frame and ran over the other text.)
 - **Interactive.** The collapse follows the finger: the page's top is under it (`MiniMorph.progress`).
   Let go past 30 % of the way, or with a downward fling of 1800 px/s, and it completes; a slower release
   short of that, or a fling back up, springs it back (`MiniMorph.completes`).
