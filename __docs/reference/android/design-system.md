@@ -169,8 +169,7 @@ Rules:
 ### Speed and quality: one control each
 
 `SpeedControl` (the speed scale, below) and
-`QualityControl` (the Auto switch over a notched slider of the item's resolutions, then Audio
-only) are the only speed and quality controls. The playback options sheet builds them in its
+`QualityControl` (the quality scale, below) are the only speed and quality controls. The playback options sheet builds them in its
 rows; Now playing's speed slot, a book page's Speed action and Now playing's Quality open them
 in a sheet (`SpeedControl.sheet`, `QualityControl.sheet`). The value is said once: by the thumb
 and its label, never again in a title or a subtitle. A sheet has one scope line, from the
@@ -188,6 +187,18 @@ and the playback options sheet, where it takes the full width under its "Speed" 
 row's chip says a non-1 value compactly ("0.75×", "2.5×"). Every link takes the range: this phone's
 player (`setPlaybackSpeed`, pitch kept), a screen's rate command (`ScreenRemote`: 0.5 to 3, was
 2), home's settings (0.5 to 3) and the screens' player (0.25 to 4).
+
+**The quality scale** (phone 387: the sheet said "Quality" twice and "Auto" twice). One notched
+row, full width: Auto is the first stop, then the item's own rungs low to high ("Auto · 480p ·
+720p · 1080p"), every stop labelled under the track (`QualityScale`, `NotchSlider.noValueRow`).
+One line of state under it: "Auto — playing 1080p now", "720p", "Audio only — no picture". No
+Auto switch. Audio only is a chip (`OptionChip`). The playback options sheet is: Speed over its
+scale, Quality over its scale and state, then Shuffle (or the order's note) and Audio only as two
+chips on one line; a 40 dp title, 8 dp between sections, every edge on the 16 dp line. Every
+sheet's scope line has one verb, "Remembered for this …" (`SpeedSteps.VERB`).
+
+**The bar title collapses** (phone 387). A browse page's bar shows no title while the page's
+big title is on screen; it fades in once the big one has scrolled off (`CollapsingTitle`).
 
 ### `AdaptiveSheet`: a modal sheet or dialog
 

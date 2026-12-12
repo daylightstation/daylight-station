@@ -487,6 +487,15 @@ final class NowPlayingFrame {
     /** Only an episode (or a lecture) with its leftover under the block shows its description; music and books do not. */
     static boolean describes(Face f, boolean under) { return under && f == Face.EPISODE; }
 
+    /**
+     * Whether a landscape video's leftover under its block holds anything (phone 387: Home Alone, a film, had ~350 px
+     * of nothing between "Home Alone / 1990" and the bar). Only an episode's description fills it; with none, the
+     * leftover is just the status slot and the bar and transport sit under the title block.
+     */
+    static boolean leftoverHolds(Face f, boolean under, String description) {
+        return describes(f, under) && description != null && !description.trim().isEmpty();
+    }
+
     // ── the status line's place (phone 369) ──
 
     /** The text stage's compact transport (CompactTransport): its bar row and its button row (the 64 dp play). */

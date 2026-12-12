@@ -194,7 +194,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
 
     /**
      * What the current item's collection is called (the lexicon), for the sentences that name it ("2× is saved for
-     * this show", "Kept for this poem collection"): a text item by its text kind and id; an episode by its season
+     * this show", "Remembered for this poem collection"): a text item by its text kind and id; an episode by its season
      * (a named one is a course, a numbered one is the show's); a book by its parts; music by its album.
      */
     private dev.daylightstation.daylight.shellkit.Lexicon.Words lexiconNow() {
@@ -2193,7 +2193,8 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             }
             // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
             leftoverUnder = null;
-        leftoverMode = -1;
+            leftoverMode = -1;
+            leftoverKey = -1;
             render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
@@ -3365,7 +3366,12 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             presentedAs = pres.describe();
             frameLogged = false;
         }
-        if (leftoverMode == mode) return;
+        // A landscape leftover with nothing to hold (a film; an episode before or without its description) collapses to
+        // the status slot: the bar comes up under the block (phone 387).
+        boolean holds = mode == 1 && NowPlayingFrame.leftoverHolds(detailFace, true, descriptionText);
+        int key = mode * 2 + (holds ? 1 : 0);
+        if (leftoverKey == key) return;
+        leftoverKey = key;
         leftoverMode = mode;
         boolean under = mode == 1;
         leftoverUnder = under;
@@ -3374,10 +3380,10 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         if (deck.getParent() == player) {
             // The shelf: the history fills what the remote leaves (and scrolls), the deck wraps the remote.
             stageBox.setLayoutParams(one && !shelf ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
-            deck.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
+            deck.setLayoutParams(under && holds ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         }
         // A poster's leftover holds its description's reserved lines over the status slot (fitDescription).
-        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1)
+        leftoverBelow.setLayoutParams(under && holds ? new LinearLayout.LayoutParams(-1, 0, 1) : under ? new LinearLayout.LayoutParams(-1, -2, 0)
                 : new LinearLayout.LayoutParams(-1, poster ? -2 : audio ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0, 0));
         LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
         // Audio: the deck's own top padding (16 dp) is the cover-to-context gap; no margin on top of it (phone 374's
@@ -3441,6 +3447,8 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
 
     /** placeLeftover's last mode: 0 elsewhere, 1 landscape, 2 cover or vertical, 3 the shelf, 4 poster; -1 none yet. */
     private int leftoverMode = -1;
+    /** placeLeftover's last mode and whether its leftover held a description (mode × 2 + holds); -1 none yet. */
+    private int leftoverKey = -1;
     /** The presentation last laid out (Presentation.describe). */
     private String presentedAs = "";
 
@@ -3518,6 +3526,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
                 filmRating = rating;
                 if (filmYear <= 0 && y > 0) filmYear = y;
                 paintFilmLine();
+                placeLeftover();   // a description arriving (or none) opens or collapses the leftover
                 fitDescription();
             });
         });
@@ -6885,7 +6894,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         float opened = remote() ? remoteRate[0] : controller.getPlaybackParameters().speed;
         final float[] picked = { -1f };
         // The one speed control (SpeedControl, as the playback options sheet's), with one scope line from the lexicon.
-        String scope = remote() ? (contentId.isEmpty() ? "" : lexiconNow().scoped("Remembered")) : SpeedSteps.scopeLine(speedScope(), lexiconNow());
+        String scope = remote() ? (contentId.isEmpty() ? "" : lexiconNow().scoped(SpeedSteps.VERB)) : SpeedSteps.scopeLine(speedScope(), lexiconNow());
         SpeedControl.Sheet sheet = SpeedControl.sheet(this, speedButton, opened > 0 ? opened : 1f, scope, s -> {
             if (controller == null) return;
             controller.setPlaybackSpeed(s);
@@ -7028,7 +7037,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a, lexiconNow());
         // The one quality control (QualityControl, as the playback options sheet's): one line saying why it plays at
         // what it plays, else what keeps the choice, from the lexicon.
-        QualityControl.sheet(this, why.isEmpty() ? lexiconNow().scoped("Kept") : "Now: " + why, a.options, q.decided(), q.playing(), this::sendQuality);
+        QualityControl.sheet(this, why.isEmpty() ? lexiconNow().scoped(SpeedSteps.VERB) : "Now: " + why, a.options, q.decided(), q.playing(), this::sendQuality);
     }
 
     private void chooseSleep() {

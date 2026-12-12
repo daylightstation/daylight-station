@@ -498,8 +498,8 @@ public class NowPlayingFrameTest {
         String body = src.substring(at, src.indexOf("\n    }\n", at));
         for (String measure : new String[] { "getLocationOnScreen", "getHeight()", "getTop()", "getBottom()", "getMeasured" })
             assertFalse("placeLeftover reads " + measure, body.contains(measure));
-        assertTrue("idempotent: nothing set unless the mode flips", body.contains("if (leftoverMode == mode) return;"));
-        int guard = body.indexOf("leftoverMode == mode) return;");
+        assertTrue("idempotent: nothing set unless the mode (or whether it holds a description) flips", body.contains("if (leftoverKey == key) return;"));
+        int guard = body.indexOf("leftoverKey == key) return;");
         assertTrue("the guard comes before any params are set", guard > 0 && guard < body.indexOf("setLayoutParams"));
         assertFalse("nothing re-runs it on layout", src.contains("main.post(this::placeLeftover)"));
         assertTrue(body.contains("new LinearLayout.LayoutParams(-1, -2, 0)") && body.contains("new LinearLayout.LayoutParams(-1, 0, 1)"));
@@ -536,5 +536,20 @@ public class NowPlayingFrameTest {
         String asking = src.substring(ask, src.indexOf("\n    }\n", ask));
         assertFalse(asking.contains("setLayoutParams"));
         assertTrue("asked once per item", asking.contains("descriptionFor"));
+    }
+
+    /** Phone 387: Home Alone (a film) had ~350 px of nothing between its title block and the bar. */
+    @Test public void aLeftoverWithNothingInItCollapses() throws Exception {
+        assertFalse("a film's leftover holds nothing", NowPlayingFrame.leftoverHolds(NowPlayingFrame.Face.MOVIE, true, "A plot."));
+        assertFalse("an episode with no description yet", NowPlayingFrame.leftoverHolds(NowPlayingFrame.Face.EPISODE, true, ""));
+        assertFalse(NowPlayingFrame.leftoverHolds(NowPlayingFrame.Face.EPISODE, true, "   "));
+        assertTrue(NowPlayingFrame.leftoverHolds(NowPlayingFrame.Face.EPISODE, true, "Kevin is left at home."));
+        String src = activity();
+        int at = src.indexOf("private void placeLeftover()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue("the deck takes the rest only when the leftover holds a description",
+                body.contains("deck.setLayoutParams(under && holds ? new LinearLayout.LayoutParams(-1, 0, 1)"));
+        assertTrue("else the leftover is its status slot", body.contains("under && holds ? new LinearLayout.LayoutParams(-1, 0, 1) : under ? new LinearLayout.LayoutParams(-1, -2, 0)"));
+        assertTrue("a description arriving re-places it", src.contains("placeLeftover();   // a description arriving"));
     }
 }

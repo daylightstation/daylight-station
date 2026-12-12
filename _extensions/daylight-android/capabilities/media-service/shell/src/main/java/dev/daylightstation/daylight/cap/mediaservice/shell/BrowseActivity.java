@@ -2696,9 +2696,9 @@ public final class BrowseActivity extends Activity {
      * button at once and plays nothing (PlaySettings).
      */
     /**
-     * The playback options sheet (phone 370; HowSheet's rules): one order row, a notched speed slider, the quality
-     * row (an Auto switch over a notched slider of fixed resolutions) and an Audio only switch. 48 dp rows, 12 dp
-     * between sections, 16 dp side margins: the whole sheet shows without scrolling.
+     * The playback options sheet (phone 370; one control a setting, phone 387; HowSheet's rules): Speed over its
+     * scale, Quality over its scale and state line, then Shuffle and Audio only as chips on one line. 8 dp between
+     * sections, 16 dp side margins: the whole sheet shows without scrolling.
      */
     private void playHow(Split split) {
         action("play_how");
@@ -2706,47 +2706,44 @@ public final class BrowseActivity extends Activity {
         dev.daylightstation.daylight.shellkit.BottomSheet sheet = new dev.daylightstation.daylight.shellkit.BottomSheet(this);
         LinearLayout col = sheet.body();
         List<View> sections = new ArrayList<>();
+        // Phone 387: one label per setting, its control full width under it, edges on one 16 dp line; the on/off
+        // options as chips on one line; 8 dp between sections.
+        int side = dp(16), slider = side - dp(dev.daylightstation.daylight.shellkit.NotchSlider.INSET_DP);
         TextView heading = t.text(this, "Playback options", Type.TITLE, t.ink, true);
         heading.setAccessibilityHeading(true);
-        heading.setMinHeight(dp(HowSheet.TITLE_DP));
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.setPaddingRelative(dp(16), 0, dp(16), 0);
+        heading.setPaddingRelative(side, 0, side, 0);
         col.addView(heading, new LinearLayout.LayoutParams(-1, dp(HowSheet.TITLE_DP)));
         sections.add(heading);
 
-        // Order: a shuffleable collection's switch, else "In order" and the lexicon's reason, in one row.
-        HowSheet.Order order = HowSheet.order(split.canShuffle, pageWords());
-        android.widget.Switch shuffle = new android.widget.Switch(this);
-        LinearLayout orderRow = howRow(order.label, order.toggle ? "" : order.reason);
-        if (order.toggle) {
-            shuffle.setChecked(ps.shuffle());
-            shuffle.setContentDescription("Shuffle");
-            shuffle.setOnCheckedChangeListener((b, on) -> { ps.shuffle(on); split.bind(); });
-            orderRow.addView(shuffle);
-        } else {
-            orderRow.addView(sp(t.text(this, order.value, Type.BODY, t.inkMuted, false), ItemPage.SECONDARY_SP));
-            orderRow.setContentDescription(order.label + ", " + order.value + ". " + order.reason);
-            orderRow.setFocusable(true);
-        }
-        sections.add(howSection(col, orderRow, dp(HowSheet.ROW_DP)));
-
-        // Speed and Quality: the one speed control and the one quality control (SpeedControl, QualityControl), the
-        // same as Now playing's.
-        // The full width (phone 386): "Speed" over the scale, not a left column that cut off its labels.
-        LinearLayout speedRow = new LinearLayout(this);
-        speedRow.setOrientation(LinearLayout.VERTICAL);
-        TextView speedLabel = t.text(this, "Speed", Type.BODY, t.ink, false);
-        speedLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
-        speedRow.addView(speedLabel, new LinearLayout.LayoutParams(-1, -2));
         SpeedControl speed = new SpeedControl(this, t, ps.rate(), r -> { ps.speed(r); split.bind(); });
-        speedRow.addView(speed.view, new LinearLayout.LayoutParams(-1, -2));
-        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP + dev.daylightstation.daylight.shellkit.NotchSlider.SCALE_DP - 24)));
+        sections.add(howSection(col, labelled("Speed", speed.view, slider), -2));
 
         List<String> offered = leafQuality != null && leafQuality.choosable() ? leafQuality.options : java.util.Arrays.asList(PlaySettings.LADDER);
         QualityControl quality = new QualityControl(this, t, offered, ps.quality(), leafQuality == null ? "" : leafQuality.best,
                 stored -> { ps.quality(stored); split.bind(); });
-        if (quality.box != null) sections.add(howSection(col, quality.box, dp(2 * HowSheet.ROW_DP)));
-        if (quality.audioRow != null) sections.add(howSection(col, quality.audioRow, dp(HowSheet.ROW_DP)));
+        if (quality.box != null) sections.add(howSection(col, labelled("Quality", quality.box, slider), -2));
+
+        // Shuffle (a shuffleable collection) or the order's note, and Audio only: chips on one line.
+        HowSheet.Order order = HowSheet.order(split.canShuffle, pageWords());
+        LinearLayout chips = new LinearLayout(this);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        chips.setPaddingRelative(side, 0, side, 0);
+        if (order.toggle) {
+            OptionChip shuffle = new OptionChip(this, t, "Shuffle", ps.shuffle(), on -> { ps.shuffle(on); split.bind(); });
+            UiTelemetry.tag(shuffle, "play_how.shuffle");
+            chips.addView(shuffle, new LinearLayout.LayoutParams(-2, -2));
+        } else {
+            TextView note = sp(t.text(this, order.reason, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+            note.setContentDescription(order.label + ", " + order.value + ". " + order.reason);
+            chips.addView(note, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        if (quality.audioChip != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMarginStart(dp(8));
+            chips.addView(quality.audioChip, lp);
+        }
+        sections.add(howSection(col, chips, dp(HowSheet.CHIPS_DP)));
         sheet.show();
         col.post(() -> logSheetFrame(sections));
     }
@@ -2762,29 +2759,20 @@ public final class BrowseActivity extends Activity {
         } catch (org.json.JSONException ignored) { }
     }
 
-    /** A 48 dp row: a 15 sp label with an optional 13 sp muted line under it, the control at the end. */
-    private LinearLayout howRow(String label, String secondary) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPaddingRelative(dp(16), 0, dp(16), 0);
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
+    /** A setting's label over its control: the label on the 16 dp edge, the control's track lined up with it. */
+    private LinearLayout labelled(String label, View control, int controlSide) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         TextView l = sp(t.text(this, label, Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
         l.setSingleLine(true);
-        words.addView(l);
-        if (!secondary.isEmpty()) {
-            TextView s = sp(t.text(this, secondary, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
-            s.setSingleLine(true);
-            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            words.addView(s);
-        }
-        boolean slider = "Speed".equals(label);
-        row.addView(words, slider ? new LinearLayout.LayoutParams(dp(64), -2) : new LinearLayout.LayoutParams(0, -2, 1f));
-        return row;
+        l.setPaddingRelative(dp(16), 0, dp(16), 0);
+        box.addView(l, new LinearLayout.LayoutParams(-1, dp(HowSheet.LABEL_DP)));
+        control.setPaddingRelative(controlSide, 0, controlSide, 0);
+        box.addView(control, new LinearLayout.LayoutParams(-1, -2));
+        return box;
     }
 
-    /** Adds a section {@code height} tall, 12 dp under the one before. */
+    /** Adds a section {@code height} tall (-2: its own), {@link HowSheet#GAP_DP} under the one before. */
     private View howSection(LinearLayout col, View section, int height) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, height);
         lp.topMargin = dp(HowSheet.GAP_DP);

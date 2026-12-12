@@ -145,8 +145,20 @@ public final class NotchSlider extends View {
         return this;
     }
 
-    /** The scale's height. */
-    public static final int SCALE_DP = 72;
+    /** The scale's height; without the value row over the thumb ({@link #noValueRow}), the lower. */
+    public static final int SCALE_DP = 72, SCALE_LOW_DP = 52;
+    private boolean valueRow = true;
+
+    /** A scale whose value is said elsewhere (the quality control's state line): no row over the thumb. */
+    public NotchSlider noValueRow() {
+        valueRow = false;
+        setMinimumHeight(dp(SCALE_LOW_DP));
+        requestLayout();
+        invalidate();
+        return this;
+    }
+
+    private int scaleDp() { return valueRow ? SCALE_DP : SCALE_LOW_DP; }
 
     /** The words over the thumb ("1.25×"), moving with it; null for none. */
     public NotchSlider value(String words) { value = words; invalidate(); return this; }
@@ -173,14 +185,14 @@ public final class NotchSlider extends View {
     private void announceValue() { setStateDescription(count == 0 ? "" : spoken.of(index)); }
 
     @Override protected void onMeasure(int w, int h) {
-        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), resolveSize(dp(scaled() ? SCALE_DP : 48), h));
+        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), resolveSize(dp(scaled() ? scaleDp() : 48), h));
     }
 
     @Override protected void onDraw(Canvas c) {
         if (count == 0) return;
         int w = getWidth(), in = inset();
         // A scale: the value over the thumb (top 24 dp), the track at 36 dp, the labels under it.
-        int cy = scaled() ? dp(36) : getHeight() / 2;
+        int cy = scaled() ? dp(valueRow ? 36 : 16) : getHeight() / 2;
         float half = dp(2);
         c.drawRoundRect(in, cy - half, w - in, cy + half, half, half, track);
         int tx = Rules.xOf(index, positions, count, w, in);
@@ -201,7 +213,7 @@ public final class NotchSlider extends View {
             }
         }
         c.drawCircle(tx, cy, dp(dragging ? 11 : 9), thumb);
-        if (scaled() && value != null) {
+        if (scaled() && valueRow && value != null) {
             float half2 = valueWords.measureText(value) / 2f;
             c.drawText(value, Math.max(half2, Math.min(w - half2, tx)), cy - dp(16), valueWords);
         }

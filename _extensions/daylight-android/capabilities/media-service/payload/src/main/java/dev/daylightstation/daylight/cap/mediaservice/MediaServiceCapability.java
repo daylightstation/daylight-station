@@ -3066,6 +3066,23 @@ public final class MediaServiceCapability implements Capability {
     }
 
     /**
+     * A film's or an episode's place, when home's info left it out (it has no watch state) (phone 387: Home Alone,
+     * 24 min left, read "Play 1 h 43 min" on its page opened from anywhere but a list that carried it). Home's play
+     * answer has the household's place (resume_position): the page's button then says Resume and the time left.
+     * Nothing when home has no place (the row's state stands) or does not answer.
+     */
+    private JSONObject withPlace(String id, JSONObject about) {
+        if (about == null || about.has("watched") || about.has("resumeSec")) return about;
+        if (!VideoAbout.placed(Json.str(about, "kind"))) return about;
+        try {
+            JSONObject play = api.play(id, true);
+            long at = play == null ? 0 : Math.round(play.optDouble("resume_position", 0));
+            if (at > 0) about.put("resumeSec", at).put("watched", false);
+        } catch (Exception none) { /* the row's state stands */ }
+        return about;
+    }
+
+    /**
      * An author's, speaker's or artist's header (About): home's info, and for an author or a
      * speaker their books' lengths and progress. {id: content id, books: true for an author}.
      */
@@ -3075,7 +3092,7 @@ public final class MediaServiceCapability implements Capability {
         JSONObject info = api.info(id);
         if (request.optBoolean("video")) {
             health.answered();
-            return new Outcome(200, Replies.ok().put("about", VideoAbout.of(info, backend)));
+            return new Outcome(200, Replies.ok().put("about", withPlace(id, VideoAbout.of(info, backend))));
         }
         JSONObject leaves = null, recent = null;
         if (request.optBoolean("books")) {

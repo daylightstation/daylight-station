@@ -120,4 +120,7 @@ final class VideoAbout {
         }
         return out;
     }
+
+    /** A kind that has a place of its own to resume (a film, an episode), not a show or a season. */
+    static boolean placed(String kind) { return "movie".equals(kind) || "episode".equals(kind); }
 }
