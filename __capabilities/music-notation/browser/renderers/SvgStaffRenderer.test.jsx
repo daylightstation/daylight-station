@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { SvgStaffRenderer, ACCIDENTAL_WIDTH, ACCIDENTAL_HEIGHT } from "./SvgStaffRenderer.jsx";
-import { clefRightEdge, NOTEHEAD_RX } from "./staffGlyphs.jsx";
+import { clefRightEdge, NOTEHEAD_RX, ACCIDENTAL_INK_LEFT } from "./staffGlyphs.jsx";
 
 const translateX = (el) => Number(/translate\(([-\d.]+)/.exec(el.getAttribute('transform'))[1]);
 
@@ -216,5 +216,75 @@ describe('SvgStaffRenderer', () => {
     const { container } = render(<SvgStaffRenderer targetPitches={[55]} />);
     expect(container.querySelector('.action-staff__clef').getAttribute('data-clef')).toBe('bass');
     expect(Number(container.querySelector('.action-staff__note').getAttribute('cy'))).toBe(35);
+  });
+  describe('right notes light green', () => {
+    const hits = (c) => [...c.querySelectorAll('.action-staff__note')].map((n) => n.classList.contains('action-staff__note--hit'));
+
+    it('greens a held target note on its own, before the chord is matched', () => {
+      const { container } = render(<SvgStaffRenderer targetPitches={[60, 64]} activeNotes={[64]} />);
+      expect(hits(container)).toEqual([false, true]);
+    });
+
+    it('does not green a held note that is not a target', () => {
+      const { container } = render(<SvgStaffRenderer targetPitches={[60]} activeNotes={[62]} />);
+      expect(hits(container)).toEqual([false]);
+    });
+
+    it('stem turns green when every target head is held', () => {
+      const all = render(<SvgStaffRenderer targetPitches={[60, 64]} activeNotes={[60, 64]} />);
+      expect(all.container.querySelector('.action-staff__stem')).toHaveClass('action-staff__stem--matched');
+      const some = render(<SvgStaffRenderer targetPitches={[60, 64]} activeNotes={[60]} />);
+      expect(some.container.querySelector('.action-staff__stem')).not.toHaveClass('action-staff__stem--matched');
+    });
+
+    it('releasing clears every hit class', () => {
+      const { container, rerender } = render(<SvgStaffRenderer targetPitches={[60, 64]} activeNotes={[60, 64]} />);
+      rerender(<SvgStaffRenderer targetPitches={[60, 64]} activeNotes={[]} />);
+      expect(container.querySelectorAll('.action-staff__note--hit')).toHaveLength(0);
+      expect(container.querySelector('.action-staff__stem')).not.toHaveClass('action-staff__stem--matched');
+    });
+
+    it('needs the exact pitch unless the game answers by pitch class', () => {
+      const exact = render(<SvgStaffRenderer targetPitches={[60]} activeNotes={[48]} />);
+      expect(hits(exact.container)).toEqual([false]);
+      const byClass = render(<SvgStaffRenderer targetPitches={[60]} activeNotes={[48]} byPitchClass />);
+      expect(hits(byClass.container)).toEqual([true]);
+      expect(byClass.container.querySelectorAll('.action-staff__ghost')).toHaveLength(0);
+    });
+  });
+
+  it('keeps the classic centred box when no aspect is given, so other games are unchanged', () => {
+    const { container } = render(<SvgStaffRenderer targetPitches={[60]} />);
+    expect(container.querySelector('.action-staff__notation-svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet');
+  });
+
+  it('sets the clef against the card\'s left edge when the staff is drawn card-wide', () => {
+    const { container } = render(<SvgStaffRenderer targetPitches={[60]} aspect={2} />);
+    expect(container.querySelector('.action-staff__notation-svg')).toHaveAttribute('preserveAspectRatio', 'xMinYMid meet');
+  });
+  describe('aspect: a staff as wide as its card', () => {
+    it('with aspect 2 the clef is on the left edge and the chord is centred beside it', () => {
+      const { container } = render(<SvgStaffRenderer targetPitches={[60]} aspect={2} />);
+      const svg = container.querySelector('.action-staff__notation-svg');
+      expect(svg.getAttribute('viewBox')).toBe('0 0 224 112');
+      const edge = clefRightEdge(14, 'treble');
+      expect(Math.abs(noteXs(container)[0] - (edge + 224) / 2)).toBeLessThan(1);
+      expect(container.querySelector('.action-staff__lines-svg line').getAttribute('x2')).toBe('224');
+    });
+
+    it('without aspect the layout is the classic 100-wide box', () => {
+      const { container } = render(<SvgStaffRenderer targetPitches={[60]} />);
+      expect(container.querySelector('.action-staff__notation-svg').getAttribute('viewBox')).toBe('0 0 100 112');
+    });
+
+    it('a narrow aspect still keeps a two-accidental chord clear of the clef and on the card', () => {
+      const { container } = render(<SvgStaffRenderer targetPitches={[61, 66]} aspect={0.9} />);
+      const accs = [...container.querySelectorAll('.action-staff__accidental')];
+      expect(accs.length).toBeGreaterThan(0);
+      for (const a of accs) {
+        expect(translateX(a) - ACCIDENTAL_INK_LEFT[a.getAttribute('data-kind')]).toBeGreaterThanOrEqual(clefRightEdge(14) - 0.01);
+      }
+      for (const x of noteXs(container)) expect(x + NOTEHEAD_RX).toBeLessThanOrEqual(0.9 * 112);
+    });
   });
 });

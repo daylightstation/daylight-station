@@ -64,23 +64,24 @@ $pop: 150ms;
   &__stats {
     flex: 0 0 auto;
     position: relative;
-    display: flex;
-    justify-content: center;
+    // Four columns, so the clocks and the trail can never sit on the score:
+    // the outer two share what the centre pair leaves.
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
     align-items: baseline;
-    gap: 3.5rem;
-    padding: 0.7rem 0 0.55rem;
+    column-gap: 2rem;
+    padding: 0.7rem 1rem 0.55rem;
     font-family: $pixel;
   }
 
   // This game, today, and time left: the row's start, opposite End game.
   &__clocks {
-    position: absolute;
-    left: 1rem;
-    top: 50%;
-    transform: translateY(-50%);
+    justify-self: start;
+    min-width: 0;
     display: flex;
     align-items: baseline;
-    gap: 1.4rem;
+    gap: 1rem;
+    white-space: nowrap;
   }
 
   &__clock {
@@ -150,10 +151,9 @@ $pop: 150ms;
   // full tap height, and only ever a question (End2048Sheet).
   // The row's end: the low-time warning (when there is one), then End game.
   &__trail {
-    position: absolute;
-    right: 1rem;
-    top: 50%;
-    transform: translateY(-50%);
+    justify-self: end;
+    align-self: center;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 0.9rem;
@@ -245,6 +245,15 @@ $pop: 150ms;
     display: flex;
     border-radius: 8px;
     box-shadow: 0 0 0 2px #262a56, 0 0 0 4px $void;
+
+    // The direction is the card's first job: a big, dark arrow, not a 32px grey one.
+    .action-staff__icon {
+      width: clamp(2.4rem, 3.4cqw, 3.6rem);
+      height: clamp(2.4rem, 3.4cqw, 3.6rem);
+      color: rgba(0, 0, 0, 0.85);
+    }
+
+    .action-staff--matched .action-staff__icon { color: rgba(0, 160, 80, 0.95); }
 
     .action-staff {
       flex: 1 1 0;

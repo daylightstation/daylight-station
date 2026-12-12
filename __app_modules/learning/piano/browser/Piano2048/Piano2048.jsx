@@ -270,6 +270,8 @@ export function Piano2048({
           matched={game.matched === slot}
           fired={fired === slot}
           activeNotes={activeNotes}
+          byPitchClass
+          fitWidth
         />
         {/* The neon edge flashes once per move, on the card that made it. */}
         {flashMove === slot ? <span key={moveCount} className="piano-2048__card-flash" aria-hidden="true" /> : null}
@@ -329,7 +331,7 @@ export function Piano2048({
       <div className="piano-2048__play-area">
         <div className="piano-2048__tiles piano-2048__tiles--left">
           {tile('left')}
-          {tile('down')}
+          {tile('right')}
         </div>
         <div className="piano-2048__board-area">
           <Board2048
@@ -342,7 +344,7 @@ export function Piano2048({
         </div>
         <div className="piano-2048__tiles piano-2048__tiles--right">
           {tile('up')}
-          {tile('right')}
+          {tile('down')}
         </div>
       </div>
     </PianoGameHost>

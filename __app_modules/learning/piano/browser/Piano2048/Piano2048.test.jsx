@@ -28,7 +28,7 @@ const NO_NOTES = new Map();
 const TOUCH = { onNoteOn: () => {}, onNoteOff: () => {} };
 
 describe('Piano2048', () => {
-  it('puts left and down beside the board on the left, up and right on the right, with score and best tile above', async () => {
+  it('puts the horizontal pair (left, right) beside the board on the left, the vertical pair (up, down) on the right, with score and best tile above', async () => {
     const { container } = render(
       <Piano2048 {...TOUCH} activeNotes={NO_NOTES} addressingPolicy={addressingPolicyFor({ learnerId: 'learner_1' })} />,
     );
@@ -36,8 +36,8 @@ describe('Piano2048', () => {
     await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
     const names = (side) => [...container.querySelectorAll(`.piano-2048__tiles--${side} .action-staff__icon`)]
       .map((icon) => icon.getAttribute('aria-label'));
-    expect(names('left')).toEqual(['Slide left', 'Slide down']);
-    expect(names('right')).toEqual(['Slide up', 'Slide right']);
+    expect(names('left')).toEqual(['Slide left', 'Slide right']);
+    expect(names('right')).toEqual(['Slide up', 'Slide down']);
     expect(container.querySelectorAll('.piano-2048__cell')).toHaveLength(16);
     expect(container.querySelectorAll('.piano-2048__cell .piano-2048__value')).toHaveLength(0);
     expect(container.querySelectorAll('.piano-2048__tile .piano-2048__value').length).toBeGreaterThanOrEqual(2);
@@ -45,6 +45,16 @@ describe('Piano2048', () => {
     expect(container.querySelector('.piano-2048__stats').compareDocumentPosition(
       container.querySelector('.piano-2048__play-area'),
     ) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('lays the stats row out as clocks, score, best tile, trail so none can sit on another', async () => {
+    const { container } = render(
+      <Piano2048 {...TOUCH} activeNotes={NO_NOTES} addressingPolicy={addressingPolicyFor({ learnerId: 'learner_1' })} />,
+    );
+    await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+    const order = [...container.querySelector('.piano-2048__stats').children]
+      .map((el) => el.className.split(' ')[0].replace('piano-2048__', ''));
+    expect(order).toEqual(['clocks', 'stat', 'stat', 'trail']);
   });
 
   it('lights no target keys on the keyboard', () => {

@@ -39,6 +39,12 @@ export { ACCIDENTAL_WIDTH, ACCIDENTAL_HEIGHT } from "./staffGlyphs.jsx";
  * @param {number[]} targetPitches - MIDI notes to display on the staff
  * @param {Map|Set|number[]|null} activeNotes - currently pressed notes (shown as ghosts)
  * @param {boolean} matched - whether the player is currently matching
+ * @param {number} [aspect] - the host box's width / height. Given, the staff is
+ *   drawn that wide: the clef stays on the left edge, the lines run the full
+ *   width and the chord is centred in the paper beside the clef. Omitted, the
+ *   staff is the classic 100-unit-wide box (`STAFF_ASPECT`).
+ * @param {boolean} [byPitchClass] - the game answers by pitch class, so a held
+ *   note is right (green) in any octave of a target
  * @param {'sharp'|'flat'} [accidental] - spelling for black keys; omit for the
  *   house lean (see spellAccidental). A caller that knows the board's key should
  *   state it, so every card spells the same way.
@@ -69,7 +75,7 @@ function pressedPitches(activeNotes) {
 
 export function SvgStaffRenderer({
   targetPitches = [], activeNotes = null, matched = false, accidental = undefined,
-  clef: clefProp = undefined,
+  clef: clefProp = undefined, byPitchClass = false, aspect = undefined,
 }) {
   const validPitches = targetPitches.filter((p) => p != null);
 
@@ -103,11 +109,21 @@ export function SvgStaffRenderer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const targetSet = useMemo(() => new Set(validPitches), [validPitches.join(',')]);
   const pressed = pressedPitches(activeNotes);
+  const targetKeys = new Set(validPitches.map((p) => (byPitchClass ? ((p % 12) + 12) % 12 : p)));
+  // Right notes: a target the player is holding lights green on its own, before
+  // the whole chord is matched.
+  // A game that answers by pitch class (any octave plays the chord) says so, and
+  // then a held C in any octave is right for a C target.
+  const key = (p) => (byPitchClass ? ((p % 12) + 12) % 12 : p);
+  const pressedKeys = new Set(pressed.map(key));
+  const isHit = (pitch) => pressedKeys.has(key(pitch));
+  // Every target held: the chord is complete, so the stem agrees before the game says so.
+  const allHit = validPitches.length > 0 && validPitches.every(isHit);
   const ghostNotes = useMemo(() => {
     if (!pressed.length) return [];
     const ghosts = [];
     for (const pitch of pressed) {
-      if (targetSet.has(pitch)) continue;
+      if (targetSet.has(pitch) || (byPitchClass && targetKeys.has(key(pitch)))) continue;
       // On THIS staff's clef — a pressed bass note measured on its own clef and
       // then drawn on a treble card lands at a pitch nobody played, which is
       // worse than no ghost at all.
@@ -124,14 +140,14 @@ export function SvgStaffRenderer({
     const columns = noteheadOffsets(ghosts.map((g) => g.position), 'up');
     return ghosts.map((ghost, i) => ({ ...ghost, column: columns[i] }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pressed.join(','), targetSet, accidental, clef]);
+  }, [pressed.join(','), targetSet, accidental, clef, byPitchClass]);
 
   /**
    * Staff geometry.
    *
    * NOTE the two SVGs below scale differently: the lines stretch to fill the box
    * (`preserveAspectRatio="none"`) while the notation scales uniformly and
-   * centres (`xMidYMid meet`). They therefore only agree when the host box has
+   * centres (`xMidYMid meet`) by default; with `aspect` it sits against the card's left edge (`xMinYMid meet`). They therefore only agree when the host box has
    * the same aspect ratio as this viewBox — 100 x viewBoxH. In a box that is
    * wider or taller than that, the noteheads drift off the lines they are
    * supposed to sit on. Hosts should constrain themselves to STAFF_ASPECT.
@@ -141,6 +157,7 @@ export function SvgStaffRenderer({
   const bottomLineY = topPad + lineSpacing * 4;
   const viewBoxH = bottomLineY + lineSpacing * 2;
   const stepSize = lineSpacing / 2;
+  const viewW = Number.isFinite(aspect) && aspect > 0 ? viewBoxH * aspect : 100;
   const staffLineYs = [0, 1, 2, 3, 4].map((i) => bottomLineY - i * lineSpacing);
 
   /**
@@ -202,8 +219,13 @@ export function SvgStaffRenderer({
         : [accDx[i] - ACCIDENTAL_INK_LEFT[np.isSharp ? 'sharp' : 'flat']])),
     );
     const rightDx = Math.max(...offsets.map((offset) => offset + NOTEHEAD_RX), 9);
-    const shift = Math.max(0, clefRightEdge(lineSpacing) - (NOMINAL_BASE_X + leftDx));
-    const baseX = Math.min(NOMINAL_BASE_X + shift, 100 - rightDx - 1);
+    // With a stated aspect the chord is centred in the paper right of the clef;
+    // without one it keeps the classic nominal column.
+    const nominalX = viewW === 100
+      ? NOMINAL_BASE_X
+      : (clefRightEdge(lineSpacing, clef) + viewW) / 2 - (leftDx + rightDx) / 2;
+    const shift = Math.max(0, clefRightEdge(lineSpacing) - (nominalX + leftDx));
+    const baseX = Math.min(nominalX + shift, viewW - rightDx - 1);
 
     const noteYs = sorted.map((np) => bottomLineY - np.position * stepSize);
     const stemLen = lineSpacing * stemLengthUnits(outerPos, dir);
@@ -224,29 +246,29 @@ export function SvgStaffRenderer({
       stemTop: clamp(stemUp ? Math.min(...noteYs) - stemLen : Math.min(...noteYs)),
       stemBottom: clamp(stemUp ? Math.max(...noteYs) : Math.max(...noteYs) + stemLen),
     };
-  }, [placed, bottomLineY, lineSpacing, stepSize, viewBoxH]);
+  }, [placed, bottomLineY, lineSpacing, stepSize, viewBoxH, viewW, clef]);
 
   // Ghosts land in the ink's column when there is ink; on an empty staff they
   // have the column to themselves.
-  const ghostX = layout ? layout.baseX : 65;
+  const ghostX = layout ? layout.baseX : (viewW === 100 ? 65 : (clefRightEdge(lineSpacing, clef) + viewW) / 2);
 
   return (
     <div className="action-staff__staff-area">
       {/* Staff lines — preserveAspectRatio="none" so lines stretch to full width */}
-      <svg className="action-staff__lines-svg" viewBox={`0 0 100 ${viewBoxH}`} preserveAspectRatio="none">
+      <svg className="action-staff__lines-svg" viewBox={`0 0 ${viewW} ${viewBoxH}`} preserveAspectRatio="none">
         {staffLineYs.map((y, i) => (
-          <line key={i} x1="0" y1={y} x2="100" y2={y} stroke="rgba(0,0,0,1)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <line key={i} x1="0" y1={y} x2={viewW} y2={y} stroke="rgba(0,0,0,1)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         ))}
       </svg>
 
       {/* Notation (clef + notes) — proportional scaling */}
-      <svg className="action-staff__notation-svg" viewBox={`0 0 100 ${viewBoxH}`} preserveAspectRatio="xMidYMid meet">
+      <svg className="action-staff__notation-svg" viewBox={`0 0 ${viewW} ${viewBoxH}`} preserveAspectRatio={viewW === 100 ? "xMidYMid meet" : "xMinYMid meet"}>
         <ClefGlyph clef={clef} lineSpacing={lineSpacing} bottomLineY={bottomLineY} />
 
         {layout && (
           <g>
             <line x1={layout.stemX} y1={layout.stemTop} x2={layout.stemX} y2={layout.stemBottom}
-              className={`action-staff__stem${matched ? ' action-staff__stem--matched' : ''}`}
+              className={`action-staff__stem${matched || allHit ? ' action-staff__stem--matched' : ''}`}
             />
 
             {layout.sorted.map((np, i) => {
@@ -262,12 +284,12 @@ export function SvgStaffRenderer({
                       stroke="rgba(0,0,0,1)" strokeWidth="1" />
                   ))}
                   <ellipse cx={noteX} cy={noteY} rx="9" ry="6.5"
-                    className={`action-staff__note${matched ? ' action-staff__note--matched' : ''}`}
+                    className={`action-staff__note${matched ? ' action-staff__note--matched' : ''}${isHit(np.pitch) ? ' action-staff__note--hit' : ''}`}
                     transform={`rotate(-12, ${noteX}, ${noteY})`}
                   />
                   {accDx !== null && (
                     <g
-                      className={`action-staff__accidental${matched ? ' action-staff__accidental--matched' : ''}`}
+                      className={`action-staff__accidental${matched ? ' action-staff__accidental--matched' : ''}${isHit(np.pitch) ? ' action-staff__accidental--hit' : ''}`}
                       data-kind={np.isSharp ? 'sharp' : 'flat'}
                       transform={`translate(${layout.baseX + accDx}, ${noteY})`}
                     >

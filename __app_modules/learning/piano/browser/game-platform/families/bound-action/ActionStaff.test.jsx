@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
 import { ActionStaff } from './ActionStaff.jsx';
 import { TETRIS_ACTION_CHROME } from '../../../PianoTetris/PianoTetris.jsx';
@@ -36,5 +36,41 @@ describe('ActionStaff', () => {
     const clefs = [...container.querySelectorAll('.action-staff__grand .action-staff__clef')].map((el) => el.getAttribute('data-clef'));
     expect(clefs).toEqual(['treble', 'bass']);
     expect(container.querySelectorAll('.action-staff__grand .action-staff__staff-area')).toHaveLength(2);
+  });
+
+  it('by pitch class a held C2 greens a C5 target on the treble staff, with no ghost', () => {
+    const staves = [{ clef: 'treble', pitches: [72] }, { clef: 'bass', pitches: [48] }];
+    const { container } = render(<ActionStaff staves={staves} activeNotes={[36]} byPitchClass />);
+    const treble = container.querySelector('.action-staff__grand .action-staff__staff-area');
+    expect(treble.querySelector('.action-staff__note')).toHaveClass('action-staff__note--hit');
+    expect(container.querySelectorAll('.action-staff__ghost')).toHaveLength(0);
+  });
+
+  describe('fitWidth measures the staff it is drawing now', () => {
+    const observed = [];
+    afterEach(() => { vi.unstubAllGlobals(); observed.length = 0; });
+    const stub = () => {
+      vi.stubGlobal('ResizeObserver', class { observe(el) { observed.push(el); } disconnect() {} });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 150, top: 0, left: 0, right: 300, bottom: 150 });
+    };
+
+    it('re-observes the new staff area when a single staff becomes a grand staff', () => {
+      stub();
+      const { container, rerender } = render(<ActionStaff targetPitches={[60]} fitWidth />);
+      const single = container.querySelector('.action-staff__staff-area');
+      expect(observed).toContain(single);
+      rerender(<ActionStaff staves={[{ clef: 'treble', pitches: [72] }, { clef: 'bass', pitches: [48] }]} fitWidth />);
+      const grand = container.querySelector('.action-staff__grand .action-staff__staff-area');
+      expect(observed).toContain(grand);
+      expect(container.contains(single)).toBe(false);
+    });
+
+    it('draws card-wide, clef left, once measured; classic box when fitWidth is off', () => {
+      stub();
+      const wide = render(<ActionStaff targetPitches={[60]} fitWidth />);
+      expect(wide.container.querySelector('.action-staff__notation-svg')).toHaveAttribute('preserveAspectRatio', 'xMinYMid meet');
+      const classic = render(<ActionStaff targetPitches={[60]} />);
+      expect(classic.container.querySelector('.action-staff__notation-svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet');
+    });
   });
 });

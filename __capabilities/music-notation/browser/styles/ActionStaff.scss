@@ -96,7 +96,8 @@
     stroke: rgba(0, 0, 0, 1);
     stroke-width: 0.5;
 
-    &--matched {
+    &--matched,
+    &--hit {
       fill: rgba(0, 180, 80, 0.9);
       stroke: rgba(0, 160, 60, 0.5);
     }
@@ -107,7 +108,8 @@
   &__accidental {
     color: rgba(0, 0, 0, 1);
 
-    &--matched {
+    &--matched,
+    &--hit {
       color: rgba(0, 180, 80, 0.9);
     }
   }
