@@ -331,7 +331,7 @@ export function Piano2048({
       <div className="piano-2048__play-area">
         <div className="piano-2048__tiles piano-2048__tiles--left">
           {tile('left')}
-          {tile('right')}
+          {tile('down')}
         </div>
         <div className="piano-2048__board-area">
           <Board2048
@@ -344,7 +344,7 @@ export function Piano2048({
         </div>
         <div className="piano-2048__tiles piano-2048__tiles--right">
           {tile('up')}
-          {tile('down')}
+          {tile('right')}
         </div>
       </div>
     </PianoGameHost>
