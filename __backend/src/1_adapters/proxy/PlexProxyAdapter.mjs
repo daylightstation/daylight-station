@@ -18,7 +18,7 @@ export class PlexProxyAdapter {
   #logger;
   #fetch;
   #isReleasedSession;
-  /** Rating key -> the ancestor thumb path its missing image falls back to (or null). */
+  /** Rating key -> its type and ancestor thumb path, for a missing image's fallback (or null). */
   #ancestorThumbs = new Map();
 
   // ═══════════════════════════════════════════════════════════════
@@ -208,14 +208,14 @@ export class PlexProxyAdapter {
   }
 
   /**
-   * Where a missing playlist poster actually lives.
+   * Where a missing thumb's image actually lives.
    *
    * Plex gives a playlist two art fields — `thumb` (a custom uploaded poster)
    * and `composite` (the auto-generated 2x2 mosaic) — stamped with the same
    * key. Content URLs prefer `thumb` so custom art is reachable at all, but a
-   * few playlists advertise a thumb whose image file is gone upstream. Deriving
-   * the composite from the 404 recovers those without a metadata round-trip per
-   * request, and without having to know up front which playlists have real art.
+   * few playlists advertise a thumb whose image file is gone upstream, and
+   * Plex loses an episode's thumb now and then. One metadata read (remembered)
+   * says which: see #thumbFallback.
    *
    * Only digits are carried across, so nothing from the request shapes the
    * fallback path beyond a rating key and a version key.
@@ -228,21 +228,35 @@ export class PlexProxyAdapter {
     if (statusCode !== 404) return null;
     const pathname = String(path || '').split('?')[0];
     const match = /\/library\/metadata\/(\d+)\/thumb\/(\d+)$/.exec(pathname);
-    if (match) return `/playlists/${match[1]}/composite/${match[2]}`;
-    // Not a playlist either: an item whose own image file is gone (an episode
-    // whose thumb Plex lost, 2026-12-07: 452949) shows its season's or show's.
-    const composite = /^\/playlists\/(\d+)\/composite\/\d+$/.exec(pathname);
-    return composite ? this.#ancestorThumb(composite[1]) : null;
+    return match ? this.#thumbFallback(match[1], match[2]) : null;
   }
 
   /**
-   * The parent's or grandparent's thumb path of a rating key, from one metadata
-   * read, remembered per key. Only a path of the form
-   * /library/metadata/<digits>/thumb/<digits> is ever returned.
+   * Where a missing thumb's image actually is, decided by the item's type
+   * (2026-12-11). A playlist's lives in its auto composite. Anything else (an
+   * episode whose thumb Plex lost: every Silly Symphony episode, 452896-452970)
+   * shows its parent's or grandparent's. This used to try the composite first
+   * for everything, and Plex answers /playlists/<an episode>/composite with
+   * SOME OTHER playlist's mosaic, so episode rows showed strangers' posters.
    * @param {string} ratingKey - digits only
+   * @param {string} version - digits only
    * @returns {Promise<string|null>}
    */
-  async #ancestorThumb(ratingKey) {
+  async #thumbFallback(ratingKey, version) {
+    const item = await this.#itemArt(ratingKey);
+    if (!item) return null;
+    if (item.type === 'playlist') return `/playlists/${ratingKey}/composite/${version}`;
+    return item.ancestorThumb;
+  }
+
+  /**
+   * A rating key's type and the first of its parent's or grandparent's thumb
+   * paths, from one metadata read, remembered per key. Only a path of the
+   * form /library/metadata/<digits>/thumb/<digits> is ever returned.
+   * @param {string} ratingKey - digits only
+   * @returns {Promise<{type: string|null, ancestorThumb: string|null}|null>}
+   */
+  async #itemArt(ratingKey) {
     if (this.#ancestorThumbs.has(ratingKey)) return this.#ancestorThumbs.get(ratingKey);
     let found = null;
     try {
@@ -251,8 +265,11 @@ export class PlexProxyAdapter {
       const res = await this.#fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const item = (await res.json())?.MediaContainer?.Metadata?.[0] || {};
-        found = [item.parentThumb, item.grandparentThumb]
-          .find(p => typeof p === 'string' && /^\/library\/metadata\/\d+\/thumb\/\d+$/.test(p)) || null;
+        found = {
+          type: typeof item.type === 'string' ? item.type : null,
+          ancestorThumb: [item.parentThumb, item.grandparentThumb]
+            .find(p => typeof p === 'string' && /^\/library\/metadata\/\d+\/thumb\/\d+$/.test(p)) || null,
+        };
       }
     } catch (error) {
       this.#logger.warn?.('plex.proxy.ancestor-thumb-failed', { ratingKey, error: error?.message });

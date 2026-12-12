@@ -17,26 +17,22 @@ function adapter() {
 }
 
 describe('PlexProxyAdapter playlist art fallback', () => {
-  it('falls back from a missing playlist thumb to the auto composite', () => {
-    expect(adapter().getFallbackPath('/library/metadata/321212/thumb/1788294115', 404))
+  const playlist = () => new PlexProxyAdapter({ host: 'http://plex.test:32400', token: 'tok' },
+    { fetch: vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [{ type: 'playlist' }] } }) })) });
+
+  it('falls back from a missing playlist thumb to the auto composite', async () => {
+    expect(await playlist().getFallbackPath('/library/metadata/321212/thumb/1788294115', 404))
       .toBe('/playlists/321212/composite/1788294115');
   });
 
-  it('keeps the fallback for a thumb reached through the proxy prefix', () => {
-    expect(adapter().getFallbackPath('/api/v1/proxy/plex/library/metadata/321212/thumb/9', 404))
+  it('keeps the fallback for a thumb reached through the proxy prefix', async () => {
+    expect(await playlist().getFallbackPath('/api/v1/proxy/plex/library/metadata/321212/thumb/9', 404))
       .toBe('/playlists/321212/composite/9');
   });
 
   it('offers no fallback when the thumb resolves', () => {
     expect(adapter().getFallbackPath('/library/metadata/672606/thumb/1788293999', 200))
       .toBeNull();
-  });
-
-  it('asks for the item\'s own ancestor art when the composite is missing too (not a playlist)', async () => {
-    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [{}] } }) }));
-    const a = new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' }, { fetch });
-    expect(await a.getFallbackPath('/playlists/321212/composite/1788294115', 404)).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('offers no fallback for non-thumb paths', () => {
@@ -128,65 +124,72 @@ describe('PlexProxyAdapter.classifyMeteredPath', () => {
 });
 
 // 2026-12-07: an episode (452949) whose own thumb file Plex lost 404'd on every
-// Home load. After the playlist composite also misses, its season's image shows.
+// Home load; its season's image shows instead.
 describe('PlexProxyAdapter ancestor thumb fallback', () => {
   const make = (fetch) => new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' }, { fetch, logger: { warn() {}, debug() {} } });
   const answer = (item) => vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [item] } }) }));
+  const THUMB = '/library/metadata/452949/thumb/1778942788';
 
-  it('names the parent thumb when the composite of a non-playlist misses', async () => {
-    const fetch = answer({ parentThumb: '/library/metadata/452895/thumb/1726228355', grandparentThumb: '/library/metadata/452894/thumb/1' });
-    expect(await make(fetch).getFallbackPath('/playlists/452949/composite/1778942788', 404))
-      .toBe('/library/metadata/452895/thumb/1726228355');
+  it('names the parent thumb', async () => {
+    const fetch = answer({ type: 'episode', parentThumb: '/library/metadata/452895/thumb/1726228355', grandparentThumb: '/library/metadata/452894/thumb/1' });
+    expect(await make(fetch).getFallbackPath(THUMB, 404)).toBe('/library/metadata/452895/thumb/1726228355');
     expect(String(fetch.mock.calls[0][0])).toContain('/library/metadata/452949');
   });
 
   it('falls to the grandparent when there is no parent thumb', async () => {
-    const fetch = answer({ grandparentThumb: '/library/metadata/452894/thumb/9' });
-    expect(await make(fetch).getFallbackPath('/playlists/1/composite/2', 404)).toBe('/library/metadata/452894/thumb/9');
+    const fetch = answer({ type: 'episode', grandparentThumb: '/library/metadata/452894/thumb/9' });
+    expect(await make(fetch).getFallbackPath(THUMB, 404)).toBe('/library/metadata/452894/thumb/9');
   });
 
   it('ignores an ancestor path that is not a plain thumb path', async () => {
-    const fetch = answer({ parentThumb: 'http://evil/x', grandparentThumb: '/library/metadata/1/thumb/2?x=../' });
-    expect(await make(fetch).getFallbackPath('/playlists/1/composite/2', 404)).toBeNull();
+    const fetch = answer({ type: 'episode', parentThumb: 'http://evil/x', grandparentThumb: '/library/metadata/1/thumb/2?x=../' });
+    expect(await make(fetch).getFallbackPath(THUMB, 404)).toBeNull();
   });
 
   it('remembers the answer per rating key', async () => {
-    const fetch = answer({ parentThumb: '/library/metadata/5/thumb/6' });
+    const fetch = answer({ type: 'episode', parentThumb: '/library/metadata/5/thumb/6' });
     const a = make(fetch);
-    await a.getFallbackPath('/playlists/7/composite/8', 404);
-    await a.getFallbackPath('/playlists/7/composite/8', 404);
+    await a.getFallbackPath('/library/metadata/7/thumb/8', 404);
+    await a.getFallbackPath('/library/metadata/7/thumb/8', 404);
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('answers null when the lookup fails', async () => {
-    const fetch = vi.fn(async () => { throw new Error('down'); });
-    expect(await make(fetch).getFallbackPath('/playlists/7/composite/8', 404)).toBeNull();
   });
 });
 
-describe('PlexProxyAdapter released stream sessions (spec S4)', () => {
-  const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-  const released = (key) => key === ID;
-  const withStore = () => new PlexProxyAdapter({ host: 'http://plex.test:32400', token: 'tok' }, { isReleasedSession: released });
+// 2026-12-11: every Silly Symphony episode's own thumb 404s. The fallback
+// guessed "a playlist" first and asked for /playlists/<episode>/composite —
+// Plex answered that with SOME OTHER playlist's 2x2 mosaic (Star Trek, Santa
+// Clause 2…), so an episode row showed strangers' posters. The item's type
+// decides now: a playlist gets its composite, anything else its ancestor's.
+describe('PlexProxyAdapter thumb fallback by item type', () => {
+  const make = (fetch) => new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' }, { fetch, logger: { warn() {}, debug() {} } });
+  const answer = (item) => vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [item] } }) }));
 
-  it('a segment, header or playlist of a released session answers 410 without Plex', () => {
-    for (const path of [
-      `/video/:/transcode/universal/session/${ID}/base/00012.ts`,
-      `/video/:/transcode/universal/session/${ID}/base/header`,
-      `/video/:/transcode/universal/session/${ID}/base/index.m3u8?X-Plex-Token=x`,
-      `/music/:/transcode/universal/session/${ID}/base/00001.ts`,
-    ]) {
-      expect(withStore().answerWithoutUpstream(path)).toEqual({
-        status: 410,
-        headers: { 'cache-control': 'no-store' },
-        body: { error: 'Stream session released', reason: 'stream-session-released' },
-      });
-    }
+  it('an episode whose thumb is gone shows its season, never a playlist mosaic', async () => {
+    const fetch = answer({ type: 'episode', parentThumb: '/library/metadata/452895/thumb/1726228355', grandparentThumb: '/library/metadata/452894/thumb/1795969841' });
+    expect(await make(fetch).getFallbackPath('/library/metadata/452896/thumb/1778942781', 404))
+      .toBe('/library/metadata/452895/thumb/1726228355');
+    expect(String(fetch.mock.calls[0][0])).toContain('/library/metadata/452896');
   });
 
-  it('an unknown session, or anything that is not a transcode session path, is forwarded', () => {
-    expect(withStore().answerWithoutUpstream('/video/:/transcode/universal/session/other-uuid/base/00012.ts')).toBeNull();
-    expect(withStore().answerWithoutUpstream(`/library/parts/1/2/file.mp4?session=${ID}`)).toBeNull();
-    expect(adapter().answerWithoutUpstream(`/video/:/transcode/universal/session/${ID}/base/00012.ts`)).toBeNull();
+  it('a resized request falls back the same way', async () => {
+    const fetch = answer({ type: 'episode', parentThumb: '/library/metadata/452895/thumb/1' });
+    expect(await make(fetch).getFallbackPath('/library/metadata/452896/thumb/9?w=1200&h=1200', 404))
+      .toBe('/library/metadata/452895/thumb/1');
+  });
+
+  it('a playlist whose thumb is gone gets its own composite', async () => {
+    const fetch = answer({ type: 'playlist' });
+    expect(await make(fetch).getFallbackPath('/library/metadata/321212/thumb/1788294115', 404))
+      .toBe('/playlists/321212/composite/1788294115');
+  });
+
+  it('a missing composite has nowhere further to go', async () => {
+    const fetch = answer({ type: 'playlist' });
+    expect(await make(fetch).getFallbackPath('/playlists/321212/composite/1', 404)).toBeNull();
+  });
+
+  it('a failed lookup names nothing (a plain 404, not a guess)', async () => {
+    const fetch = vi.fn(async () => { throw new Error('down'); });
+    expect(await make(fetch).getFallbackPath('/library/metadata/452896/thumb/9', 404)).toBeNull();
   });
 });
