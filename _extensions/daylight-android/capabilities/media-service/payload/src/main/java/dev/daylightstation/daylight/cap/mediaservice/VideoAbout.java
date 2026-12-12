@@ -25,6 +25,17 @@ final class VideoAbout {
         return Json.first(Json.str(info, key), Json.str(meta, key));
     }
 
+    /** The relations tree's parent of {@code kind} ("show"): its id, "" for none. */
+    static String treeParent(JSONObject meta, String kind) {
+        JSONObject rel = meta == null ? null : meta.optJSONObject("relations");
+        org.json.JSONArray tree = rel == null ? null : rel.optJSONArray("tree");
+        for (int i = 0; tree != null && i < tree.length(); i++) {
+            JSONObject n = tree.optJSONObject(i);
+            if (n != null && "parent".equals(n.optString("role")) && kind.equals(n.optString("kind"))) return n.optString("id", "");
+        }
+        return "";
+    }
+
     /** "plex:643859" for a raw key "643859" of source "plex" (a key that is already a content id stays one); "" when it is not an id. */
     private static String idIn(String source, String key) {
         String k = key == null ? "" : key.trim();
@@ -100,7 +111,9 @@ final class VideoAbout {
             // And its show as a page: a swipe up from the season's rows opens it.
             String source = Json.str(info, "source");
             if (source.isEmpty() && ContentId.valid(Json.str(info, "id"))) source = ContentId.source(Json.str(info, "id"));
-            String showId = idIn(source, pick(info, meta, "parentId"));
+            // A season's info names its show by Plex's parentRatingKey, not parentId (phone 388: a Continue card's
+            // season never learned its show, so it stayed "Season 1"); the relations tree's parent says it too.
+            String showId = idIn(source, Json.first(pick(info, meta, "parentId"), pick(info, meta, "parentRatingKey"), treeParent(meta, "show")));
             if (!showId.isEmpty()) out.put("showId", showId);
         }
         // A landscape backdrop (Plex's art), when home sends one: the page's hero. The info answer has none today.
