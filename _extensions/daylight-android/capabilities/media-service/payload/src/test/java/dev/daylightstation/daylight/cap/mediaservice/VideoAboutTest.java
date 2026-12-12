@@ -134,4 +134,16 @@ public class VideoAboutTest {
         JSONObject none = VideoAbout.of(new JSONObject().put("title", "Bare").put("metadata", new JSONObject()), null);
         assertFalse(none.has("director") || none.has("cast") || none.has("channel") || none.has("uploaded"));
     }
+
+    /** Phone 388: a season's info names its show by parentRatingKey (or its relations tree), never parentId. */
+    @Test public void aSeasonFindsItsShowByItsRatingKey() throws Exception {
+        JSONObject season = new JSONObject("{\"id\":\"plex:663033\",\"source\":\"plex\",\"type\":\"season\",\"title\":\"Season 1\","
+                + "\"metadata\":{\"type\":\"season\",\"parentTitle\":\"Ambient\",\"parentType\":\"show\",\"parentRatingKey\":\"663032\"}}");
+        JSONObject about = VideoAbout.of(season, null);
+        assertEquals("plex:663032", about.getString("showId"));
+        assertEquals("Ambient", about.getString("show"));
+        JSONObject tree = new JSONObject("{\"id\":\"plex:663033\",\"source\":\"plex\",\"type\":\"season\",\"metadata\":{\"type\":\"season\","
+                + "\"parentTitle\":\"Ambient\",\"relations\":{\"tree\":[{\"role\":\"parent\",\"kind\":\"show\",\"id\":\"plex:663032\"}]}}}");
+        assertEquals("plex:663032", VideoAbout.of(tree, null).getString("showId"));
+    }
 }

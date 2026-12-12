@@ -318,7 +318,13 @@ file names its cast there (phone 387: "Macaulay Culkin, Joe Pesci, Daniel Sternâ
 Every route to a show's only season titles it by the show, with the show's art (`OneSeason`). A
 Continue watching card opens the episode's season with no word of its show; the page learns it from
 the kept pair or the show's one season (`OneSeason.standsForShow`, `BrowseActivity.learnOnlySeason`)
-and retitles (phone 387: it said "Season 1").
+and retitles (phone 387: it said "Season 1"). A season's info names its show by Plex's `parentRatingKey`
+(or its relations tree), never `parentId`; `VideoAbout` reads all three (phone 388). Each look is logged
+as `browse.one-season {showId, seasons, retitled, from}`.
+
+A season page's list is INVISIBLE until it is positioned on the begun episode (or has none to place,
+or the hold stops, 700 ms at most), so its first visible frame is where it stays (ux-standard Â§2.7;
+phone 388: the armed row moved 97 dp after first draw). Logged as `browse.positioned {why, ms}`.
 
 ### A video's info block on Now playing (`TitleInfoBlock`)
 

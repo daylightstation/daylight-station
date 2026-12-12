@@ -368,6 +368,7 @@ public final class BrowseActivity extends Activity {
         // page grows to the page's widest (1440 dp), centred past it.
         scroller.addView(MaxWidthFrame.centred(this, column, pageMaxDp()));
         scroller.setOnScrollChangeListener((v, x, y, ox, oy) -> { focusScrolled(y, oy); nextTextPageIfNear(); collapseTitle(); });
+        holdUntilPositioned();
         panelColumn = new LinearLayout(this);
         panelColumn.setOrientation(LinearLayout.VERTICAL);
         panel = new ScrollView(this) {
@@ -1538,7 +1539,7 @@ public final class BrowseActivity extends Activity {
         refreshCount();
         // A season's or a show's header says its rows: its facts, and what its button plays.
         // After the rows bind: the scroll to the begun episode waits for their layout (placeFocus).
-        if (video() && detail()) { fillHeader(); showFocus(); }
+        if (video() && detail()) { fillHeader(); showFocus(); if (focusLayout == null) revealPositioned("no-focus"); }
         if (progressLine != null && !textBook()) loadProgress();
         if (textPage()) Log.i(TAG, "browse text level " + kind + ": " + rows.size() + " rows" + (offline ? " (offline)" : ""));
         // An artist's album count is the rows once home gives no count of its own.
@@ -3506,6 +3507,34 @@ public final class BrowseActivity extends Activity {
         main.postDelayed(() -> stopFocus("held"), FOCUS_HOLD_MS);
     }
 
+    /**
+     * ux-standard §2.7, nothing jumps (phone 388: browse.layout-shift "armed row" -97 dp on a season opened from
+     * Continue watching: the page drew at its top, then the scroll to the begun episode moved it). A season page's
+     * list is INVISIBLE until it is positioned: the resumed row placed, no row to place, the hold stopped, or
+     * {@link #POSITION_MAX_MS} at most. Its first visible frame is already where it stays.
+     */
+    private boolean positioned = true;
+    private long positionSince;
+    static final long POSITION_MAX_MS = 700;
+
+    private void holdUntilPositioned() {
+        if (!"season".equals(kind) || !video() || !detail()) return;
+        positioned = false;
+        positionSince = SystemClock.elapsedRealtime();
+        scroller.setVisibility(View.INVISIBLE);
+        main.postDelayed(() -> revealPositioned("deadline"), POSITION_MAX_MS);
+    }
+
+    private void revealPositioned(String why) {
+        if (positioned) return;
+        positioned = true;
+        scroller.setVisibility(View.VISIBLE);
+        long ms = SystemClock.elapsedRealtime() - positionSince;
+        Log.i(TAG, "browse.positioned " + why + " " + ms + "ms");
+        try { UiTelemetry.event("Browse", "browse.positioned", new JSONObject().put("why", why).put("ms", ms).put("kind", kind)); }
+        catch (org.json.JSONException ignored) { }
+    }
+
     /** Where the hold put the page (-1: not yet). A move away from it with no touch is logged with its stack, once. */
     private int focusY = -1;
     private boolean focusMoveLogged;
@@ -3555,6 +3584,7 @@ public final class BrowseActivity extends Activity {
         int y = ItemPage.listScroll(top, row.getHeight(), index <= firstEpisodeIndex() ? 0 : 1, max);
         boolean applied = y != scroller.getScrollY();
         if (applied) scroller.scrollTo(0, y);
+        revealPositioned(applied ? "scrolled" : "in-place");
         boolean first = focusY < 0;
         focusY = y;
         if (first) { checkFocus(500); checkFocus(2000); }
@@ -3597,6 +3627,7 @@ public final class BrowseActivity extends Activity {
         focusWhy = why;
         if (focusLayout != null) scroller.getViewTreeObserver().removeOnGlobalLayoutListener(focusLayout);
         focusLayout = null;
+        revealPositioned("stop-" + why);
         Log.i(TAG, "browse.scroll-to-resume stop " + why + " scrollY=" + scroller.getScrollY());
     }
 
@@ -4120,11 +4151,15 @@ public final class BrowseActivity extends Activity {
      * season (OneSeason), the page stands for it as from every other route, titled by the show with the show's
      * art (phone 387: Continue watching opened "Season 1"). Asked once, from the kept pair or the show's about.
      */
-    private boolean seasonAsked;
+    private boolean seasonAsked, noShowLogged;
     private void learnOnlySeason(JSONObject a) {
         if (onlySeason || seasonAsked || a == null || !"season".equals(kind) || !video() || !detail()) return;
         final String showId = a.optString("showId", ""), show = a.optString("show", "").trim();
-        if (showId.isEmpty() || show.isEmpty() || parent == null) return;
+        if (showId.isEmpty() || show.isEmpty() || parent == null) {
+            // Not asked yet: an about cached before it named the show says nothing; the fresh one may (phone 388).
+            if (!noShowLogged) { noShowLogged = true; oneSeasonEvent(showId, -1, false, "no-show"); }
+            return;
+        }
         seasonAsked = true;
         final String showPage = ShowContext.page(showId);
         final String kept = OneSeason.kept(prefs().getString(OneSeason.KEY + showPage, null), System.currentTimeMillis());
@@ -4140,7 +4175,10 @@ public final class BrowseActivity extends Activity {
             JSONObject sa = showAbout;
             int seasons = sa == null ? 0 : sa.optInt("seasons", 0);
             main.post(() -> {
-                if (isFinishing() || onlySeason || !page.equals(parent) || !OneSeason.standsForShow(page, kept, seasons)) return;
+                if (isFinishing() || onlySeason || !page.equals(parent)) return;
+                boolean stands = OneSeason.standsForShow(page, kept, seasons);
+                oneSeasonEvent(showId, seasons, stands, page.equals(kept) ? "kept" : "show-about");
+                if (!stands) return;
                 if (sa != null) prefs().edit().putString("about|" + showId, sa.toString()).apply();
                 prefs().edit().putString(OneSeason.KEY + showPage, OneSeason.keep(page, System.currentTimeMillis())).apply();
                 onlySeason = true;
@@ -4155,6 +4193,14 @@ public final class BrowseActivity extends Activity {
                 seasonButton();
             });
         });
+    }
+
+    /** browse.one-season {showId, seasons, retitled, from}: a season page's look at whether it stands for its show. */
+    private void oneSeasonEvent(String showId, int seasons, boolean retitled, String from) {
+        try {
+            UiTelemetry.event("Browse", "browse.one-season", new JSONObject().put("season", nz(parent)).put("showId", nz(showId))
+                    .put("seasons", seasons).put("retitled", retitled).put("from", from));
+        } catch (org.json.JSONException ignored) { }
     }
 
     /** A page with no name yet (opened by a link) takes the item's own title, by-line and cover. */
