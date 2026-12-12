@@ -61,6 +61,10 @@ Contents:
   button: those two are wrong most often.
 - **Sheets are dense.** A sheet of four settings must not take half the screen. Rows
   are only as tall as their content and the touch target need.
+- **Controls are never cut off.** A bottom row ends at or above the screen's height less
+  the navigation bar's inset (`NavClearance`), with three-button navigation too. When the
+  media and the controls do not both fit, the media gives way (cropped to its box), never
+  the controls.
 
 ### 2.2 Information: what and where
 

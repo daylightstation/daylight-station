@@ -480,6 +480,36 @@ public class DaylightMediaService extends MediaLibraryService {
     }
     private DrivingRadio radio;
     private android.content.SharedPreferences radioPrefs;
+
+    // ── play through, or stop after this (Autoplay, phone 389) ──
+    private android.content.SharedPreferences autoplayPrefs;
+    private boolean sleepEndOfItem, autoplayOn = true;
+    /** A choice changed on Now playing: the item playing now takes it at once. */
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener autoplayChanged = (p, key) -> applyPauseAtEnd("choice");
+    private final Player.Listener autoplayWatch = new Player.Listener() {
+        @Override public void onMediaItemTransition(MediaItem item, int reason) { applyPauseAtEnd("item"); }
+        @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM || autoplayOn) return;
+            // Stopped on the item's last frame; the queue did not move.
+            MediaItem now = player == null ? null : player.getCurrentMediaItem();
+            try {
+                dev.daylightstation.daylight.shellkit.UiTelemetry.event(DaylightMediaService.this, "Media", "media.ended",
+                        new org.json.JSONObject().put("advanced", false).put("why", sleepEndOfItem ? "sleep" : "autoplay-off")
+                                .put("scope", Autoplay.keyOf(now)));
+            } catch (org.json.JSONException ignored) { }
+        }
+    };
+
+    private void applyPauseAtEnd(String why) {
+        if (player == null) return;
+        MediaItem now = player.getCurrentMediaItem();
+        autoplayOn = Autoplay.onFor(autoplayPrefs, now);
+        boolean pause = Autoplay.pauseAtEnd(sleepEndOfItem, autoplayOn);
+        if (player.getPauseAtEndOfMediaItems() != pause) {
+            player.setPauseAtEndOfMediaItems(pause);
+            Log.i(TAG, "autoplay: pause at end " + pause + " (" + why + ", scope " + Autoplay.keyOf(now) + ")");
+        }
+    }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener driveChanged = (prefs, key) -> {
         if (session != null && DrivingRadioSettings.affectsDrive(key)) {
             cancelRadioHandoff();
@@ -1079,7 +1109,11 @@ public class DaylightMediaService extends MediaLibraryService {
             else quality.pick(q);
         };
         // "At the end of this": ExoPlayer pauses at the item's end, before the next one makes a sound.
-        callback.sleep.setPauseAtEndSink(on -> { if (player != null) player.setPauseAtEndOfMediaItems(on); });
+        // The sleep timer's "end of this" and play-through off (Autoplay) share the player's one pause at the end.
+        callback.sleep.setPauseAtEndSink(on -> { sleepEndOfItem = on; applyPauseAtEnd("sleep"); });
+        autoplayPrefs = Autoplay.prefs(this);
+        autoplayPrefs.registerOnSharedPreferenceChangeListener(autoplayChanged);
+        player.addListener(autoplayWatch);
         MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, sessionPlayer, callback);
         builder.setCustomLayout(CarControls.layout(false));
         // A tap on the media notification opens the Now playing screen on this phone's
@@ -1392,6 +1426,7 @@ public class DaylightMediaService extends MediaLibraryService {
     @Override
     public void onDestroy() {
         if (radioPrefs != null) radioPrefs.unregisterOnSharedPreferenceChangeListener(driveChanged);
+        if (autoplayPrefs != null) autoplayPrefs.unregisterOnSharedPreferenceChangeListener(autoplayChanged);
         if (current == this) current = null;
         try { KeepStore.get(this).removeKeptListener(keptChanged); } catch (RuntimeException noStore) { /* never watched */ }
         widgetUpdates.removeCallbacks(widgetTick);

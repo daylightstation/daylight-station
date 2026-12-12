@@ -391,6 +391,8 @@ public final class BrowseActivity extends Activity {
         mini = dev.daylightstation.daylight.shellkit.MiniPlayer.attach(this, "Browse");
         page.addView(mini.view(), new LinearLayout.LayoutParams(-1, -2));
         setContentView(page);
+        // The mini bars at the foot of the page stay above the navigation bar (phone 389).
+        dev.daylightstation.daylight.shellkit.NavClearance.apply(page, page.getPaddingBottom());
         swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
                 if (a == null || b == null || !neighbours.pages()) return false;
