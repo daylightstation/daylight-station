@@ -8,7 +8,7 @@ The build, `tools/verify-build.mjs` and the device CLI read that folder
 (`tools/devices-dir.mjs`). In these pages `devices/<id>.yml` means that file. This page describes how a
 built app behaves and how to operate it. The kiosk capabilities have their own page, `__docs/reference/android/kiosk.md`. The native
 screens' tokens and components (window classes, navigation rail, grids, shelves, sheets)
-are in [the design system](design-system.md). Building,
+are in [the design system](design-system.md), and the bar a screen must clear before it ships (style rules, exit criteria, common mistakes) is the [UX standard](ux-standard.md). Building,
 adding a device and adding a capability are covered in
 `_extensions/daylight-android/README.md`.
 

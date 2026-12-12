@@ -1,0 +1,313 @@
+# Android UX standard
+
+The bar every native screen on the phone and the tablet must clear before it ships.
+[The design system](design-system.md) says *which* tokens and components to use; this
+page says *how good* the result has to be, how to check it, and the mistakes that keep
+coming back.
+
+It was written from about 75 corrections the owner made during one stretch of phone
+playback work (2026-12). Each rule below exists because it was broken at least once.
+
+Contents:
+
+1. [Expectations](#1-expectations): how the work is done
+2. [Style rules](#2-style-rules): what a good screen looks like
+3. [Media types](#3-media-types): one layout does not fit all
+4. [Exit criteria](#4-exit-criteria): the checklist before a build goes out
+5. [Common mistakes](#5-common-mistakes): with the real examples
+6. [FAQ](#6-faq)
+
+---
+
+## 1. Expectations
+
+- **The screen is the test.** Unit tests and a green build prove the code runs, not that
+  the screen is right. A change to a screen is done when it has been seen on the device,
+  in a screenshot, in every state it touches.
+- **Check it yourself.** Don't ask the owner to look at something you can screenshot
+  yourself. Ask only when the check needs a human (a sound, a feel, a physical button),
+  and say exactly what to look at.
+- **Don't say "done" until you have looked.** Report what you saw, with the screenshot.
+  If a part was not checked, say so in the same sentence.
+- **Subtract before you add.** A fix that adds a row, a label or a control to
+  something already crowded is usually the wrong fix. First ask what can go.
+- **Fix the cause.** When the same kind of problem shows up a second time (a wrong word,
+  a layout that suits one media type only), fix the layer that produces it (the lexicon,
+  the type handler, the shared component), not the one screen.
+- **One screen, one agent.** Two agents editing the same activity or component overwrite
+  each other. Split work by file area, and serialise work on shared files.
+- **Don't take over a device someone is using.** Check what's in the foreground before
+  every tap. If the owner is using it, wait.
+
+## 2. Style rules
+
+### 2.1 Space
+
+- **No empty bands.** Any vertical gap taller than about one text line that holds nothing
+  is a defect. Fill it with something useful about the item, or close it up.
+- **Media is full-bleed.** Thumbnails, covers, art and the video viewport run edge to
+  edge: no side margin, no rounded corners, no card behind them. Text and controls keep
+  the window margin; only media bleeds.
+- **Use the true aspect ratio.** 16:9 for episodes and video, about 2:3 for posters, 1:1
+  for album covers. Never letterbox a picture inside a box of another shape, and never
+  pad it with a filler panel.
+- **Put small facts on the media.** Duration, episode number and progress go on the
+  thumbnail (duration bottom right, number top left, progress along the bottom edge), not
+  on a text line of their own.
+- **Fill the width.** If a list leaves the right half of the screen empty, it should be
+  two columns (as the device picker is).
+- **Spacing comes from the grid.** One window margin (16 dp on a phone), steps of 4 and
+  8 dp. Look specifically at the space above the first element and below the primary
+  button: those two are wrong most often.
+- **Sheets are dense.** A sheet of four settings must not take half the screen. Rows
+  are only as tall as their content and the touch target need.
+
+### 2.2 Information: what and where
+
+- **The user always knows what this is.** For anything in a series, show the show name,
+  the season and episode, and "of N" ("Ambient · S1 E2 of 11"). Don't make anyone
+  remember a number: "Resume E3 · Forest Cabin Fireplace", not "Resume 12".
+- **The user always knows where it plays.** Any control that starts playback names its
+  target ("Living Room", "This phone"). An icon alone is not enough.
+- **Say each fact once.** If the sheet's title says "Quality", the row doesn't also say
+  "Quality", and "Auto" doesn't appear twice. Same for page titles: if the big title says
+  "Ambient", the header bar doesn't repeat it until the big title has scrolled off.
+- **State labels must be true.** A half-watched movie says "Resume · 24 min left", not
+  "Play 1 h 43 min". Use "Watched Dec 3", not "Watched · 2023". Labels are computed
+  from state, never fixed per page.
+- **Hierarchy has one top.** One primary action (filled, accent colour) and one primary
+  text (the title). Everything else is visibly secondary. A secondary chip that is
+  brighter than Play is a bug.
+- **Show what the data has.** A poster, description, runtime and cast that exist but
+  aren't shown, next to an empty band, is a defect.
+
+### 2.3 Words
+
+- **No hard-coded nouns.** "Course", "lesson", "episode", "poem", "track", "chapter" come
+  from the lexicon (each library's kind, overridable per source in its manifest). The
+  code's default is a neutral word ("item"). "Remembered for this course" on something
+  that is not a course was the bug that started this rule.
+- **One wording per idea.** Pick one phrase and use it everywhere ("Remembered for this
+  collection"). Two phrasings for the same thing read as two different things.
+- **Devices have a short and a long name, and a preposition.** "Piano" / "Piano tablet",
+  "in the Office", "on the Piano". Use the short name in chips and buttons and the long
+  name in lists.
+- **Here and there.** "This phone" is the only *here* on the phone. Every other device is
+  named, even if it is in the same room.
+- **Sentence case** everywhere, including system-sourced labels ("Approvals", not
+  "approvals").
+- **No stray text.** A label without a purpose (a leftover debug string, an orphan
+  word) blocks the release.
+
+### 2.4 Who does what
+
+Keep these apart, everywhere:
+
+| The user wants to | Control | Never mixed with |
+|---|---|---|
+| Pick which device they are looking at / controlling | the header device name with ▾ | actions on the content |
+| Act on what is playing there (stop, power, volume, quality, search, clear) | ⋮ | switching device |
+| Send what is playing somewhere else | Move | just switching the view |
+| Start something, and choose where | the split play button: action on the left, target on the right | a separate cast button |
+
+- Play always plays on the target shown on the button. There is no hidden "most
+  recent device".
+- Moving asks, or has a default for, *what* moves: this item, or the whole queue.
+- A destructive action (Stop and go home, Clear queue) is in ⋮ or behind a confirm.
+  Never next to transport controls where a thumb lands.
+
+### 2.5 Every control does what it looks like
+
+- **No dead affordances.** A chevron must navigate. A ▾ must open a list. A thing that
+  looks tappable is tappable, and does what its look says.
+- **Whole rows are targets.** The top bar's back arrow *and* the title next to it go
+  back. Row taps hit the whole row. Touch targets are at least 48 dp.
+- **Nothing hides behind long-press alone.** Long-press can be a shortcut, but every
+  option it reaches is also under a visible ⋮.
+- **Gestures mirror navigation.** Swipe down minimises (and the motion looks like it);
+  swipe sideways on a list item drills in or out.
+- **Don't offer what doesn't apply.** No shuffle on a course. If an option is
+  unavailable for a reason the user would care about, show it greyed with the reason.
+
+### 2.6 Controls
+
+- **Sliders with notches label their notches**, at least the anchors (1×, 2×). The
+  current value sits on the thumb, not detached at the far edge.
+- **Ranges have room on both sides of normal.** Speed runs 0.5× to 3× on a log scale, so
+  1× sits near the middle.
+- **A mode is a state, not a notch.** Quality "Auto" is the first stop of the quality
+  control, with a line saying what it's doing now ("Auto · playing 720p"). It is not a
+  separate switch next to a slider that also says Auto.
+- **One control per setting,** shared by every place that shows it (the Now Playing
+  sheet and the browse sheet use the same component).
+
+### 2.7 Stability and motion
+
+- **Nothing shifts as it loads.** Every element has its final height before its data
+  arrives (fixed row heights, reserved text lines, placeholder boxes the size of the
+  art). Content fades into place; it does not push things down. Text is clamped and
+  ellipsised to its slot.
+- **No re-sorting in front of the user.** Order is computed before the list is shown
+  (the current device first, then devices with something playing, then idle ones). Tiles
+  don't move around on open.
+- **No jitter.** Position updates do not change widths: tabular numbers, fixed-width time
+  labels.
+- **Motion tells the truth.** Minimising shrinks the player into its mini bar ("the genie
+  in the bottle"); tapping the bar grows it back out of the same place. One object
+  travels; text never floats loose, and the same title is never on screen twice.
+- **React at once.** A slow action (a Move takes seconds) shows its progress the moment
+  it's tapped, on both devices.
+
+### 2.8 Overlays and notices
+
+- **Everything is dismissible.** A swipe sideways or down dismisses any notice or card.
+  Nothing persistent sits in the notification shade unless the user can switch it off.
+- **Notices never cover controls.** They sit above the mini bars and the bottom nav,
+  never over the transport or the bottom row, and touches beside them pass through.
+- **Notices are short.** One line ("Stopped · Undo"), gone after about 4 seconds or on
+  the next tap, one at a time.
+- **Settings stay granular.** A group of switches does not become one master switch.
+  Long groups collapse; they are not merged.
+
+### 2.9 Remembered settings
+
+- Speed, quality and audio-only are remembered **per context** (a show, a course, a
+  collection), not per device or per session. Changing speed for a lecture series does
+  not change it for a movie.
+- The sheet says the scope ("Remembered for this collection").
+- Defaults come from the library or collection setting, never from a test someone left
+  behind. Poems are 1×.
+
+## 3. Media types
+
+Most layout bugs came from designing one type and assuming the rest. Every screen that
+shows an item handles each of these on purpose:
+
+| Kind | Art shape | Now Playing on the phone (portrait) | Context line | Below the title |
+|---|---|---|---|---|
+| Episode | 16:9 still or video | video full-bleed on top | Show · S1 E2 of 11 › | episode description, Up next |
+| Movie | 2:3 poster | video on top, small poster beside the title | year · runtime · rating | description, director or cast |
+| Course lesson / talk | 16:9 or square | as the episode | Course · Lesson 3 of 20 › | description, Up next |
+| Music track | 1:1 cover | large centred cover, centred text | Album › | artist ›, waveform |
+| Audiobook / poem / scripture | 1:1 or 2:3 cover | as music | Book · Chapter or Poem 71 of 74 › | read-along when available |
+| YouTube / clip | 16:9 | as the episode | Channel › | upload date, description |
+
+For every new screen or change, check:
+
+- **Every kind has a layout,** and the layout is chosen from the item's kind (from the
+  lexicon), not from "has a video".
+- **A fix to one kind is checked on the others.** If music's cover handling changes,
+  poems and audiobooks get it too, through the shared handler.
+- **Every action exists for every kind where it makes sense.** Move, speed, the queue
+  and the context drill-down are on music if they're on video.
+- **Metadata gaps are fixed at the source.** An embedded cover, a YouTube thumbnail or a
+  missing description is an API problem; the screen does not work around it.
+
+## 4. Exit criteria
+
+A change to a phone or tablet screen ships when all of these are true. Copy the list into
+the report.
+
+**Seen on the device**
+
+- [ ] Screenshot of every state the change touches: loading, loaded, empty, error.
+- [ ] Screenshot of every media kind in §3 the screen can show, playing **on this
+      device** and **on a screen** (remote control view).
+- [ ] Portrait and, for the tablet, landscape.
+- [ ] Animations recorded (`adb shell screenrecord`) and looked at frame by frame;
+      no frame shows a duplicate, a ghost or a jump.
+
+**Space and information**
+
+- [ ] No empty band taller than one text line.
+- [ ] Media is full-bleed at its true aspect ratio.
+- [ ] The user can tell what is playing (show, season, episode, name) and where it plays.
+- [ ] No fact appears twice on the screen.
+- [ ] State labels are true (Resume vs Play, time left, watched date).
+
+**Words**
+
+- [ ] No hard-coded media noun; it comes from the lexicon.
+- [ ] Device names: short in chips, long in lists, correct preposition.
+- [ ] Sentence case; no stray text; one wording per idea across screens.
+
+**Interaction**
+
+- [ ] Every tappable element does what it looks like, and is at least 48 dp.
+- [ ] Where-it-plays, act-on-it and move-it are separate controls (§2.4).
+- [ ] Every long-press option is also reachable from a visible ⋮.
+- [ ] Every notice and card can be swiped away and covers no control.
+
+**Stability**
+
+- [ ] No layout shift between loading and loaded (compare the two screenshots).
+- [ ] No reordering after the list is first drawn.
+- [ ] Time and position updates don't change any width.
+
+**Process**
+
+- [ ] Tests for the logic (labels, routing, mapping), plus the build for both the phone
+      and the tablet.
+- [ ] The design system page updated if a component changed.
+- [ ] The report lists what was seen, with screenshots, and anything not checked.
+
+## 5. Common mistakes
+
+The mistakes behind most corrections, with the case that taught each one.
+
+| Mistake | What happened | Rule |
+|---|---|---|
+| Shipping from tests | The build passed; Now Playing had a 380 px empty band under the title | §1, §4 |
+| Designing one type | The music Now Playing inherited the video layout; poems missed the music fixes; music had no Move | §3 |
+| Adding instead of replacing | A redesign added a chip row repeating the episode line, three time rows and a speed pill brighter than Play | §1, §2.2 |
+| A number without a name | "Resume episode 12", "Resume 2"; the context line without the show name | §2.2 |
+| A fixed label | "Play 1 h 43 min" on a movie with 24 min left; "for this course" on a TV show | §2.2, §2.3 |
+| Two controls for one setting | Quality as a switch plus a slider, both saying "Auto" | §2.6 |
+| Header and menu overlapping | The device name opened the actions; ⋮ held only search and clear | §2.4 |
+| Cast next to Play | Unclear where Play would play once casting had started | §2.4 |
+| Dead affordances | A right chevron going nowhere; a ▾ that did nothing the swipe didn't | §2.5 |
+| Snapping into place | Pages loaded blank, then rows jumped in; device tiles re-sorted after opening | §2.7 |
+| Floating text in animations | The title copy jumped left, overlapped other text and vanished; fixed by moving no text at all | §2.7 |
+| Stuck overlays | A large "Stopped · Undo" toast covering buttons that couldn't be swiped away; an undismissible connection card | §2.8 |
+| One-season dead end | Tapping the show opened a page whose only action was opening its single season | §2.5 |
+| Test data left behind | A 2× default on poems, set while testing | §2.9 |
+| Asking instead of checking | Asking the owner to look at a screen the agent could screenshot | §1 |
+| Agents colliding | Two agents rewriting the same activity; work lost | §1 |
+
+## 6. FAQ
+
+**The screen looks fine on the video I tested. Is that enough?**
+No. Check every kind in §3. Music, poems and YouTube broke from video-only testing more
+than anything else.
+
+**There's empty space. Should I pull the controls up or fill it?**
+Fill it first, with something the user would want about the item (description,
+cast, up next). Close the gap only when the item has nothing more to say. Controls stay
+at the bottom, where the thumb is.
+
+**Where does the word "lesson" (or "poem", "track") come from?**
+The lexicon: the library's kind in the media config, overridable per source in its
+manifest. If the word you need isn't there, add it to the lexicon, not to the screen.
+
+**Play, Cast, Move: which one do I need?**
+Play starts something on the target shown on the button. Move sends what's playing
+somewhere else. Switching which device you're looking at is the header ▾. There is no
+separate Cast button. See §2.4.
+
+**Can I hide an option behind a long-press to save space?**
+Only as a shortcut. The same option must be in a visible ⋮.
+
+**How do I prove there's no layout shift?**
+Screenshot at the first frame (or record) and again once loaded, then compare element
+positions. Rows, titles and art must be in the same place in both.
+
+**Who checks on the device, me or the owner?**
+You do. The owner should only be asked for things a screenshot can't show.
+
+**The owner is using the phone. Can I install?**
+Only if nothing is playing on the phone itself and the foreground app is not
+mid-task. Never tap while the owner is using it.
+
+**What goes in the report?**
+What you saw, with screenshots or frame strips; what passed in §4; what was not checked
+and why. Not "should work".

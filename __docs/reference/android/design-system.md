@@ -6,6 +6,9 @@ screen asks for its window class, takes margins, gutters and column counts from 
 builds from the components below, so the same code lays out a phone in portrait and a
 tablet in landscape.
 
+This page lists the tokens and components. How good a screen built from them has to be,
+and how to check it before it ships, is in the [UX standard](ux-standard.md).
+
 ## Views and Compose
 
 Existing screens are plain Views built from the components below. New screens may be written
