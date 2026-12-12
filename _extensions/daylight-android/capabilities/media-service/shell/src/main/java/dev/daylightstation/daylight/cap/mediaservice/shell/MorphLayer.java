@@ -29,6 +29,7 @@ final class MorphLayer {
     private final android.graphics.drawable.Drawable pageBackground;
     private final int artWas, titleWas;
     private final int[] origin = new int[2];
+    private final android.graphics.Rect clip = new android.graphics.Rect();
     private float coverCorner;
 
     /**
@@ -37,7 +38,8 @@ final class MorphLayer {
      * @param art the cover view (its drawable is copied; none: a tile of {@code tile})
      * @param title the title line (its words and type are copied)
      */
-    MorphLayer(FrameLayout host, View page, View art, Drawable artDrawable, TextView title, int pageColor, int tile, MiniMorph morph) {
+    MorphLayer(FrameLayout host, View page, View art, Drawable artDrawable, TextView title, CharSequence words, int pageColor,
+               int barFill, int tile, float elevation, MiniMorph morph) {
         Context c = host.getContext();
         this.host = host;
         this.page = page;
@@ -45,7 +47,8 @@ final class MorphLayer {
         this.title = title;
         this.morph = morph;
         host.getLocationOnScreen(origin);
-        backdrop = new Backdrop(c, pageColor);
+        backdrop = new Backdrop(c, pageColor, barFill);
+        backdrop.setElevation(elevation);
         host.addView(backdrop, 0, new FrameLayout.LayoutParams(-1, -1));
         cover = new ImageView(c);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -59,22 +62,34 @@ final class MorphLayer {
         });
         cover.setClipToOutline(true);
         place(cover, morph.coverFrom);
-        words = new TextView(c);
-        words.setText(title.getText());
-        words.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.getTextSize());
-        words.setTypeface(title.getTypeface());
-        words.setTextColor(title.getCurrentTextColor());
-        words.setSingleLine(true);
-        words.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        words.setIncludeFontPadding(title.getIncludeFontPadding());
-        place(words, morph.titleFrom);
+        this.words = new TextView(c);
+        this.words.setText(title.getText().length() > 0 ? title.getText() : words);
+        TextView copy = this.words;
+        copy.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.getTextSize());
+        copy.setTypeface(title.getTypeface());
+        copy.setTextColor(title.getCurrentTextColor());
+        copy.setSingleLine(true);
+        copy.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copy.setIncludeFontPadding(title.getIncludeFontPadding());
+        place(copy, morph.titleFrom);
         pageBackground = page.getBackground();
         page.setBackground(null);
         artWas = art.getVisibility();
         titleWas = title.getVisibility();
         art.setVisibility(View.INVISIBLE);
         title.setVisibility(View.INVISIBLE);
+        // The card is raised for its shadow; the page and the copies sit above it (a raised view draws over lower ones).
+        pageZ = page.getTranslationZ();
+        page.setTranslationZ(elevation + 1);
+        cover.setTranslationZ(elevation + 1);
+        copy.setTranslationZ(elevation + 1);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            cover.setOutlineAmbientShadowColor(0);
+            cover.setOutlineSpotShadowColor(0);
+        }
     }
+
+    private final float pageZ;
 
     /** Lays a copy at its start rect, once; frames then only translate and scale it from its top-left. */
     private void place(View v, MiniMorph.Box at) {
@@ -90,14 +105,18 @@ final class MorphLayer {
     void show(float p) {
         MiniMorph.Frame f = morph.at(p);
         page.setAlpha(f.content);
-        backdrop.set(f.page.l - origin[0], f.page.t - origin[1], f.page.r - origin[0], f.page.b - origin[1], f.pageCorner);
+        float l = f.page.l - origin[0], t = f.page.t - origin[1], r = f.page.r - origin[0], b = f.page.b - origin[1];
+        backdrop.set(l, t, r, b, f.pageCorner, f.fill);
         backdrop.setAlpha(f.reveal);
+        // The page shows only inside the card: nothing of it is left behind over home while the card shrinks.
+        clip.set(Math.round(l - page.getLeft()), Math.round(t - page.getTop()), Math.round(r - page.getLeft()), Math.round(b - page.getTop()));
+        page.setClipBounds(clip);
         move(cover, morph.coverFrom, f.cover, false);
         coverCorner = f.coverCorner;
         cover.invalidateOutline();
         cover.setAlpha(f.reveal);
         move(words, morph.titleFrom, f.title, true);
-        words.setAlpha(f.reveal);
+        words.setAlpha(f.words);
     }
 
     private static void move(View v, MiniMorph.Box from, MiniMorph.Box to, boolean uniform) {
@@ -115,26 +134,47 @@ final class MorphLayer {
         host.removeView(cover);
         host.removeView(words);
         page.setBackground(pageBackground);
+        page.setClipBounds(null);
+        page.setTranslationZ(pageZ);
         page.setAlpha(1f);
         art.setVisibility(artWas);
         title.setVisibility(titleWas);
     }
 
-    /** The page's background as one rounded rect. */
+    /** The card: the page's background as one rounded rect with a shadow, its colour going to the bar's fill. */
     private static final class Backdrop extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private final int from, to;
         private float corner;
 
-        Backdrop(Context c, int color) {
+        Backdrop(Context c, int from, int to) {
             super(c);
-            paint.setColor(color);
+            this.from = from;
+            this.to = to;
+            paint.setColor(from);
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) {
+                    o.setRoundRect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom), corner);
+                }
+            });
         }
 
-        void set(float l, float t, float r, float b, float radius) {
+        void set(float l, float t, float r, float b, float radius, float fill) {
             rect.set(l, t, r, b);
             corner = radius;
+            paint.setColor(mix(from, to, fill));
+            invalidateOutline();
             invalidate();
+        }
+
+        private static int mix(int a, int b, float p) {
+            int out = 0;
+            for (int shift = 0; shift < 32; shift += 8) {
+                int x = (a >>> shift) & 0xff, y = (b >>> shift) & 0xff;
+                out |= (Math.round(x + (y - x) * p) & 0xff) << shift;
+            }
+            return out;
         }
 
         @Override protected void onDraw(Canvas canvas) { canvas.drawRoundRect(rect, corner, corner, paint); }

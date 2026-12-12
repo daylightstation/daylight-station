@@ -37,6 +37,8 @@ final class MiniPlayerRail {
     private String target = "local";
     /** Compact: one slim line (cover, title, Play/Pause); a tap expands it in place of opening (MiniPlayer's accordion). */
     private boolean compact;
+    /** The bar's fill (the cover's tint over the surface), for Now playing's morph to end on. */
+    private int fill;
     private Runnable expand;
     private LinearLayout row;
 
@@ -113,7 +115,10 @@ final class MiniPlayerRail {
         bar.setOnTouchListener(this::swipe);
         UiTelemetry.tag(bar, "mini.open");
         // Where it sits, for Now playing's minimize/maximize morph (MiniBounds).
-        bar.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> { if (!compact) MiniBounds.record(target, bar, cover, title); });
+        // After any layout pass or scroll of the window, not only this bar's own layout: a rail added above or below
+        // moves the whole stack, and this bar's own bounds in its parent do not change (phone 382: a stale rect).
+        bar.getViewTreeObserver().addOnGlobalLayoutListener(laidOut);
+        bar.getViewTreeObserver().addOnScrollChangedListener(scrolled);
         paint();
     }
 
@@ -159,9 +164,19 @@ final class MiniPlayerRail {
 
     View view() { return bar; }
 
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener laidOut = this::recordBounds;
+    private final android.view.ViewTreeObserver.OnScrollChangedListener scrolled = this::recordBounds;
+
+    /** This rail's place on the screen, for Now playing's morph (MiniBounds); a folded rail records nothing. */
+    private void recordBounds() {
+        if (compact) return;
+        MiniBounds.record(target, MiniBounds.measure(bar, cover, title), fill);
+    }
+
     void start() {
         if (listening) return;
         listening = true;
+        bar.post(this::recordBounds);
         NowPlayingNote.listen(changed);
         draw();
     }
@@ -175,6 +190,8 @@ final class MiniPlayerRail {
 
     void release() {
         stop();
+        android.view.ViewTreeObserver o = bar.getViewTreeObserver();
+        if (o.isAlive()) { o.removeOnGlobalLayoutListener(laidOut); o.removeOnScrollChangedListener(scrolled); }
         art.shutdownNow();
     }
 
@@ -344,10 +361,12 @@ final class MiniPlayerRail {
         NowPlayingNote.Entry e = entry();
         if (e == null) return;
         event("mini.open", "how", how);
-        if (!compact) MiniBounds.record(target, bar, cover, title);
+        // The tapped rail's bounds, measured now: Now playing grows out of this rail, the second one too.
+        int[] from = compact ? null : MiniBounds.measure(bar, cover, title);
+        if (from != null) MiniBounds.record(target, from, fill);
         // The bar's bounds: Now playing grows out of them (its maximize, the reverse of the swipe down).
         Intent i = new Intent().setClassName(activity, MiniPlayer.NOW_PLAYING).putExtra("target", e.target).putExtra("targetName", e.targetName)
-                .putExtra(MiniPlayer.EXTRA_FROM_MINI, compact ? null : MiniBounds.of(target))
+                .putExtra(MiniPlayer.EXTRA_FROM_MINI, from)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         try { activity.startActivity(i); } catch (RuntimeException absent) { /* not in this build */ }
     }
@@ -418,7 +437,7 @@ final class MiniPlayerRail {
     /** The surface, tinted by the cover's colour when there is one. */
     private void paint() {
         DaylightTheme c = t.withAccent(accent);
-        int fill = ThemeColors.mix(t.surfaceVariant, c.primary, accent == CoverColor.NONE ? 0 : 0.22);
+        fill = ThemeColors.mix(t.surfaceVariant, c.primary, accent == CoverColor.NONE ? 0 : 0.22);
         bar.setBackground(t.pressable(new android.graphics.drawable.ColorDrawable(fill)));
         progress.setBackgroundColor(c.primary);
         int glyph = ThemeColors.readableOn(fill);

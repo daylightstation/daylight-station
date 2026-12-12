@@ -234,14 +234,19 @@ collapses it into the mini player, and tapping the mini player runs the exact re
 off the screen and the bar never pops in.
 
 - **What moves.** The cover travels to the mini player's cover, the title to the mini title, and the
-  page's background shrinks into the bar's bounds; its corners round as it leaves the window's edges
-  (24 dp halfway) and settle on the bar's. The rest of the page (header, context, controls) has faded by
-  40 % of the way. Over the last 15 % the page and the travelling cover and title fade to reveal the real
-  mini bar, drawn beneath in the same place. At no frame is the screen empty.
+  page's background, a raised card (6 dp shadow), shrinks into the bar's bounds. Its corners round as it
+  leaves the window's edges (24 dp halfway) and settle on the bar's, and its colour goes from the page's
+  to the bar's fill. The page shows only inside the card. The rest of the page (header, context,
+  controls) has faded by 40 % of the way. The card stays solid until it reaches the bar: over the last
+  15 % it and the travelling cover fade to reveal the real mini bar, drawn beneath in the same place. The
+  travelling title hands over earlier, gone between 60 % and 85 %, so no copy of it sits over the real
+  one. At no frame is the screen empty. (Phone 382: a card in the page's own colour over a home of the
+  same colour read as nothing, leaving a cover and a title floating, and the copied title ghosted over
+  the bar.)
 - **Interactive.** The collapse follows the finger: the page's top is under it (`MiniMorph.progress`).
   Let go past 30 % of the way, or with a downward fling of 1800 px/s, and it completes; a slower release
   short of that, or a fling back up, springs it back (`MiniMorph.completes`).
-- **Timing.** A run takes its share of 320 ms (never under 120 ms) on a symmetric smoothstep, so a reverse
+- **Timing.** A run takes its share of 360 ms (never under 220 ms; phone 382's 120 ms finish read as a jump) on a symmetric smoothstep, so a reverse
   run shows the same frames backwards. The system's animator duration scale applies; at 0 the switch is
   instant.
 - **How it is built.** NowPlaying and home are separate activities, so this is a container transform in
@@ -251,9 +256,12 @@ off the screen and the bar never pops in.
   rounded rect behind the page, and copies of the cover and the title above it, moved by translation and
   scale only (no layout per frame) to keep 60 fps. `MiniMorph` holds the geometry as a pure function of
   progress (0 the full player, 1 the bar).
-- **Where the bar is.** Each full rail records its screen bounds whenever it lays out (`MiniBounds`), and
-  a tap sends them to Now playing (`MiniPlayer.EXTRA_FROM_MINI`). A collapse uses its target's rail, else
-  the last rail drawn, else where a rail would sit at the bottom (`MiniMorph.estimatedBar`).
+- **Where the bar is.** Each full rail records its screen bounds and fill, by its own target, after every
+  layout pass and scroll of its window (`MiniBounds`; its own layout alone missed a rail the stack moved).
+  A tap measures the tapped rail then and there and sends it to Now playing
+  (`MiniPlayer.EXTRA_FROM_MINI`), so the second rail grows from itself. A collapse uses its own target's
+  rail (a screen's: the screen's rail, never this phone's); only a target with no rail yet takes the last
+  rail drawn, and with none, where a rail would sit at the bottom (`MiniMorph.estimatedBar`).
 - **Logged.** `np.transition` {direction: minimize or maximize, ms, outcome: completed or cancelled}.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
