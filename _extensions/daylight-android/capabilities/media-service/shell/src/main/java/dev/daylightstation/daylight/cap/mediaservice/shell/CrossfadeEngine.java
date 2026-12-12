@@ -215,6 +215,8 @@ final class CrossfadeEngine implements Player.Listener {
         if (main.getCurrentMediaItemIndex() != planIndex || !main.getPlayWhenReady()) return;
         // A sleep timer set after the plan was made: its own fade and end-of-item pause win.
         if (SleepTimer.isSet()) { releaseTail(); return; }
+        // Play-through off (Autoplay): the song ends where it is; nothing fades into the next.
+        if (main.getPauseAtEndOfMediaItems()) { releaseTail(); return; }
         if (tail == null || tail.getPlaybackState() != Player.STATE_READY) {
             Log.i(TAG, "crossfade: no fade, the outgoing copy was not ready");
             skipped("tail_not_ready");

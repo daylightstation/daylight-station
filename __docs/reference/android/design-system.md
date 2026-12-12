@@ -298,6 +298,30 @@ off the screen and the bar never pops in.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
 
+### Play through, or stop after this (`ThenRow`, `Autoplay`)
+
+Phone 389, the owner: Three Little Pigs ran on into E37 "Old King Cole". Now playing has one row over
+the bar, under any info block: "Then: E38 · Old King Cole" with a switch, or "Then: stop" when off.
+One line, the whole row the target, 48 dp at least. When it shows, the info block drops its "Up next"
+row so the next item is named once. It is GONE on a screen (the screens' player has no way to be told
+to stop after an item) and when nothing follows.
+
+The choice is kept on this phone per collection (its list, else its show, else its album; films share
+one) and said as "Remembered for this show", the speed and quality wording. Default: on for shows,
+playlists and audio; off for films. Off, the service sets ExoPlayer's pause at the end of media items:
+the item stops on its last frame, the queue does not move, Play goes on to the next, and no crossfade
+runs into it. The sleep timer's "end of this" shares the same switch. Logged as
+`np.autoplay {on, scope, from}` and, at the end, `media.ended {advanced: false}`.
+
+### The bottom row and the navigation bar (`NavClearance`)
+
+Phone 389: a 4:3 cartoon took 270 dp and the deck ran 8 dp past the window, cutting off the bottom
+row's icons. In one column the media now takes what the deck's rows leave (`NowPlayingFrame.mediaRoom`,
+measured from content in the stage's own pass) and is cropped to its box; the controls never give
+way. Now playing's and a browse page's roots are padded by whatever part of them lies under the
+navigation bar (`NavClearance`), so a bottom row or a mini bar ends at or above the screen's height
+less the bar's inset.
+
 ### Descriptions (`Descriptions.clean`)
 
 A description shown in a row or in the info block has the channel's promotion taken out (phone 387:

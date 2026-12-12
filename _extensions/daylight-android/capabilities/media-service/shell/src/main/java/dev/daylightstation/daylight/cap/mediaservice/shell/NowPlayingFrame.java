@@ -249,6 +249,16 @@ final class NowPlayingFrame {
      * picture (a cover, a still, a poster) by its centre crop, a live video by its surface laid larger than the
      * box ({@link FrameTrim#cover}). Phone 366 narrowed a live video instead, leaving 12 dp of page each side.
      */
+    /**
+     * The height the media may take in one column: what the player has less what the deck's rows need (phone 389: a
+     * 4:3 cartoon took 270 dp, the deck ran 8 dp past the window, and the bottom row's icons were cut off). The media
+     * gives way (mediaBox crops it), never the controls; never under {@code minPx}. {@code avail} 0: no bound.
+     */
+    static int mediaRoom(int avail, int deckNeed, int minPx) {
+        if (avail <= 0) return avail;
+        return Math.max(minPx, avail - Math.max(0, deckNeed));
+    }
+
     static int[] mediaBox(int width, int avail, float ratio, int cap) {
         int maxH = avail <= 0 ? Integer.MAX_VALUE : avail;
         if (cap > 0) maxH = Math.min(maxH, cap);

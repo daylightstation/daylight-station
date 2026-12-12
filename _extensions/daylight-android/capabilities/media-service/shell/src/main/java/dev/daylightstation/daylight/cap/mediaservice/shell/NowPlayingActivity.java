@@ -3324,7 +3324,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
     private final RenderLoop renderLoop = new RenderLoop(new RenderLoop.Poster() {
         @Override public void post(Runnable r) { main.post(r); }
         @Override public void postDelayed(Runnable r, long ms) { main.postDelayed(r, ms); }
-    }, () -> { renderNow(); placeStatus(); placeLeftover(); });
+    }, () -> { renderNow(); placeStatus(); placeLeftover(); paintThen(); });
 
     private void render() { renderLoop.render(); }
 
@@ -3484,7 +3484,9 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         if (!on) { infoBlock.fit(0); return; }
         MediaController c = controller;
         String next = "";
-        if (c != null && detailFace == NowPlayingFrame.Face.EPISODE && c.getNextMediaItemIndex() != androidx.media3.common.C.INDEX_UNSET) {
+        // The play-through row names what is next (ThenRow): the block never says it twice.
+        boolean thenSays = thenRow != null && thenRow.getVisibility() == View.VISIBLE;
+        if (!thenSays && c != null && detailFace == NowPlayingFrame.Face.EPISODE && c.getNextMediaItemIndex() != androidx.media3.common.C.INDEX_UNSET) {
             MediaItem n = c.getMediaItemAt(c.getNextMediaItemIndex());
             SeriesLine s = NodeItems.series(n);
             next = TitleInfo.upNext(s == null ? 0 : s.episode(), n.mediaMetadata.title == null ? "" : n.mediaMetadata.title.toString());
@@ -3509,6 +3511,39 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
     }
 
     private String posterAsked = "";
+
+    /** Play through, or stop after this (Autoplay, ThenRow). */
+    private ThenRow thenRow;
+
+    /** The row from the queue now: what is next and whether it plays on. GONE on a screen or with nothing next. */
+    private void paintThen() {
+        if (thenRow == null) return;
+        MediaController c = controller;
+        MediaItem now = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        int nextAt = c == null ? androidx.media3.common.C.INDEX_UNSET : c.getNextMediaItemIndex();
+        boolean shown = now != null && Autoplay.shown(remote(), nextAt != androidx.media3.common.C.INDEX_UNSET);
+        String next = "";
+        if (shown) {
+            MediaItem n = c.getMediaItemAt(nextAt);
+            SeriesLine s = NodeItems.series(n);
+            next = Autoplay.next(s == null ? 0 : s.episode(), n.mediaMetadata.title == null ? "" : n.mediaMetadata.title.toString());
+        }
+        boolean on = Autoplay.onFor(Autoplay.prefs(this), now);
+        boolean was = thenRow.getVisibility() == View.VISIBLE;
+        thenRow.bind(shown, on, Autoplay.row(on, next));
+        if (was != shown && infoBlock != null) fitDescription();
+    }
+
+    /** The row flipped: kept for the item's collection; the service applies it to the item playing now. */
+    private void thenFlipped(boolean on) {
+        MediaController c = controller;
+        MediaItem now = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        String scope = Autoplay.keyOf(now);
+        Autoplay.prefs(this).edit().putString(scope, on ? "on" : "off").apply();
+        note("np.autoplay", "on", on, "scope", scope, "from", "row");
+        sayBriefly(lexiconNow().scoped(SpeedSteps.VERB), 3000);
+        paintThen();
+    }
 
     /** A film's year (its metadata) and rating (home's about: its content rating, "PG"); the film line's halves. */
     private int filmYear;
@@ -6251,6 +6286,29 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
     }
 
     /**
+     * The deck's rows in one column, px at {@code width}, the leftover aside (it takes what is left) but its status
+     * slot kept: what the media must leave (NowPlayingFrame.mediaRoom; phone 389, the bottom row cut off under a 4:3
+     * cartoon). Measured in the stage's own measure pass, from content alone: no weights read back, nothing shakes.
+     */
+    private int deckNeed(int width) {
+        if (deck == null || player == null || deck.getParent() != player || !Boolean.TRUE.equals(leftoverUnder)) return 0;
+        int inner = Math.max(0, width - deck.getPaddingLeft() - deck.getPaddingRight());
+        int need = deck.getPaddingTop() + deck.getPaddingBottom() + player.getPaddingBottom();
+        for (int i = 0; i < deck.getChildCount(); i++) {
+            View v = deck.getChildAt(i);
+            if (v == leftoverBelow || v.getVisibility() == View.GONE) continue;
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            int w = Math.max(0, inner - lp.leftMargin - lp.rightMargin);
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, lp.width == ViewGroup.LayoutParams.MATCH_PARENT ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            need += v.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+        }
+        // The leftover keeps at least its status slot (the line and its 8 dp over the bar).
+        if (status != null) need += status.getLineHeight() + dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
+        return need;
+    }
+
+    /**
      * The media's box in the stage: in one column full bleed (out over the page margin to the window's edges,
      * square corners) and straight under the header; the stage keeps the height the deck leaves, so the deck sits on
      * the bottom of the screen (thumb reach) and the leftover is between the media and the title. Elsewhere centred.
@@ -7755,6 +7813,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         stageBox.setClipChildren(false);
         stageBox.setMinimumHeight(dp(96));
         artFrame = new AspectFrame(this);
+        artFrame.setDeckNeed(this::deckNeed);
         // The frame is clipped to its rounded corners, so the surface behind the cover never shows a square corner.
         artFrame.setClipToOutline(true);
         artFrame.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -8223,6 +8282,9 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         });
         // No gap of its own over it: the title block's spacing only (phone 387).
         leftoverBelow.addView(infoBlock, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START));
+        // Play through, or stop after this (Autoplay, phone 389): one row over the bar, under any info block.
+        thenRow = new ThenRow(this, this::thenFlipped);
+        deck.addView(thenRow, new LinearLayout.LayoutParams(-1, -2));
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -8232,6 +8294,8 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         player.addView(strip, stripLp);
 
         setContentView(root);
+        // The bottom row stays above the navigation bar (phone 389): padded by the part of the page under it.
+        dev.daylightstation.daylight.shellkit.NavClearance.apply(root, root.getPaddingBottom());
         applyPanes();
         applyTheme();
         render();
@@ -8609,6 +8673,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         reserveBlock(faceNow());
         if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         if (infoBlock != null) infoBlock.style(t);
+        if (thenRow != null) thenRow.style(t);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
         npStyle(qualityLine, NowPlayingFrame.META_SP, t.inkMuted, false);
@@ -9024,6 +9089,11 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
 
         void setBleed(boolean on) { if (on != bleed) { bleed = on; requestLayout(); } }
 
+        /** What the deck under it needs at a width, px (one column); null: nothing reserved. */
+        private java.util.function.IntUnaryOperator deckNeed;
+
+        void setDeckNeed(java.util.function.IntUnaryOperator need) { deckNeed = need; }
+
         /** Audio in one column (phone 373): the side its player decided this measure pass (fitCover), 0 for none. */
         private int side;
 
@@ -9070,6 +9140,10 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) maxH = Math.round(maxW * ratio);
             int width, height;
             if (bleed) {
+                // One column: the deck's rows first, the media in what they leave (NowPlayingFrame.mediaRoom).
+                if (deckNeed != null && MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) {
+                    maxH = NowPlayingFrame.mediaRoom(maxH, deckNeed.applyAsInt(maxW), Math.round(96 * getResources().getDisplayMetrics().density));
+                }
                 int[] box = NowPlayingFrame.mediaBox(maxW, maxH, ratio, maxHeight);
                 width = box[0];
                 height = box[1];
