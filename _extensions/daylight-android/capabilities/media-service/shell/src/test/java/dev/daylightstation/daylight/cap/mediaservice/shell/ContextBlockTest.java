@@ -96,13 +96,13 @@ public class ContextBlockTest {
         assertFalse("no hand-made mark", src.contains("b.append(\" \\u203a\")"));
     }
 
-    /** phone 381: the show first, then the season and the episode; it taps up to the show, else the season. */
+    /** phone 381: the show first, then the season and the episode; it taps to the season (phone 386), else the show. */
     @Test public void theContextLineIsTheShowThenTheSeasonThenThePlace() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
         assertEquals("Sample Courses · Talking With Kids · Lesson 10 of 31", b.contextLine());
         assertNull("a named season has no short form", b.compactLine());
-        assertEquals(ContextBlock.Opens.SHOW, b.contextTap());
+        assertEquals("phone 386: the current season, not the show", ContextBlock.Opens.SEASON, b.contextTap());
         ContextBlock noSeason = ContextBlock.of(null, ctx("{\"showId\":\"plex:800\",\"showTitle\":\"A Show\"}"), "");
         assertEquals("A Show", noSeason.contextLine());
         assertEquals(ContextBlock.Opens.SHOW, noSeason.contextTap());
@@ -131,7 +131,7 @@ public class ContextBlockTest {
         assertEquals("Ambient · S1 E2 of 11", b.compactLine());
         assertEquals("the short form when it fits", "Ambient · S1 E2 of 11", b.contextLine(CHARS, 40, ContextBlock.MARK));
         assertEquals("exactly fits, the mark too", "Ambient · S1 E2 of 11", b.contextLine(CHARS, 23, ContextBlock.MARK));
-        assertEquals("tapping it opens the show", ContextBlock.Opens.SHOW, b.contextTap());
+        assertEquals("phone 386: tapping it opens the season (the show's only one)", ContextBlock.Opens.SEASON, b.contextTap());
     }
 
     @Test public void tooNarrowTheLongFormEllipsizesTheShowOnly() throws Exception {

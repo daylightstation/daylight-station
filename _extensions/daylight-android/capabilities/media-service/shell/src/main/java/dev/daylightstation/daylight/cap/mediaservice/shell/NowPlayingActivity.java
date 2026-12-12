@@ -8886,7 +8886,14 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         String id = season ? ctx.seasonId : ctx.showId;
         if (id.isEmpty()) return;
         String name = season ? ctx.seasonTitle : ctx.showTitle;
-        note("player.view-context", "level", season ? "season" : "show", "target", remote() ? "screen" : "local");
+        // A show's only season stands for the show (OneSeason): titled by it, nothing to go up to.
+        boolean only = season && OneSeason.onlySeason(namesSeries);
+        note("player.view-context", "level", season ? "season" : "show", "target", remote() ? "screen" : "local", "onlySeason", only);
+        if (season) {
+            BrowseActivity.openSeason(this, ShowContext.page(id), ctx.showTitle, ctx.seasonTitle, only,
+                    remote() ? target : "", remote() ? targetName : "");
+            return;
+        }
         if (remote()) BrowseActivity.openOn(this, ShowContext.page(id), season ? "season" : "show",
                 name, season ? ctx.showTitle : "", target, targetName);
         else BrowseActivity.open(this, "level", ShowContext.page(id), season ? "season" : "show", name, season ? ctx.showTitle : "", "");

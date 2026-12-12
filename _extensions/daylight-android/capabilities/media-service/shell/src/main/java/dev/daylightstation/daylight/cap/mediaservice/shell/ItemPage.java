@@ -401,6 +401,8 @@ final class ItemPage {
         final String head, time, timeShort, speed, spoken;
         /** The action with what it plays when there is room ("Resume 12"); the head when there is no more to say. */
         String headLong;
+        /** Longer still, with the episode's own title ("Resume E3 · Forest Cabin Fireplace"); null when there is none. */
+        String headTitled;
 
         Words(String head, String time, String timeShort, String speed, String spoken) {
             this.head = head;
@@ -832,6 +834,17 @@ final class ItemPage {
         String t = seasonTitle == null ? "" : seasonTitle.trim();
         Words w = new Words("Play " + t, "", "", "", "Play " + t);
         return w;
+    }
+
+    /**
+     * A season button's words with its episode's title (phone 386): "Resume E3 · Forest Cabin Fireplace", a course's
+     * lesson by its number alone ("Play 3 · Boundaries"). Never the season ("Season 1 ·"): the page says that. Null
+     * for the season itself, Start over, or an episode with no title.
+     */
+    static String titled(SeasonButton b, Episode e, String episodeTitle, boolean lessons) {
+        String t = episodeTitle == null ? "" : episodeTitle.trim();
+        if (b == null || e == null || b.index < 0 || t.isEmpty() || b.head.equals(b.headLong)) return null;
+        return b.head + " " + (lessons ? "" : "E") + numberOf(e, b.index) + DOT + t;
     }
 
     private static int numberOf(Episode e, int index) { return e.number > 0 ? e.number : index + 1; }
