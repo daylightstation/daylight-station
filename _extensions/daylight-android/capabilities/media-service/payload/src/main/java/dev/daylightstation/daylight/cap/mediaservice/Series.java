@@ -33,18 +33,37 @@ final class Series {
     static JSONObject context(JSONObject item) {
         if (item == null) return null;
         String show = Json.str(item, "showId"), season = Json.str(item, "seasonId");
+        String st = Json.str(item, "showTitle"), et = Json.str(item, "seasonTitle");
+        // Home's relations (media kinds, terms, relations): the tree's season (parent) and show (grandparent) where
+        // the item's own fields leave them out; an episode's grandparent title is the show's name.
+        JSONObject seasonNode = node(item, "parent", "season"), showNode = node(item, "grandparent", "show");
+        if (showNode == null) showNode = node(item, "grandparent", "course");
+        if (season.isEmpty() && seasonNode != null) season = Json.str(seasonNode, "id");
+        if (et.isEmpty() && seasonNode != null) et = Json.str(seasonNode, "title");
+        if (show.isEmpty() && showNode != null) show = Json.str(showNode, "id");
+        if (st.isEmpty() && showNode != null) st = Json.str(showNode, "title");
         if (show.isEmpty() && season.isEmpty()) return null;
         try {
             JSONObject out = new JSONObject();
             if (!show.isEmpty()) out.put("showId", show);
             if (!season.isEmpty()) out.put("seasonId", season);
-            String st = Json.str(item, "showTitle"), et = Json.str(item, "seasonTitle");
             if (!st.isEmpty()) out.put("showTitle", st);
             if (!et.isEmpty()) out.put("seasonTitle", et);
             return out;
         } catch (JSONException unreadable) {
             return null;
         }
+    }
+
+    /** The relations.tree node with this role and kind, or null. */
+    static JSONObject node(JSONObject item, String role, String kind) {
+        JSONObject relations = item.optJSONObject("relations");
+        org.json.JSONArray tree = relations == null ? null : relations.optJSONArray("tree");
+        for (int i = 0; tree != null && i < tree.length(); i++) {
+            JSONObject n = tree.optJSONObject(i);
+            if (n != null && role.equals(Json.str(n, "role")) && kind.equals(Json.str(n, "kind"))) return n;
+        }
+        return null;
     }
 
     private static JSONObject normal(JSONObject block) throws JSONException {

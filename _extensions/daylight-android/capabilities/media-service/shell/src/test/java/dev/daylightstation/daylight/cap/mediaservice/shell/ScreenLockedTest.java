@@ -72,6 +72,19 @@ public class ScreenLockedTest {
         assertTrue(c.contains(Player.COMMAND_SET_SPEED_AND_PITCH));
     }
 
+    /** phone 381: a screen whose snapshot has no rate still offers speed (the 1× slot took no tap). */
+    @Test public void aScreenWithoutItsRateStillOffersSpeed() throws Exception {
+        java.util.Set<Integer> c = ScreenPlayer.commandsFor(ScreenSnapshot.parse(new JSONObject(
+                SCREEN.replace("\"playbackRate\":1", "\"shader\":\"default\""))), true);
+        assertTrue(c.contains(Player.COMMAND_SET_SPEED_AND_PITCH));
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue("the slot always takes a tap on a screen", src.contains("if (remote() && jumps && hasItem) speedButton.setEnabled(true);"));
+        assertTrue(src.contains("speedButton.setOnClickListener(v -> speedTapped());"));
+        int tapped = src.indexOf("private void speedTapped()");
+        assertTrue(src.indexOf("chooseSpeed();", tapped) > tapped);
+    }
+
     @Test public void nothingIsOfferedWhileReadsFail() throws Exception {
         java.util.Set<Integer> c = ScreenPlayer.commandsFor(ScreenSnapshot.parse(new JSONObject(SCREEN)), false);
         assertFalse(c.contains(Player.COMMAND_PLAY_PAUSE));

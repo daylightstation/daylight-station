@@ -227,6 +227,37 @@ decide. `fullHeight` is for a list to scroll (the playlist chooser): the window'
 less 32 dp. A screen that handles its own configuration changes calls it again from
 `onConfigurationChanged`.
 
+### Minimize/maximize
+
+Now playing and the mini player are one surface at two sizes (phone 381). Swiping Now playing down
+collapses it into the mini player, and tapping the mini player runs the exact reverse. Nothing slides
+off the screen and the bar never pops in.
+
+- **What moves.** The cover travels to the mini player's cover, the title to the mini title, and the
+  page's background shrinks into the bar's bounds; its corners round as it leaves the window's edges
+  (24 dp halfway) and settle on the bar's. The rest of the page (header, context, controls) has faded by
+  40 % of the way. Over the last 15 % the page and the travelling cover and title fade to reveal the real
+  mini bar, drawn beneath in the same place. At no frame is the screen empty.
+- **Interactive.** The collapse follows the finger: the page's top is under it (`MiniMorph.progress`).
+  Let go past 30 % of the way, or with a downward fling of 1800 px/s, and it completes; a slower release
+  short of that, or a fling back up, springs it back (`MiniMorph.completes`).
+- **Timing.** A run takes its share of 320 ms (never under 120 ms) on a symmetric smoothstep, so a reverse
+  run shows the same frames backwards. The system's animator duration scale applies; at 0 the switch is
+  instant.
+- **How it is built.** NowPlaying and home are separate activities, so this is a container transform in
+  Now playing's own window rather than an Activity shared-element transition. The window is translucent
+  from its first frame (`Theme.Daylight.NowPlaying`) and turns opaque once open (`Activity.setTranslucent`),
+  so the page below shows through during the morph. `MorphLayer` draws it: the page's background as one
+  rounded rect behind the page, and copies of the cover and the title above it, moved by translation and
+  scale only (no layout per frame) to keep 60 fps. `MiniMorph` holds the geometry as a pure function of
+  progress (0 the full player, 1 the bar).
+- **Where the bar is.** Each full rail records its screen bounds whenever it lays out (`MiniBounds`), and
+  a tap sends them to Now playing (`MiniPlayer.EXTRA_FROM_MINI`). A collapse uses its target's rail, else
+  the last rail drawn, else where a rail would sit at the bottom (`MiniMorph.estimatedBar`).
+- **Logged.** `np.transition` {direction: minimize or maximize, ms, outcome: completed or cancelled}.
+- **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
+  A video's stage travels as a tile, since a SurfaceView cannot be copied.
+
 ### Dialogs (`DaylightTheme.alert()`)
 
 A confirmation that needs an answer (remove a download, discard a draft) is an

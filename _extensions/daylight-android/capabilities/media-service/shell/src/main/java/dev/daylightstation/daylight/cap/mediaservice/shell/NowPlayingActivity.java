@@ -551,8 +551,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         dev.daylightstation.daylight.shellkit.LockControl.ownSlot(getClass().getName());
-        // A sheet over what was there: it rises on open and falls back down on close.
-        overridePendingTransition(R.anim.daylight_np_rise, R.anim.daylight_np_hold);
+        // A sheet over what was there: it rises on open and falls back down on close. Opened by a tap on the mini
+        // player it grows out of that bar instead (MiniMorph, run once laid out: maximizeFromMini).
+        maximizeFrom = getIntent() == null ? null : getIntent().getIntArrayExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_FROM_MINI);
+        if (maximizeFrom != null && maximizeFrom.length != 12) maximizeFrom = null;
+        if (maximizeFrom != null) overridePendingTransition(0, 0);
+        else overridePendingTransition(R.anim.daylight_np_rise, R.anim.daylight_np_hold);
+        // The window is translucent from its first frame (Theme.Daylight.NowPlaying), so it can grow out of the bar
+        // with the page below showing; it turns opaque once open (openSettled).
+        dismissSeeThrough = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R;
         dev.daylightstation.daylight.shellkit.PlaylistArtwork.useKept(new java.io.File(getFilesDir(), "kept-art"));
         UiTelemetry.install(this);
         io = executor("Daylight-nowplaying");
@@ -846,7 +853,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     starting.mediaId);
         }
         super.finish();
-        overridePendingTransition(R.anim.daylight_np_hold, R.anim.daylight_np_fall);
+        // Collapsed into the mini player already (MiniMorph): nothing more to animate.
+        if (morphedOut) overridePendingTransition(0, 0);
+        else overridePendingTransition(R.anim.daylight_np_hold, R.anim.daylight_np_fall);
     }
 
     @Override protected void onDestroy() {
@@ -1030,8 +1039,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     cancel.recycle();
                     root.animate().cancel();
                     seeThrough(true);
+                    // The page collapses into the mini player under the finger (MiniMorph); where it cannot (no
+                    // layout yet), the sheet slides as before.
+                    beginMorph(null);
+                    morphStartedAt = SystemClock.elapsedRealtime();
                 }
-                root.setTranslationY(DismissGesture.offset(dy));
+                if (morphLayer != null) showMorph(morph.progress(DismissGesture.offset(dy)));
+                else root.setTranslationY(DismissGesture.offset(dy));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
@@ -1040,6 +1054,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 dismissDragging = false;
                 float vy = 0;
                 if (dismissVelocity != null) { dismissVelocity.computeCurrentVelocity(1000); vy = dismissVelocity.getYVelocity(); }
+                if (morphLayer != null) {
+                    // Past 30 % of the way, or a fast fling down, completes it; otherwise it springs back.
+                    boolean done = action == MotionEvent.ACTION_UP && MiniMorph.completes(morphP, vy);
+                    if (done) tick(root);
+                    runMorph(done ? 1f : 0f, "minimize", morphStartedAt);
+                    return true;
+                }
                 if (action == MotionEvent.ACTION_UP && dismissRule.closes(dx, dy, root.getHeight(), vy)) {
                     tick(root);
                     dismiss("swipe");
@@ -1088,6 +1109,137 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
         }
         return out;
+    }
+
+    // ── minimize / maximize (MiniMorph) ─────────────────────────────────────
+
+    /** The mini bar's bounds this was opened from (a tap on it): it grows out of them once laid out. */
+    private int[] maximizeFrom;
+    private MiniMorph morph;
+    private MorphLayer morphLayer;
+    private android.animation.ValueAnimator morphRun;
+    /** Where the morph is (0: the full player, 1: the mini bar); when the gesture or run began. */
+    private float morphP;
+    private long morphStartedAt;
+    /** Collapsed into the mini player: finish() adds no animation of its own. */
+    private boolean morphedOut;
+
+    /** The system's animator duration scale (developer options, Remove animations): 0 turns every morph into a cut. */
+    private float animatorScale() {
+        try { return android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f); }
+        catch (RuntimeException unreadable) { return 1f; }
+    }
+
+    /**
+     * Builds the morph between this page and the mini bar ({@code bar}, else the rail last drawn for this target,
+     * else where a rail would be): the cover (the stage's, its box for a video), the title and the page. False where
+     * it cannot (not laid out, a video filling the window).
+     */
+    private boolean beginMorph(int[] bar) {
+        if (morphLayer != null) return true;
+        FrameLayout host = findViewById(android.R.id.content);
+        if (host == null || root == null || root.getWidth() == 0 || title == null || art == null) return false;
+        if (!layoutMode.allowsDismissSwipe()) return false;
+        int[] hostAt = new int[2];
+        host.getLocationOnScreen(hostAt);
+        float density = getResources().getDisplayMetrics().density;
+        int[] b = bar != null ? bar : dev.daylightstation.daylight.shellkit.MiniBounds.of(target);
+        if (b == null) b = MiniMorph.estimatedBar(host.getWidth(), hostAt[1] + host.getHeight(), density);
+        View coverView = art.isShown() && art.getWidth() > 0 ? art : stageBox;
+        if (coverView == null || coverView.getWidth() == 0) return false;
+        MiniMorph.Box page = new MiniMorph.Box(hostAt[0], hostAt[1], hostAt[0] + host.getWidth(), hostAt[1] + host.getHeight());
+        morph = new MiniMorph(screenBox(coverView), MiniMorph.Box.of(b, 4), page, MiniMorph.Box.of(b, 0),
+                screenBox(title), MiniMorph.Box.of(b, 8), 0f,
+                dp(dev.daylightstation.daylight.shellkit.MiniBounds.COVER_CORNER_DP), dp(dev.daylightstation.daylight.shellkit.MiniBounds.BAR_CORNER_DP), dp(24));
+        try {
+            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, title, statusTop,
+                    base == null ? android.graphics.Color.DKGRAY : base.tile, morph);
+        } catch (RuntimeException refused) {
+            Log.i(TAG, "now playing: no morph (" + refused.getClass().getSimpleName() + ")");
+            morph = null;
+            return false;
+        }
+        return true;
+    }
+
+    private static MiniMorph.Box screenBox(View v) {
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        return new MiniMorph.Box(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
+    }
+
+    private void showMorph(float p) {
+        morphP = MiniMorph.clamp(p);
+        if (morphLayer != null) morphLayer.show(morphP);
+    }
+
+    /**
+     * Runs the morph from where it is to {@code to} (1: into the mini bar, then closes; 0: back to the full player),
+     * eased, its share of {@link MiniMorph#FULL_MS} at the animator scale (0: at once). Logs np.transition.
+     */
+    private void runMorph(float to, String direction, long since) {
+        if (morphRun != null) morphRun.cancel();
+        final float from = morphP;
+        long ms = MiniMorph.duration(from, to, animatorScale());
+        final boolean minimize = "minimize".equals(direction);
+        Runnable done = () -> {
+            morphRun = null;
+            showMorph(to);
+            boolean completed = minimize ? to >= 1f : to <= 0f;
+            note("np.transition", "direction", direction, "ms", SystemClock.elapsedRealtime() - since,
+                    "outcome", completed ? "completed" : "cancelled");
+            if (to >= 1f) {
+                // The bar beneath is in the same place: close without a further animation.
+                morphedOut = true;
+                dismiss("swipe");
+                return;
+            }
+            if (morphLayer != null) { morphLayer.end(); morphLayer = null; }
+            morph = null;
+            seeThrough(false);
+        };
+        if (ms == 0) { done.run(); return; }
+        morphRun = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        morphRun.setDuration(ms);
+        morphRun.setInterpolator(MiniMorph::eased);
+        morphRun.addUpdateListener(a -> showMorph(from + (to - from) * (float) a.getAnimatedValue()));
+        morphRun.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { cancelled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) { if (!cancelled) done.run(); }
+        });
+        morphRun.start();
+    }
+
+    /**
+     * Opened by a tap on the mini player: the exact reverse of the swipe down, from the bar's bounds to the full
+     * page, before the first frame is drawn (so the bar never jumps). At animator scale 0, or where the morph cannot
+     * be built, it is simply open.
+     */
+    private void maximizeFromMini() {
+        int[] bar = maximizeFrom;
+        maximizeFrom = null;
+        if (bar == null || root == null) { openSettled(); return; }
+        root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                long at = SystemClock.elapsedRealtime();
+                if (animatorScale() <= 0f || !beginMorph(bar)) {
+                    note("np.transition", "direction", "maximize", "ms", 0, "outcome", "completed");
+                    openSettled();
+                    return true;
+                }
+                showMorph(1f);
+                runMorph(0f, "maximize", at);
+                return true;
+            }
+        });
+    }
+
+    /** Open and still: the window turns opaque (the page below stops drawing) after the rise, or at once after a morph. */
+    private void openSettled() {
+        if (root == null) return;
+        root.postDelayed(() -> { if (!dismissDragging && morphLayer == null) seeThrough(false); }, 300);
     }
 
     /**
@@ -3376,6 +3528,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         else BrowseActivity.open(this, "level", id, "episode", name.toString(), "", "");
     }
 
+    /** A second measure of the context line is posted (once per Now playing). */
+    private boolean contextRemeasure;
+
+    /** The context line's room, in px: its own width once laid out, else the window's width inside the page margins. */
+    private float contextWidth() {
+        int w = artistLine.getWidth() - artistLine.getPaddingLeft() - artistLine.getPaddingRight();
+        if (w > 0) return w;
+        return getResources().getDisplayMetrics().widthPixels - 2f * dp(NowPlayingFrame.MARGIN_DP);
+    }
+
     /** What placeLeftover last set (null: not yet, or the panes reset the params). */
     private Boolean leftoverUnder;
 
@@ -3627,6 +3789,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         paintSpeedChip(chip);
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
+        // On a screen's view the slot always takes a tap (phone 381: a dimmed 1× took none and said nothing):
+        // the sheet opens, or the status line says why it cannot.
+        if (remote() && jumps && hasItem) speedButton.setEnabled(true);
         showSpeedLine(hasItem && jumps ? chip : null);
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
@@ -3781,7 +3946,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             workLine.setVisibility(View.GONE);
             setNameLine(parts.title, true);
             boolean opens = block.contextTap() != ContextBlock.Opens.NONE;
-            show(artistLine, block.contextLine().isEmpty() ? "" : block.contextLine() + (opens ? ContextBlock.MARK : ""));
+            // Show · season · episode (phone 381): the short "S1 E2 of 11" when it fits the line, else the long form
+            // with the show's name ellipsized (ContextBlock.contextLine(Measure…)).
+            String mark = opens ? ContextBlock.MARK : "";
+            String said = block.contextLine(artistLine.getPaint()::measureText, contextWidth(), mark);
+            show(artistLine, said.isEmpty() ? "" : said + mark);
+            // Measured against the window until the line is laid out; once, it is measured again against itself.
+            if (artistLine.getWidth() == 0 && !contextRemeasure) {
+                contextRemeasure = true;
+                artistLine.post(() -> { if (artistLine.getWidth() > 0 && namesMeta != null) renderNames(); });
+            }
             albumLine.setText(parts.section);
             albumLine.setVisibility(parts.split() ? View.VISIBLE : View.GONE);
             setLinks(block);
@@ -6509,13 +6683,59 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 .item(cover, CoverFace.glyphKind(isVideo(), longForm() ? dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK : dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.TRACK),
                         name, remote() ? dev.daylightstation.daylight.shellkit.PlaceLabel.of(targetName,
                                 TargetPicker.shortNameOf(knownTargets(), target), TargetPicker.prepositionOf(knownTargets(), target)) : by, kept == null ? "" : dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept));
-        // HOW, search and a screen's power first (NowPlayingFrame.moreRows): shuffle and repeat never for a course or
-        // a show (they play in order), and music keeps them on its icon row.
+        // Every action for the device shown, in the owner's order (phone 381, header vs ⋮; NowPlayingFrame.moreRows):
+        // Stop and go home, power and volume on a screen, quality, captions, search, then what it plays, this
+        // phone's own rows, and Clear queue. Showing another device is the header's; Move is the bottom row's.
         boolean episode = any && ContextBlock.of(namesSeries, namesContext, "").episode();
         if (any && !quality.isEmpty() && Chrome.showsQuality(kind()))
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Format", quality, () -> { });
-        for (String row : NowPlayingFrame.moreRows(any, episode, !isVideo(), !lyrics.isEmpty())) {
+        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
+        ContextQuality.Answer qa = q == null ? null : q.answer();
+        boolean qualityInRow = qualityButton != null && qualityButton.getVisibility() == View.VISIBLE;
+        DeviceSurface.Controls controls = remote() ? zoneControls() : null;
+        NowPlayingFrame.More m = new NowPlayingFrame.More();
+        m.screen = remote();
+        m.power = controls != null && controls.power;
+        m.volume = controls != null && controls.volume;
+        m.quality = qa != null && qa.choosable() && !qualityInRow;
+        m.captions = any && hasCaptions();
+        m.session = any;
+        m.episode = episode;
+        m.iconRow = !isVideo();
+        m.lyrics = !lyrics.isEmpty();
+        m.clearable = can(Player.COMMAND_CHANGE_MEDIA_ITEMS);
+        String shortName = TargetPicker.shortNameOf(knownTargets(), target);
+        note("player.more-open", "device", remote() ? target : "local");
+        for (String row : NowPlayingFrame.moreRows(m)) {
             switch (row) {
+                case "stop-home":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, NowPlayingFrame.stopHomeRow(shortName), () -> goHome(null, "more"));
+                    break;
+                case "power": {
+                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
+                    String reach = remoteReach;
+                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
+                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
+                    });
+                    break;
+                }
+                case "volume-down":
+                    sheet.row(R.drawable.daylight_np_volume_down, "Volume down", () -> volumeTapped(null, false));
+                    break;
+                case "volume-up":
+                    sheet.row(R.drawable.daylight_np_volume_up, "Volume up", () -> volumeTapped(null, true));
+                    break;
+                case "quality":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
+                    break;
+                case "captions":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Captions", captionsOn() ? "On" : "Off", this::toggleCaptions);
+                    break;
+                case "search":
+                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
+                            remote() ? "Search on " + targetName : "Search", remote() ? "Plays there" : "", this::openSearch);
+                    if (stage == Stage.TEXT) sheet.row(R.drawable.daylight_np_text, "Text size", "", () -> textStage.showSizes(null));
+                    break;
                 case "shuffle": {
                     ShuffleControl sc = shuffleControl(true, MediaKind.controls(kind()).jumps);
                     boolean on = controller.getShuffleModeEnabled();
@@ -6534,15 +6754,25 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     sheet.row(R.drawable.daylight_np_lyrics, stage == Stage.LYRICS ? "Hide the lyrics" : "Lyrics",
                             () -> setStage(stage == Stage.LYRICS ? Stage.ART : Stage.LYRICS));
                     break;
-                case "search":
-                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
-                            remote() ? "Search on " + targetName : "Search", remote() ? "Plays there" : "", this::openSearch);
+                case "phone":
+                    phoneRows(sheet, any, current, kept);
+                    break;
+                case "clear-queue":
+                    sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
                     break;
                 default:
             }
         }
+        if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
+            note("download.remove.tap");
+            KeepStore.get(this).remove(kept.optString("contentId"), this::say);
+        });
+        sheet.show();
+    }
+
+    /** ⋮'s rows for this phone's own player: sleep timer, text size, progress bar, keep, crossfade. */
+    private void phoneRows(dev.daylightstation.daylight.shellkit.ItemSheet sheet, boolean any, MediaItem current, org.json.JSONObject kept) {
         if (!remote() && (any || SleepTimer.isSet())) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_timer, "Sleep timer", SleepTimer.isSet() ? SleepTimer.describeNow() : "", this::chooseSleep);
-        if (stage == Stage.TEXT) sheet.row(R.drawable.daylight_np_text, "Text size", "", () -> textStage.showSizes(null));
         if (!remote() && !chapters.isEmpty()) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_progress_bar, "Progress bar",
                 barMode() == BarScope.Mode.BOOK ? "Whole book" : "Chapter", this::chooseBarMode);
         // Keep on this phone: the collection now playing (its list, or the track's album).
@@ -6557,22 +6787,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept), () -> DownloadsActivity.open(this));
             }
         }
-        // Quality: this phone's video, when it announced a rung or audio only (a screen resolves its own); not when
-        // the bottom row's Quality control already offers it (one path to one sheet).
-        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
-        ContextQuality.Answer qa = q == null ? null : q.answer();
-        boolean qualityInRow = qualityButton != null && qualityButton.getVisibility() == View.VISIBLE;
-        if (qa != null && qa.choosable() && !qualityInRow)
-            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided(), lexiconNow()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
-        if (can(Player.COMMAND_CHANGE_MEDIA_ITEMS) && any) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
-        if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
-            note("download.remove.tap");
-            KeepStore.get(this).remove(kept.optString("contentId"), this::say);
-        });
-        sheet.show();
+    }
+
+    /** The item has captions to choose (a text track), and the player takes a track choice. */
+    private boolean hasCaptions() {
+        MediaController c = controller;
+        return c != null && can(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS) && can(Player.COMMAND_GET_TRACKS)
+                && c.getCurrentTracks().containsType(C.TRACK_TYPE_TEXT);
+    }
+
+    private boolean captionsOn() {
+        MediaController c = controller;
+        return c != null && !c.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                && c.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_TEXT);
+    }
+
+    /** Captions on or off: the text tracks, enabled (the player picks one) or disabled. */
+    private void toggleCaptions() {
+        MediaController c = controller;
+        if (c == null) return;
+        boolean on = !captionsOn();
+        note("player.captions", "on", on);
+        c.setTrackSelectionParameters(c.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+                .setPreferredTextLanguage(on ? java.util.Locale.getDefault().getLanguage() : null).build());
     }
 
     /** Keeps the collection {@code item} belongs to: its household list when it came from one, its album otherwise. */
@@ -6615,6 +6856,20 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * save it; on a screen the speed picked is posted as the course's choice when the sheet
      * closes (ContextSpeed.record, the book page's path). Music stays at its decided speed.
      */
+    /**
+     * The speed slot: the speed sheet. On a screen that cannot take a speed (a live stream, an embed, a locked rate)
+     * the tap still answers: the status line says so (never a dead slot).
+     */
+    private void speedTapped() {
+        if (controller == null) return;
+        if (remote() && !can(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+            note("player.speed-refused", "why", "not-offered");
+            say("Speed can\u2019t change on " + targetName);
+            return;
+        }
+        chooseSpeed();
+    }
+
     private void chooseSpeed() {
         if (controller == null) return;
         closeSpeedSheet();
@@ -6810,48 +7065,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (v != null) tick(v);
         note("device.stop-home", "from", from);
         press(NowPlayingFrame.HOME_INPUT, null);
-    }
-
-    /**
-     * The device sheet, the header's device chip on a screen's view: Stop and go home first, always, then power,
-     * volume, Move, and showing another device (NowPlayingFrame.deviceRows). This phone's chip opens the picker.
-     */
-    private void openDeviceSheet() {
-        if (!remote()) { openTargets(); return; }
-        DeviceSurface.Controls controls = zoneControls();
-        String shortName = TargetPicker.shortNameOf(knownTargets(), target);
-        note("device.sheet.open", "device", target);
-        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
-                .heading(targetName, "");
-        for (String row : NowPlayingFrame.deviceRows(controls.power, controls.volume)) {
-            switch (row) {
-                case "stop-home":
-                    sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, NowPlayingFrame.stopHomeRow(shortName), () -> goHome(null, "device-sheet"));
-                    break;
-                case "power": {
-                    // "Turn off Office Screen…" asks first, naming it; an off one is turned on without asking.
-                    String reach = remoteReach;
-                    sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
-                        if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
-                    });
-                    break;
-                }
-                case "volume-down":
-                    sheet.row(R.drawable.daylight_np_volume_down, "Volume down", () -> volumeTapped(null, false));
-                    break;
-                case "volume-up":
-                    sheet.row(R.drawable.daylight_np_volume_up, "Volume up", () -> volumeTapped(null, true));
-                    break;
-                case "move":
-                    if (controller != null && controller.getMediaItemCount() > 0) sheet.row(R.drawable.daylight_np_cast, "Move to another device", this::moveTo);
-                    break;
-                case "view":
-                    sheet.row(R.drawable.daylight_np_cast, "Show another device", this::openTargets);
-                    break;
-                default:
-            }
-        }
-        sheet.show();
     }
 
     /** The paused stop pill (a screen's player view): shown only while paused, in its reserved slot under the transport. */
@@ -7433,7 +7646,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         top.setMinimumHeight(dp(NowPlayingFrame.TARGET_DP));
         viewChip = WhereChip.build(this, base, base.ink, null, "device.view");
         viewChip.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
-        viewChip.root.setOnClickListener(v -> openDeviceSheet());
+        viewChip.root.setOnClickListener(v -> openTargets());
         LinearLayout.LayoutParams viewLp = new LinearLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP));
         // Its icon on the page's 20 dp margin: the chip's own padding reaches back into the margin.
         viewLp.setMarginStart(-dp(PlayButton.CHIP_PAD_DP));
@@ -7884,7 +8097,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         UiTelemetry.tag(whereButton, "player.where");
         speedButton = chip("speed");
         speedButton.setVisibility(View.GONE);
-        speedButton.setOnClickListener(v -> { if (controller != null) chooseSpeed(); });
+        speedButton.setOnClickListener(v -> speedTapped());
         repeatButton = icon(R.drawable.daylight_np_repeat, "Repeat", 0, this::cycleRepeat);
         UiTelemetry.tag(shuffleButton, "player.shuffle");
         // Video's quality (NowPlayingFrame.videoSlots): a bare slot like the rest; a tap opens the quality sheet.
@@ -7970,6 +8183,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         applyTheme();
         render();
         watchFrame();
+        maximizeFromMini();
     }
 
     // ── the frame: where each part of Now playing is (np.frame), and any move nobody asked for (np.layout-shift) ──

@@ -16,6 +16,12 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">@string/daylight_font_family</item>
     </style>
+    <!-- Now playing: translucent from its first frame, so it can grow out of the mini player below it
+         (MiniMorph); it turns opaque (Activity.setTranslucent) once it is open. -->
+    <style name="Theme.Daylight.NowPlaying">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
     <!-- A screen that keeps the framework's title bar. -->
     <style name="Theme.Daylight.WithTitle" parent="@android:style/Theme.Material.Light.DarkActionBar">
         <item name="android:windowBackground">@color/daylight_background</item>

@@ -533,8 +533,9 @@ final class ScreenPlayer extends SimpleBasePlayer {
                     COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS));
         }
         if (snap.entries.isEmpty()) return c;
-        // Speed only when the screen reports its rate: a control that cannot show the real value is not offered.
-        if (snap.rate > 0 && !snap.rateLocked && !snap.locks("rate")) c.add(COMMAND_SET_SPEED_AND_PITCH);
+        // Speed unless the screen cannot take it (a live stream, an embed, config.locked "rate"). A snapshot without
+        // its rate still offers it (phone 381: the 1× slot on the living room TV took no tap); the chip says 1× then.
+        if (!snap.rateLocked && !snap.locks("rate")) c.add(COMMAND_SET_SPEED_AND_PITCH);
         c.addAll(java.util.Arrays.asList(COMMAND_PLAY_PAUSE, COMMAND_STOP, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                 COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD, COMMAND_SEEK_TO_MEDIA_ITEM, COMMAND_SEEK_TO_DEFAULT_POSITION));
         // A control the target says it cannot take (a hub speaker's config.locked) is not offered; a tap on a

@@ -116,7 +116,7 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.Daylight" />
+            android:theme="@style/Theme.Daylight.NowPlaying" />
 
         <!-- Not exported: started by this app only, when an older payload has accepted a
              keyed media link. No window of its own: it opens Now playing, which starts the

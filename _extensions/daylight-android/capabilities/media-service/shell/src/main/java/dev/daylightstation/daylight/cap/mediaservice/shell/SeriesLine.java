@@ -77,6 +77,32 @@ final class SeriesLine {
     /** The episode's number in its season (the queue row's number badge); 0 when not known. */
     int episode() { return episode; }
 
+    /** The episode count in its season; 0 when not known. */
+    int episodes() { return episodes; }
+
+    /**
+     * The season as Now playing's context line says it, every time there is one: its own name ("Talking With
+     * Kids"), "Specials", or "Season 1" (even a show's only season); "" when the block names none.
+     */
+    String seasonAlways() {
+        if (!hasSeason) return "";
+        if (!seasonTitle.isEmpty() && !NUMBERED.matcher(seasonTitle).matches() && !seasonTitle.equalsIgnoreCase(title)) return seasonTitle;
+        return season == 0 ? "Specials" : "Season " + season;
+    }
+
+    /** The season's number when the season is named only by it ("Season 1", or no name); -1 for a named season or none. */
+    int numberedSeason() {
+        if (!hasSeason || season < 1) return -1;
+        boolean named = !seasonTitle.isEmpty() && !NUMBERED.matcher(seasonTitle).matches() && !seasonTitle.equalsIgnoreCase(title);
+        return named ? -1 : season;
+    }
+
+    /** A season title that is only its number ("Season 3"): 3; -1 for anything else. */
+    static int numberOf(String seasonTitle) {
+        if (seasonTitle == null || !NUMBERED.matcher(seasonTitle.trim()).matches()) return -1;
+        try { return Integer.parseInt(seasonTitle.replaceAll("\\D", "")); } catch (NumberFormatException none) { return -1; }
+    }
+
     /** The season as the line says it ("Talking With Kids", "Season 2"), or "" when the line names none. */
     String season() { return seasonWords(); }
 
