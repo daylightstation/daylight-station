@@ -46,6 +46,14 @@ describe('ActionStaff', () => {
     expect(container.querySelectorAll('.action-staff__ghost')).toHaveLength(0);
   });
 
+  it('by pitch class a wrong held key is ghosted once on a grand staff, on the staff it belongs to', () => {
+    const staves = [{ clef: 'treble', pitches: [72] }, { clef: 'bass', pitches: [48] }];
+    const { container } = render(<ActionStaff staves={staves} activeNotes={[62]} byPitchClass />);
+    const areas = container.querySelectorAll('.action-staff__grand .action-staff__staff-area');
+    expect(areas[0].querySelectorAll('.action-staff__ghost')).toHaveLength(1);
+    expect(areas[1].querySelectorAll('.action-staff__ghost')).toHaveLength(0);
+  });
+
   describe('fitWidth measures the staff it is drawing now', () => {
     const observed = [];
     afterEach(() => { vi.unstubAllGlobals(); observed.length = 0; });

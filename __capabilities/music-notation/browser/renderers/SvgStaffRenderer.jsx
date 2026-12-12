@@ -43,6 +43,9 @@ export { ACCIDENTAL_WIDTH, ACCIDENTAL_HEIGHT } from "./staffGlyphs.jsx";
  *   drawn that wide: the clef stays on the left edge, the lines run the full
  *   width and the chord is centred in the paper beside the clef. Omitted, the
  *   staff is the classic 100-unit-wide box (`STAFF_ASPECT`).
+ * @param {Map|Set|number[]|null} [hitNotes] - the keys that decide which targets read green, when
+ *   that is a wider set than the ghosts (a grand staff ghosts each key once, on its own staff, but
+ *   a right note in any octave greens its target on either). Defaults to `activeNotes`.
  * @param {boolean} [byPitchClass] - the game answers by pitch class, so a held
  *   note is right (green) in any octave of a target
  * @param {'sharp'|'flat'} [accidental] - spelling for black keys; omit for the
@@ -75,7 +78,7 @@ function pressedPitches(activeNotes) {
 
 export function SvgStaffRenderer({
   targetPitches = [], activeNotes = null, matched = false, accidental = undefined,
-  clef: clefProp = undefined, byPitchClass = false, aspect = undefined,
+  clef: clefProp = undefined, byPitchClass = false, aspect = undefined, hitNotes = undefined,
 }) {
   const validPitches = targetPitches.filter((p) => p != null);
 
@@ -115,7 +118,7 @@ export function SvgStaffRenderer({
   // A game that answers by pitch class (any octave plays the chord) says so, and
   // then a held C in any octave is right for a C target.
   const key = (p) => (byPitchClass ? ((p % 12) + 12) % 12 : p);
-  const pressedKeys = new Set(pressed.map(key));
+  const pressedKeys = new Set(pressedPitches(hitNotes ?? activeNotes).map(key));
   const isHit = (pitch) => pressedKeys.has(key(pitch));
   // Every target held: the chord is complete, so the stem agrees before the game says so.
   const allHit = validPitches.length > 0 && validPitches.every(isHit);

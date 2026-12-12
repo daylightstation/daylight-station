@@ -81,7 +81,8 @@ export function ActionStaff({ icon = null, label, targetPitches = [], matched = 
             <SvgStaffRenderer
               key={part.clef}
               targetPitches={part.pitches}
-              activeNotes={byPitchClass ? activeNotes : heldOn(activeNotes, part.clef)}
+              activeNotes={heldOn(activeNotes, part.clef)}
+              hitNotes={byPitchClass ? activeNotes : undefined}
               matched={matched}
               byPitchClass={byPitchClass}
               aspect={aspect}
