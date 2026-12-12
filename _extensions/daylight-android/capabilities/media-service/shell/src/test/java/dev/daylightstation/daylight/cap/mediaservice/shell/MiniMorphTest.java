@@ -46,7 +46,8 @@ public class MiniMorphTest {
         assertEquals((COVER.width() + cover.width()) / 2, f.cover.width(), 0.01f);
         assertEquals((PAGE.t + bar.t) / 2, f.page.t, 0.01f);
         assertEquals("the bottom stays at the bottom", 2340f, f.page.b, 0.01f);
-        assertEquals("the controls are gone by 40 %", 0f, f.content, 0f);
+        assertEquals("the context line, by-line and controls are gone by 20 %", 0f, f.content, 0f);
+        assertEquals(0.5f, M.at(0.1f).content, 0.0001f);
         assertEquals("the page and copies still show: the screen is never empty", 1f, f.reveal, 0f);
         assertEquals("the corners round most halfway", 72f, f.pageCorner, 0.01f);
         assertEquals(12f, f.coverCorner, 0.01f);
@@ -71,9 +72,8 @@ public class MiniMorphTest {
         assertEquals(0f, M.at(0f).fill, 0f);
         assertEquals(0.5f, M.at(0.5f).fill, 0.0001f);
         assertEquals(1f, M.at(1f).fill, 0f);
-        assertEquals(1f, M.at(MiniMorph.TITLE_FADE_FROM).words, 0.0001f);
-        assertEquals("no ghost title over the bar", 0f, M.at(MiniMorph.TITLE_GONE).words, 0.0001f);
-        assertTrue("gone before the card reveals the real title", MiniMorph.TITLE_GONE <= MiniMorph.REVEAL_FROM);
+        // Phone 383: the title cross-fades with the real mini title as the card reveals it, never a gap.
+        for (float p = 0f; p <= 1f; p += 0.05f) assertEquals(M.at(p).reveal, M.at(p).words, 0f);
     }
 
     /** Phone 382: this phone's rail then the Living Room TV's; its Now playing ends on the second rail, by screen coordinates. */
@@ -147,5 +147,52 @@ public class MiniMorphTest {
         assertTrue(src.contains("note(\"np.transition\", \"direction\", direction, \"ms\""));
         assertTrue(src.contains("Settings.Global.ANIMATOR_DURATION_SCALE"));
         assertTrue("a collapsed page closes without the fall", src.contains("if (morphedOut) overridePendingTransition(0, 0);"));
+    }
+
+    // Phone 383: the title's copy starts on the Now playing title's words, wherever they sit in its box.
+    /** The title's text box: the column, 1000 px wide inside the margins. */
+    private static final MiniMorph.Box TITLE_BOX = new MiniMorph.Box(40, 1500, 1040, 1580);
+    /** "Log Fireplace" centred in it (music, the cover layout) and start-aligned (video). */
+    private static final MiniMorph.Box CENTRED = new MiniMorph.Box(380, 1504, 700, 1576), LEFT = new MiniMorph.Box(40, 1504, 360, 1576);
+    private static final MiniMorph.Box MINI_WORDS = new MiniMorph.Box(204, 1884, 380, 1912);
+
+    private static MiniMorph titled(MiniMorph.Box words) {
+        return new MiniMorph(COVER, MiniMorph.Box.of(BAR, 4), PAGE, MiniMorph.Box.of(BAR, 0), words, MINI_WORDS, 0, 24, 0, 72);
+    }
+
+    @Test public void atZeroTheCopysWordsAreTheTitlesWords() {
+        for (MiniMorph.Box words : new MiniMorph.Box[] { CENTRED, LEFT }) {
+            MiniMorph m = titled(words);
+            MiniMorph.Box at = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(0f).title));
+            assertTrue(words + " vs " + at, at.near(words, 0.01f));
+        }
+    }
+
+    @Test public void atOneTheCopysWordsAreTheMiniTitlesWords() {
+        for (MiniMorph.Box words : new MiniMorph.Box[] { CENTRED, LEFT }) {
+            MiniMorph m = titled(words);
+            MiniMorph.Box at = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(1f).title));
+            assertEquals(MINI_WORDS.l, at.l, 0.01f);
+            assertEquals(MINI_WORDS.t, at.t, 0.01f);
+            assertEquals("the mini title's line height", MINI_WORDS.height(), at.height(), 0.01f);
+        }
+    }
+
+    @Test public void theTitleMovesContinuouslyWithNoJumpOnTheFirstFrame() {
+        for (MiniMorph.Box words : new MiniMorph.Box[] { CENTRED, LEFT }) {
+            MiniMorph m = titled(words);
+            float step = 0.01f, total = Math.abs(MINI_WORDS.l - words.l);
+            float prev = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(0f).title)).l;
+            float first = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(step).title)).l;
+            assertTrue("no jump at the drag's first frame", Math.abs(first - prev) <= total * step + 0.01f);
+            float dir = Math.signum(MINI_WORDS.l - words.l);
+            for (float p = step; p <= 1.0001f; p += step) {
+                float x = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(p).title)).l;
+                assertTrue("x is monotonic at " + p, (x - prev) * dir >= -0.01f);
+                prev = x;
+            }
+            float size = m.wordsAt(TITLE_BOX, m.titleMove(TITLE_BOX, m.at(0.5f).title)).height();
+            assertEquals("the size halfway", (words.height() + MINI_WORDS.height()) / 2, size, 0.01f);
+        }
     }
 }

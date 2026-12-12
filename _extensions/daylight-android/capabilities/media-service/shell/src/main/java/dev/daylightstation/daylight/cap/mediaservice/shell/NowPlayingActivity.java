@@ -1149,7 +1149,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (coverView == null || coverView.getWidth() == 0) return false;
         MiniMorph.Box page = new MiniMorph.Box(hostAt[0], hostAt[1], hostAt[0] + host.getWidth(), hostAt[1] + host.getHeight());
         morph = new MiniMorph(screenBox(coverView), MiniMorph.Box.of(b, 4), page, MiniMorph.Box.of(b, 0),
-                screenBox(title), MiniMorph.Box.of(b, 8), 0f,
+                titleWords(), MiniMorph.Box.of(b, 8), 0f,
                 dp(dev.daylightstation.daylight.shellkit.MiniBounds.COVER_CORNER_DP), dp(dev.daylightstation.daylight.shellkit.MiniBounds.BAR_CORNER_DP), dp(24));
         try {
             // The title before the player has said it (a maximize before the first render): the mini player's.
@@ -1163,6 +1163,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             return false;
         }
         return true;
+    }
+
+    /** The title's words on the screen (MiniBounds.textBounds: centred or start-aligned as laid out), else its box. */
+    private MiniMorph.Box titleWords() {
+        int[] w = title.getText().length() == 0 ? null : dev.daylightstation.daylight.shellkit.MiniBounds.textBounds(title);
+        return w == null ? screenBox(title) : MiniMorph.Box.of(w, 0);
     }
 
     private static MiniMorph.Box screenBox(View v) {

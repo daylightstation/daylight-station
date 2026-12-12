@@ -23,15 +23,15 @@ final class MiniMorph {
      * finished the last 40 % in 120 ms, which read as a jump.
      */
     static final long MIN_MS = 220;
-    /** The rest of the page (header, controls, words) is gone by this progress. */
-    static final float CONTENT_GONE = 0.4f;
+    /** The rest of the page (header, the context line, the by-line, controls) is gone by this progress (the first 20 %). */
+    static final float CONTENT_GONE = 0.2f;
     /** The card (the page's background) and the travelling cover fade over the last stretch, from here to 1, revealing the real bar. */
     static final float REVEAL_FROM = 0.85f;
-    /**
-     * The travelling title hands over to the real one before the card reveals it: gone between these (phone 382: a
-     * ghost title sat over the bar, the copy's line box not the rail's).
+    /*
+     * The travelling title goes from the Now playing title's words to the mini title's words (both text bounds, not
+     * view boxes: phone 383's centred title jumped left on the first frame), and cross-fades with the real mini title
+     * as the card reveals it, over the same last stretch.
      */
-    static final float TITLE_FADE_FROM = 0.6f, TITLE_GONE = 0.85f;
 
     /** A rect, left/top/right/bottom in px. */
     static final class Box {
@@ -86,7 +86,24 @@ final class MiniMorph {
         return new Frame(coverFrom.lerp(coverTo, q), pageFrom.lerp(barTo, q), titleFrom.lerp(titleTo, q),
                 pageCorner, mix(coverCornerFrom, coverCornerTo, q),
                 1f - clamp(q / CONTENT_GONE), 1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)),
-                1f - clamp((q - TITLE_FADE_FROM) / (TITLE_GONE - TITLE_FADE_FROM)), q);
+                1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)), q);
+    }
+
+    /**
+     * How the title's copy is moved for a frame: {scale, translationX, translationY}, with pivot at its top-left. The
+     * copy is laid out as the title's text box {@code box} (same width, gravity and lines), so its words sit at
+     * {@link #titleFrom}; scaled by the words' height and translated so the words' top-left lands on {@code words}.
+     */
+    float[] titleMove(Box box, Box words) {
+        float scale = titleFrom.height() <= 0 ? 1f : words.height() / titleFrom.height();
+        float dx = titleFrom.l - box.l, dy = titleFrom.t - box.t;
+        return new float[] { scale, words.l - (box.l + dx * scale), words.t - (box.t + dy * scale) };
+    }
+
+    /** Where the copy's words are, laid out as {@code box} and moved by {@code move} (titleMove's answer). */
+    Box wordsAt(Box box, float[] move) {
+        float s = move[0], l = box.l + move[1] + (titleFrom.l - box.l) * s, t = box.t + move[2] + (titleFrom.t - box.t) * s;
+        return new Box(l, t, l + titleFrom.width() * s, t + titleFrom.height() * s);
     }
 
     /** Progress for a finger {@code dy} px down: the page's top travels to the bar's top. */
