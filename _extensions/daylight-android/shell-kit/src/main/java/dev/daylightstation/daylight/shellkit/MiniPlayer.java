@@ -41,6 +41,9 @@ public final class MiniPlayer {
     public static final String EXTRA_INTAKE_MOVE = "np.intakeMove";
     public static final String EXTRA_INTAKE_NAME = "np.intakeName";
 
+    /** The rail's bounds Now playing grows out of when opened by a tap on it (MiniBounds' twelve ints). */
+    public static final String EXTRA_FROM_MINI = "np.fromMini";
+
     /** The mini player's view tag: a line drawn over the screen (a keep in progress) sits above it. */
     public static final String VIEW_TAG = "daylight.miniPlayer";
 

@@ -551,8 +551,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         dev.daylightstation.daylight.shellkit.LockControl.ownSlot(getClass().getName());
-        // A sheet over what was there: it rises on open and falls back down on close.
-        overridePendingTransition(R.anim.daylight_np_rise, R.anim.daylight_np_hold);
+        // A sheet over what was there: it rises on open and falls back down on close. Opened by a tap on the mini
+        // player it grows out of that bar instead (MiniMorph, run once laid out: maximizeFromMini).
+        maximizeFrom = getIntent() == null ? null : getIntent().getIntArrayExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_FROM_MINI);
+        if (maximizeFrom != null && maximizeFrom.length != 12) maximizeFrom = null;
+        if (maximizeFrom != null) overridePendingTransition(0, 0);
+        else overridePendingTransition(R.anim.daylight_np_rise, R.anim.daylight_np_hold);
+        // The window is translucent from its first frame (Theme.Daylight.NowPlaying), so it can grow out of the bar
+        // with the page below showing; it turns opaque once open (openSettled).
+        dismissSeeThrough = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R;
         dev.daylightstation.daylight.shellkit.PlaylistArtwork.useKept(new java.io.File(getFilesDir(), "kept-art"));
         UiTelemetry.install(this);
         io = executor("Daylight-nowplaying");
@@ -846,7 +853,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     starting.mediaId);
         }
         super.finish();
-        overridePendingTransition(R.anim.daylight_np_hold, R.anim.daylight_np_fall);
+        // Collapsed into the mini player already (MiniMorph): nothing more to animate.
+        if (morphedOut) overridePendingTransition(0, 0);
+        else overridePendingTransition(R.anim.daylight_np_hold, R.anim.daylight_np_fall);
     }
 
     @Override protected void onDestroy() {
@@ -1030,8 +1039,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     cancel.recycle();
                     root.animate().cancel();
                     seeThrough(true);
+                    // The page collapses into the mini player under the finger (MiniMorph); where it cannot (no
+                    // layout yet), the sheet slides as before.
+                    beginMorph(null);
+                    morphStartedAt = SystemClock.elapsedRealtime();
                 }
-                root.setTranslationY(DismissGesture.offset(dy));
+                if (morphLayer != null) showMorph(morph.progress(DismissGesture.offset(dy)));
+                else root.setTranslationY(DismissGesture.offset(dy));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
@@ -1040,6 +1054,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 dismissDragging = false;
                 float vy = 0;
                 if (dismissVelocity != null) { dismissVelocity.computeCurrentVelocity(1000); vy = dismissVelocity.getYVelocity(); }
+                if (morphLayer != null) {
+                    // Past 30 % of the way, or a fast fling down, completes it; otherwise it springs back.
+                    boolean done = action == MotionEvent.ACTION_UP && MiniMorph.completes(morphP, vy);
+                    if (done) tick(root);
+                    runMorph(done ? 1f : 0f, "minimize", morphStartedAt);
+                    return true;
+                }
                 if (action == MotionEvent.ACTION_UP && dismissRule.closes(dx, dy, root.getHeight(), vy)) {
                     tick(root);
                     dismiss("swipe");
@@ -1088,6 +1109,137 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
         }
         return out;
+    }
+
+    // ── minimize / maximize (MiniMorph) ─────────────────────────────────────
+
+    /** The mini bar's bounds this was opened from (a tap on it): it grows out of them once laid out. */
+    private int[] maximizeFrom;
+    private MiniMorph morph;
+    private MorphLayer morphLayer;
+    private android.animation.ValueAnimator morphRun;
+    /** Where the morph is (0: the full player, 1: the mini bar); when the gesture or run began. */
+    private float morphP;
+    private long morphStartedAt;
+    /** Collapsed into the mini player: finish() adds no animation of its own. */
+    private boolean morphedOut;
+
+    /** The system's animator duration scale (developer options, Remove animations): 0 turns every morph into a cut. */
+    private float animatorScale() {
+        try { return android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f); }
+        catch (RuntimeException unreadable) { return 1f; }
+    }
+
+    /**
+     * Builds the morph between this page and the mini bar ({@code bar}, else the rail last drawn for this target,
+     * else where a rail would be): the cover (the stage's, its box for a video), the title and the page. False where
+     * it cannot (not laid out, a video filling the window).
+     */
+    private boolean beginMorph(int[] bar) {
+        if (morphLayer != null) return true;
+        FrameLayout host = findViewById(android.R.id.content);
+        if (host == null || root == null || root.getWidth() == 0 || title == null || art == null) return false;
+        if (!layoutMode.allowsDismissSwipe()) return false;
+        int[] hostAt = new int[2];
+        host.getLocationOnScreen(hostAt);
+        float density = getResources().getDisplayMetrics().density;
+        int[] b = bar != null ? bar : dev.daylightstation.daylight.shellkit.MiniBounds.of(target);
+        if (b == null) b = MiniMorph.estimatedBar(host.getWidth(), hostAt[1] + host.getHeight(), density);
+        View coverView = art.isShown() && art.getWidth() > 0 ? art : stageBox;
+        if (coverView == null || coverView.getWidth() == 0) return false;
+        MiniMorph.Box page = new MiniMorph.Box(hostAt[0], hostAt[1], hostAt[0] + host.getWidth(), hostAt[1] + host.getHeight());
+        morph = new MiniMorph(screenBox(coverView), MiniMorph.Box.of(b, 4), page, MiniMorph.Box.of(b, 0),
+                screenBox(title), MiniMorph.Box.of(b, 8), 0f,
+                dp(dev.daylightstation.daylight.shellkit.MiniBounds.COVER_CORNER_DP), dp(dev.daylightstation.daylight.shellkit.MiniBounds.BAR_CORNER_DP), dp(24));
+        try {
+            morphLayer = new MorphLayer(host, root, coverView, coverView == art ? art.getDrawable() : null, title, statusTop,
+                    base == null ? android.graphics.Color.DKGRAY : base.tile, morph);
+        } catch (RuntimeException refused) {
+            Log.i(TAG, "now playing: no morph (" + refused.getClass().getSimpleName() + ")");
+            morph = null;
+            return false;
+        }
+        return true;
+    }
+
+    private static MiniMorph.Box screenBox(View v) {
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        return new MiniMorph.Box(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
+    }
+
+    private void showMorph(float p) {
+        morphP = MiniMorph.clamp(p);
+        if (morphLayer != null) morphLayer.show(morphP);
+    }
+
+    /**
+     * Runs the morph from where it is to {@code to} (1: into the mini bar, then closes; 0: back to the full player),
+     * eased, its share of {@link MiniMorph#FULL_MS} at the animator scale (0: at once). Logs np.transition.
+     */
+    private void runMorph(float to, String direction, long since) {
+        if (morphRun != null) morphRun.cancel();
+        final float from = morphP;
+        long ms = MiniMorph.duration(from, to, animatorScale());
+        final boolean minimize = "minimize".equals(direction);
+        Runnable done = () -> {
+            morphRun = null;
+            showMorph(to);
+            boolean completed = minimize ? to >= 1f : to <= 0f;
+            note("np.transition", "direction", direction, "ms", SystemClock.elapsedRealtime() - since,
+                    "outcome", completed ? "completed" : "cancelled");
+            if (to >= 1f) {
+                // The bar beneath is in the same place: close without a further animation.
+                morphedOut = true;
+                dismiss("swipe");
+                return;
+            }
+            if (morphLayer != null) { morphLayer.end(); morphLayer = null; }
+            morph = null;
+            seeThrough(false);
+        };
+        if (ms == 0) { done.run(); return; }
+        morphRun = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        morphRun.setDuration(ms);
+        morphRun.setInterpolator(MiniMorph::eased);
+        morphRun.addUpdateListener(a -> showMorph(from + (to - from) * (float) a.getAnimatedValue()));
+        morphRun.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled;
+            @Override public void onAnimationCancel(android.animation.Animator a) { cancelled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator a) { if (!cancelled) done.run(); }
+        });
+        morphRun.start();
+    }
+
+    /**
+     * Opened by a tap on the mini player: the exact reverse of the swipe down, from the bar's bounds to the full
+     * page, before the first frame is drawn (so the bar never jumps). At animator scale 0, or where the morph cannot
+     * be built, it is simply open.
+     */
+    private void maximizeFromMini() {
+        int[] bar = maximizeFrom;
+        maximizeFrom = null;
+        if (bar == null || root == null) { openSettled(); return; }
+        root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                long at = SystemClock.elapsedRealtime();
+                if (animatorScale() <= 0f || !beginMorph(bar)) {
+                    note("np.transition", "direction", "maximize", "ms", 0, "outcome", "completed");
+                    openSettled();
+                    return true;
+                }
+                showMorph(1f);
+                runMorph(0f, "maximize", at);
+                return true;
+            }
+        });
+    }
+
+    /** Open and still: the window turns opaque (the page below stops drawing) after the rise, or at once after a morph. */
+    private void openSettled() {
+        if (root == null) return;
+        root.postDelayed(() -> { if (!dismissDragging && morphLayer == null) seeThrough(false); }, 300);
     }
 
     /**
@@ -8031,6 +8183,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         applyTheme();
         render();
         watchFrame();
+        maximizeFromMini();
     }
 
     // ── the frame: where each part of Now playing is (np.frame), and any move nobody asked for (np.layout-shift) ──

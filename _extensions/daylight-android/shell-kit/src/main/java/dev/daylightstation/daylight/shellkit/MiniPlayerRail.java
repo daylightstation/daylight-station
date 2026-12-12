@@ -112,6 +112,8 @@ final class MiniPlayerRail {
         }, this::longPress);
         bar.setOnTouchListener(this::swipe);
         UiTelemetry.tag(bar, "mini.open");
+        // Where it sits, for Now playing's minimize/maximize morph (MiniBounds).
+        bar.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> { if (!compact) MiniBounds.record(target, bar, cover, title); });
         paint();
     }
 
@@ -342,7 +344,10 @@ final class MiniPlayerRail {
         NowPlayingNote.Entry e = entry();
         if (e == null) return;
         event("mini.open", "how", how);
+        if (!compact) MiniBounds.record(target, bar, cover, title);
+        // The bar's bounds: Now playing grows out of them (its maximize, the reverse of the swipe down).
         Intent i = new Intent().setClassName(activity, MiniPlayer.NOW_PLAYING).putExtra("target", e.target).putExtra("targetName", e.targetName)
+                .putExtra(MiniPlayer.EXTRA_FROM_MINI, compact ? null : MiniBounds.of(target))
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         try { activity.startActivity(i); } catch (RuntimeException absent) { /* not in this build */ }
     }
