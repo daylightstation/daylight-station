@@ -2193,8 +2193,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             }
             // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
             leftoverUnder = null;
-            leftoverMode = -1;
-            leftoverKey = -1;
+        leftoverMode = -1;
             render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
@@ -3366,12 +3365,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             presentedAs = pres.describe();
             frameLogged = false;
         }
-        // A landscape leftover with nothing to hold (a film; an episode before or without its description) collapses to
-        // the status slot: the bar comes up under the block (phone 387).
-        boolean holds = mode == 1 && NowPlayingFrame.leftoverHolds(detailFace, true, descriptionText);
-        int key = mode * 2 + (holds ? 1 : 0);
-        if (leftoverKey == key) return;
-        leftoverKey = key;
+        if (leftoverMode == mode) return;
         leftoverMode = mode;
         boolean under = mode == 1;
         leftoverUnder = under;
@@ -3380,10 +3374,10 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         if (deck.getParent() == player) {
             // The shelf: the history fills what the remote leaves (and scrolls), the deck wraps the remote.
             stageBox.setLayoutParams(one && !shelf ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
-            deck.setLayoutParams(under && holds ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
+            deck.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         }
         // A poster's leftover holds its description's reserved lines over the status slot (fitDescription).
-        leftoverBelow.setLayoutParams(under && holds ? new LinearLayout.LayoutParams(-1, 0, 1) : under ? new LinearLayout.LayoutParams(-1, -2, 0)
+        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1)
                 : new LinearLayout.LayoutParams(-1, poster ? -2 : audio ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0, 0));
         LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
         // Audio: the deck's own top padding (16 dp) is the cover-to-context gap; no margin on top of it (phone 374's
@@ -3447,8 +3441,6 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
 
     /** placeLeftover's last mode: 0 elsewhere, 1 landscape, 2 cover or vertical, 3 the shelf, 4 poster; -1 none yet. */
     private int leftoverMode = -1;
-    /** placeLeftover's last mode and whether its leftover held a description (mode × 2 + holds); -1 none yet. */
-    private int leftoverKey = -1;
     /** The presentation last laid out (Presentation.describe). */
     private String presentedAs = "";
 
@@ -3474,17 +3466,44 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             return;
         }
         if (description.getMinLines() > 0) description.setMinLines(0);
-        boolean shows = NowPlayingFrame.describes(detailFace, Boolean.TRUE.equals(leftoverUnder)) && !descriptionText.isEmpty();
-        int lines = shows ? NowPlayingFrame.descriptionLines(leftoverBelow.getHeight(),
-                status.getLineHeight() + dp(NowPlayingFrame.GAP_BLOCK_BAR_DP), dp(8), description.getLineHeight()) : 0;
-        if (lines == 0) {
-            if (description.getVisibility() != View.GONE) description.setVisibility(View.GONE);
-            return;
-        }
-        if (!TextUtils.equals(description.getText(), descriptionText)) description.setText(descriptionText);
-        if (description.getMaxLines() != lines) description.setMaxLines(lines);
-        if (description.getVisibility() != View.VISIBLE) description.setVisibility(View.VISIBLE);
+        // A film or an episode in one column: the info block, fitted to the room measured (TitleInfoBlock, phone 387);
+        // the description is its, so this one stays for a poster.
+        if (description.getVisibility() != View.GONE) description.setVisibility(View.GONE);
+        if (infoBlock != null) fitInfo(NowPlayingFrame.informs(detailFace, Boolean.TRUE.equals(leftoverUnder)));
     }
+
+    /** A video's info block in one column (TitleInfoBlock) and the about it says (askDescription's). */
+    private TitleInfoBlock infoBlock;
+    private JSONObject aboutNow;
+
+    /**
+     * The info block's words and what fits: the leftover's height less the status slot and the 8 dp under the title
+     * (measured: the leftover's height is its weight's, so the bar stays at the bottom). GONE when {@code on} is false.
+     */
+    private void fitInfo(boolean on) {
+        if (!on) { infoBlock.fit(0); return; }
+        MediaController c = controller;
+        String next = "";
+        if (c != null && detailFace == NowPlayingFrame.Face.EPISODE && c.getNextMediaItemIndex() != androidx.media3.common.C.INDEX_UNSET) {
+            MediaItem n = c.getMediaItemAt(c.getNextMediaItemIndex());
+            SeriesLine s = NodeItems.series(n);
+            next = TitleInfo.upNext(s == null ? 0 : s.episode(), n.mediaMetadata.title == null ? "" : n.mediaMetadata.title.toString());
+        }
+        infoBlock.bind(TitleInfo.of(aboutNow, detailFace == NowPlayingFrame.Face.EPISODE, descriptionFor, next));
+        infoBlock.fit(leftoverBelow.getHeight() - status.getLineHeight() - dp(NowPlayingFrame.GAP_BLOCK_BAR_DP) - dp(8));
+        String url = infoBlock.posterUrl();
+        if (!url.isEmpty() && !url.equals(posterAsked)) {
+            posterAsked = url;
+            Bitmap seen = PlaylistArtwork.cached(url, 256);
+            if (seen != null) infoBlock.poster(url, seen);
+            else detailIo.execute(() -> {
+                Bitmap b = PlaylistArtwork.load(url, 256);
+                if (b != null) main.post(() -> { if (!isFinishing()) infoBlock.poster(url, b); });
+            });
+        }
+    }
+
+    private String posterAsked = "";
 
     /** A film's year (its metadata) and rating (home's about: its content rating, "PG"); the film line's halves. */
     private int filmYear;
@@ -3507,26 +3526,30 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         if (cid == null || cid.isEmpty() || cid.equals(descriptionFor)) return;
         descriptionFor = cid;
         descriptionText = "";
+        aboutNow = null;
         filmRating = "";
         fitDescription();
         detailIo.execute(() -> {
             String got = "", rated = "";
+            JSONObject aboutOf = null;
             int year = 0;
             try {
                 JSONObject about = new JSONObject(media.aboutVideo(cid, 4000)).optJSONObject("about");
+                aboutOf = about;
                 got = about == null ? "" : about.optString("summary", "").trim().replaceAll("\\s+", " ");
                 rated = about == null ? "" : about.optString("contentRating", "").trim();
                 year = about == null ? 0 : about.optInt("year", 0);
             } catch (Exception none) { /* no description: nothing shows */ }
             final String words = got, rating = rated;
             final int y = year;
+            final JSONObject heard = aboutOf;
             main.post(() -> {
                 if (isFinishing() || !cid.equals(descriptionFor)) return;
                 descriptionText = words;
+                aboutNow = heard;
                 filmRating = rating;
                 if (filmYear <= 0 && y > 0) filmYear = y;
                 paintFilmLine();
-                placeLeftover();   // a description arriving (or none) opens or collapses the leftover
                 fitDescription();
             });
         });
@@ -3538,9 +3561,11 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         String season = namesContext == null ? "" : namesContext.seasonId;
         String id = "p:" + descriptionFor + (season.isEmpty() ? "" : "|" + season);
         CharSequence name = title == null ? "" : title.getText();
-        note("player.view-context", "level", "episode", "target", remote() ? "screen" : "local");
-        if (remote()) BrowseActivity.openOn(this, id, "episode", name.toString(), "", target, targetName);
-        else BrowseActivity.open(this, "level", id, "episode", name.toString(), "", "");
+        // A film's own page too (its info block's description, phone 387).
+        String level = detailFace == NowPlayingFrame.Face.MOVIE ? "movie" : "episode";
+        note("player.view-context", "level", level, "target", remote() ? "screen" : "local");
+        if (remote()) BrowseActivity.openOn(this, id, level, name.toString(), "", target, targetName);
+        else BrowseActivity.open(this, "level", id, level, name.toString(), "", "");
     }
 
     /** A second measure of the context line is posted (once per Now playing). */
@@ -8185,6 +8210,15 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         FrameLayout.LayoutParams descLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
         descLp.topMargin = dp(8);
         leftoverBelow.addView(description, descLp);
+        // A video's info block in the same place (TitleInfoBlock, phone 387): the poster, description, credits, up next.
+        infoBlock = new TitleInfoBlock(this, new TitleInfoBlock.Actions() {
+            @Override public void openPage() { openEpisodePage(); }
+            @Override public void playNext() { note("player.up-next"); skipNext(); }
+            @Override public void openQueue() { note("player.up-next-queue"); setStage(Stage.QUEUE); }
+        });
+        FrameLayout.LayoutParams infoLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
+        infoLp.topMargin = dp(8);
+        leftoverBelow.addView(infoBlock, infoLp);
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -8225,6 +8259,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
             if (albumLine.getVisibility() == View.VISIBLE) parts.put("section", albumLine);
             parts.put("title", title);
             if (description != null && description.getVisibility() == View.VISIBLE) parts.put("description", description);
+            if (infoBlock != null && infoBlock.getVisibility() == View.VISIBLE) parts.put("info", infoBlock);
         } else if (detailFace == NowPlayingFrame.Face.MUSIC) {
             parts.put("context", albumLine);
             if (workLine.getVisibility() == View.VISIBLE) parts.put("work", workLine);
@@ -8569,6 +8604,7 @@ public class NowPlayingActivity extends Activity implements dev.daylightstation.
         // Reserved from the first frame with the face it will have (phone 373: a 128 dp guess shrank to 111).
         reserveBlock(faceNow());
         if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
+        if (infoBlock != null) infoBlock.style(t);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
         npStyle(qualityLine, NowPlayingFrame.META_SP, t.inkMuted, false);

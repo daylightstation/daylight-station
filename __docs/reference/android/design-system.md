@@ -293,6 +293,26 @@ off the screen and the bar never pops in.
 - **Not morphed.** A video filling the window (landscape, fullscreen, picture-in-picture) takes no swipe.
   A video's stage travels as a tile, since a SurfaceView cannot be copied.
 
+### A video's info block on Now playing (`TitleInfoBlock`)
+
+Phone 387, the owner: a video's Now playing in portrait showed the picture, "Home Alone / 1990",
+then about 380 px of nothing before the bar. That room now says what the title is
+(`TitleInfo`, from the video's about: the same call and cache as the browse page):
+
+- a film: its poster (56 × 84 dp) beside its description, then "Directed by … · three of the cast";
+- an episode: its description, then "Up next · E3 Forest Cabin Fireplace" (tap plays it, hold
+  opens the queue); the context line over the title is unchanged;
+- a clip: "Channel · Mar 3, 2021", then its description.
+
+The bar, the transport and the bottom row stay anchored at the bottom: the leftover's height is
+its weight's, and the block reads it (`fitInfo`), never sets it. `TitleInfo.fit` fills the
+measured room: the one-line rows first, then the description's lines in what is left (two at
+least, else none; eight at most; a tap opens the item's page), the poster only when the room is
+as tall as it. With little to say the block takes only its rows; with nothing it is GONE. No
+placeholder lines. Landscape, full screen, two panes and the audio stack are unchanged
+(`NowPlayingFrame.informs`). The film line under the title stays "year · rating": its length is
+the times under the bar.
+
 ### The notice (`Notice`)
 
 One line that says what just happened, with at most one action: "Stopped · Undo", "Queue cleared · Undo",
