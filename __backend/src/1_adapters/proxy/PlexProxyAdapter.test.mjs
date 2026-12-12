@@ -193,3 +193,26 @@ describe('PlexProxyAdapter thumb fallback by item type', () => {
     expect(await make(fetch).getFallbackPath('/library/metadata/452896/thumb/9', 404)).toBeNull();
   });
 });
+
+// 2026-12-11: the phone asks for ?w=&h=, which the router turns into Plex's
+// /photo/:/transcode?…&url=<thumb>. A missing still came back as a bare 404 there.
+describe('PlexProxyAdapter fallback through the resize wrapper', () => {
+  const make = (item) => new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' },
+    { fetch: vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [item] } }) })), logger: { warn() {}, debug() {} } });
+  const wrapped = (p) => `/photo/:/transcode?width=1200&height=1200&upscale=1&url=${encodeURIComponent(p)}`;
+
+  it('a resized missing episode still resizes its season poster instead', async () => {
+    expect(await make({ type: 'episode', parentThumb: '/library/metadata/452895/thumb/1726228355' })
+      .getFallbackPath(wrapped('/library/metadata/452896/thumb/1778942781'), 404))
+      .toBe(wrapped('/library/metadata/452895/thumb/1726228355'));
+  });
+
+  it('a resized missing playlist thumb resizes its composite', async () => {
+    expect(await make({ type: 'playlist' }).getFallbackPath(wrapped('/library/metadata/321212/thumb/9'), 404))
+      .toBe(wrapped('/playlists/321212/composite/9'));
+  });
+
+  it('a wrapper around anything else names nothing', async () => {
+    expect(await make({ type: 'episode' }).getFallbackPath(wrapped('/library/metadata/1'), 404)).toBeNull();
+  });
+});

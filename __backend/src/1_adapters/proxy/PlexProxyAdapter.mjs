@@ -228,7 +228,20 @@ export class PlexProxyAdapter {
     if (statusCode !== 404) return null;
     const pathname = String(path || '').split('?')[0];
     const match = /\/library\/metadata\/(\d+)\/thumb\/(\d+)$/.exec(pathname);
-    return match ? this.#thumbFallback(match[1], match[2]) : null;
+    if (match) return this.#thumbFallback(match[1], match[2]);
+    // A resized request (?w=&h=, rewritten by the router into Plex's photo
+    // transcoder): fall back inside the wrapper and keep the resize.
+    if (/\/photo\/:\/transcode$/.test(pathname)) {
+      const query = new URLSearchParams(String(path).split('?')[1] || '');
+      const inner = /^\/library\/metadata\/(\d+)\/thumb\/(\d+)$/.exec(query.get('url') || '');
+      if (!inner) return null;
+      return this.#thumbFallback(inner[1], inner[2]).then((to) => {
+        if (!to) return null;
+        query.set('url', to);
+        return `${pathname}?${query.toString().replace(/\+/g, '%20')}`;
+      });
+    }
+    return null;
   }
 
   /**
