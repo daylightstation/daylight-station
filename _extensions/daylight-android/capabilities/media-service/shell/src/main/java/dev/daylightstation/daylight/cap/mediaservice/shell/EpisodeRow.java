@@ -19,6 +19,28 @@ import dev.daylightstation.daylight.shellkit.DaylightTheme.Type;
 final class EpisodeRow {
     private EpisodeRow() { }
 
+    /** The ground a fitted picture sits on: the still's own black, never the page's colour. */
+    static final int FIT_GROUND = 0xff000000;
+
+    /**
+     * Whether a picture served for a still is a poster, taller than wide (phone 390: Silly Symphony's 75
+     * episodes each came as the show's 680 × 1000 poster). A still slot centre-crops a still; a poster
+     * cropped to 16:9 is a band of its middle, so it is fitted whole instead.
+     */
+    static boolean portrait(int w, int h) { return w > 0 && h > w; }
+
+    /**
+     * {@code b} into a still slot: a still fills it (CENTER_CROP); a poster is fitted whole on black
+     * (FIT_CENTER), the number and length badges standing either side of it. True when it was fitted.
+     */
+    static boolean show(ImageView into, android.graphics.Bitmap b) {
+        boolean fit = b != null && portrait(b.getWidth(), b.getHeight());
+        into.setScaleType(fit ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+        into.setBackgroundColor(fit ? FIT_GROUND : 0);
+        into.setImageBitmap(b);
+        return fit;
+    }
+
     private static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
     /**

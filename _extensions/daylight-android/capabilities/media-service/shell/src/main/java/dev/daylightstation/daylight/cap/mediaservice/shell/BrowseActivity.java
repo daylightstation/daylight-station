@@ -300,6 +300,7 @@ public final class BrowseActivity extends Activity {
         if (mode == null) mode = parent == null ? MODE_LIBRARY : "level";
         onlySeason = in.getBooleanExtra(OneSeason.EXTRA, false);
         seasonOwnTitle = nz(in.getStringExtra(OneSeason.EXTRA_SEASON_TITLE));
+        knownShow();
         // A show already known to have one season: straight to it, before this page draws anything (OneSeason).
         if ("level".equals(mode) && "show".equals(MediaKind.normal(kind)) && parent != null) {
             String season = OneSeason.kept(prefs().getString(OneSeason.KEY + parent, null), System.currentTimeMillis());
@@ -2149,6 +2150,8 @@ public final class BrowseActivity extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView name = sp(t.text(this, title, Type.TITLE, t.ink, true), ItemPage.TITLE_SP);
+        // Held until the page knows whether it stands for its show (knownShow): its place kept, nothing shown.
+        if (titleHeld) name.setVisibility(View.INVISIBLE);
         name.setMaxLines(ItemPage.TITLE_LINES);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(0, 0, 0, dp(ItemPage.GAP_IN_GROUP_DP));
@@ -2289,7 +2292,7 @@ public final class BrowseActivity extends Activity {
      * full width under the poster, ending in Less. The words' column and the rest are its targets.
      */
     private void besideSummary(LinearLayout words) {
-        final String summary = about == null ? "" : about.optString("summary", "").trim();
+        final String summary = pageSummary();
         if (summary.isEmpty()) return;
         int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.inkMuted, t.ink, 0.5);
         TextView text = sp(t.text(this, summary, Type.BODY, secondary, false), ItemPage.SECONDARY_SP);
@@ -2358,7 +2361,13 @@ public final class BrowseActivity extends Activity {
      * The page's colour comes from the hero's picture.
      */
     private void loadTrimmed(ImageView into, String url, int px, java.util.function.Consumer<Bitmap> shaped) {
+        loadTrimmed(into, url, px, shaped, null);
+    }
+
+    /** As above; {@code missing} runs when there is no picture to draw (no URL, or it could not be fetched). */
+    private void loadTrimmed(ImageView into, String url, int px, java.util.function.Consumer<Bitmap> shaped, Runnable missing) {
         into.setTag(url);
+        if ((url == null || url.isEmpty()) && missing != null) { into.setImageDrawable(null); missing.run(); return; }
         boolean heroPicture = px == ART_PX;
         if (url == null || url.isEmpty()) { into.setImageDrawable(null); if (heroPicture) applyAccent(dev.daylightstation.daylight.shellkit.CoverColor.NONE, ""); return; }
         Bitmap hit = TRIMMED.get(url);
@@ -2378,10 +2387,43 @@ public final class BrowseActivity extends Activity {
                 if (b != null) {
                     into.setImageBitmap(b);
                     if (shaped != null) shaped.accept(b);
-                }
+                } else if (missing != null) missing.run();
                 if (heroPicture) applyAccent(a, url);
             });
         });
+    }
+
+    /**
+     * An episode's still into its row (phone 390). A still fills its slot; a poster served in its place is
+     * fitted whole on black (EpisodeRow.show); none at all (no URL, or the fetch failed) takes the page's own
+     * cover, fitted the same way, so a row is never an empty box. Each case is counted for browse.row-art.
+     */
+    private void loadStill(ImageView thumb, String url) {
+        loadTrimmed(thumb, url, 288, b -> {
+            // loadTrimmed drew it CENTER_CROP: redrawn by the slot's rule, and counted when fitted.
+            if (EpisodeRow.show(thumb, b)) countRowArt("portrait", url);
+        }, () -> {
+            countRowArt("missing", url.isEmpty() ? "row@" + System.identityHashCode(thumb) : url);
+            String page = accentUrl;
+            if (page != null && !page.isEmpty() && !page.equals(url)) loadTrimmed(thumb, page, 288, b -> EpisodeRow.show(thumb, b), null);
+        });
+    }
+
+    /** This page's rows whose still was a poster or missing, by kind: logged once, after the rows have loaded. */
+    private final RowArt rowArt = new RowArt();
+    private boolean rowArtPosted;
+
+    private void countRowArt(String kind, String row) {
+        rowArt.add(kind, row);
+        if (rowArtPosted) return;
+        rowArtPosted = true;
+        main.postDelayed(() -> {
+            for (java.util.Map.Entry<String, Integer> e : rowArt.counts().entrySet()) {
+                Log.i(TAG, "browse.row-art kind=" + e.getKey() + " count=" + e.getValue());
+                try { UiTelemetry.event("Browse", "browse.row-art", new JSONObject().put("kind", e.getKey()).put("count", e.getValue())); }
+                catch (org.json.JSONException ignored) { }
+            }
+        }, 2000);
     }
 
     /** {@code b} with a frame baked into it cut away (FrameTrim, read on a 160 × 90 copy), else {@code b}. */
@@ -2924,7 +2966,7 @@ public final class BrowseActivity extends Activity {
      * Less closes it again. Null when home gave none.
      */
     private View itemSummary() {
-        String summary = about == null ? "" : about.optString("summary", "").trim();
+        String summary = pageSummary();
         if (summary.isEmpty()) return null;
         int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.inkMuted, t.ink, 0.5);
         TextView text = sp(t.text(this, summary, Type.BODY, secondary, false), ItemPage.SECONDARY_SP);
@@ -3088,7 +3130,7 @@ public final class BrowseActivity extends Activity {
         android.widget.FrameLayout still = EpisodeRow.still(this, t, w, done, corner, poster ? 0 : number, thumb);
         row.addView(still, new LinearLayout.LayoutParams(dp(w), dp(h)));
         if (poster) loadCover(thumb, n.optString("artUrl", ""), 156);
-        else loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
+        else loadStill(thumb, n.optString("artUrl", ""));
         String title = n.optString("title", "Untitled"), summary = n.optString("summary", "");
         int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.background, t.ink, 0.6);
         // The prefix its season's episodes share ("The Goal of Sexual Integration - ") is the list's, not each row's
@@ -3364,6 +3406,8 @@ public final class BrowseActivity extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView name = sp(t.text(this, title, Type.TITLE, t.ink, true), ItemPage.TITLE_SP);
+        // Held until the page knows whether it stands for its show (knownShow): its place kept, nothing shown.
+        if (titleHeld) name.setVisibility(View.INVISIBLE);
         name.setMaxLines(ItemPage.TITLE_LINES);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(0, 0, 0, dp(ItemPage.GAP_IN_GROUP_DP));
@@ -3483,7 +3527,7 @@ public final class BrowseActivity extends Activity {
 
     /** The gap from the description to what follows: the list gap, less the description block's own padding. */
     private int afterSummaryGap() {
-        boolean summary = summaryBelow && about != null && !about.optString("summary", "").trim().isEmpty();
+        boolean summary = summaryBelow && !pageSummary().isEmpty();
         return ItemPage.LIST_GAP_DP - (summary ? ItemPage.DESCRIPTION_PAD_DP : 0);
     }
 
@@ -4154,12 +4198,53 @@ public final class BrowseActivity extends Activity {
      * art (phone 387: Continue watching opened "Season 1"). Asked once, from the kept pair or the show's about.
      */
     private boolean seasonAsked, noShowLogged;
+    /** The show this season stands for, as kept (OneSeason.OF_KEY): its about holds the description fallback. */
+    private String keptShowId = "";
+    /**
+     * A season page that may stand for its show but has not learned it yet: its title is held (drawn invisible,
+     * its place kept) until it is learned or ruled out, at most TITLE_HOLD_MS, so "Season 1" never shows and
+     * then turns into the show's name.
+     */
+    private boolean titleHeld;
+    private static final long TITLE_HOLD_MS = 700;
+
+    /** Before the first draw: a season page whose show is kept is titled by it at once; else its title is held. */
+    private void knownShow() {
+        if (!"level".equals(mode) || !"season".equals(kind) || parent == null) return;
+        JSONObject known = OneSeason.keptShow(prefs().getString(OneSeason.OF_KEY + parent, null), System.currentTimeMillis());
+        if (known != null) {
+            keptShowId = known.optString("showId", "");
+            if (onlySeason) return;
+            onlySeason = true;
+            if (seasonOwnTitle.isEmpty()) seasonOwnTitle = title;
+            title = known.optString("show").trim();
+            subtitle = "";
+            String a = known.optString("art", "");
+            if (!a.isEmpty()) art = a;
+            Log.i(TAG, "browse.one-season known season=" + parent);
+            return;
+        }
+        // Opened from its show's page (a list of seasons): it does not stand for the show, nothing to hold.
+        if (onlySeason || getIntent().hasExtra(EXTRA_FROM_PAGE)) return;
+        titleHeld = true;
+        main.postDelayed(() -> releaseTitle("timeout"), TITLE_HOLD_MS);
+    }
+
+    /** The held title shows (its words settled, or the hold ran out). */
+    private void releaseTitle(String why) {
+        if (!titleHeld || isFinishing()) return;
+        titleHeld = false;
+        Log.i(TAG, "browse.title-held released " + why);
+        fillHeader();
+    }
     private void learnOnlySeason(JSONObject a) {
         if (onlySeason || seasonAsked || a == null || !"season".equals(kind) || !video() || !detail()) return;
         final String showId = a.optString("showId", ""), show = a.optString("show", "").trim();
         if (showId.isEmpty() || show.isEmpty() || parent == null) {
             // Not asked yet: an about cached before it named the show says nothing; the fresh one may (phone 388).
             if (!noShowLogged) { noShowLogged = true; oneSeasonEvent(showId, -1, false, "no-show"); }
+            // Home's own answer named no show: nothing more will come, the title shows as it is.
+            if (aboutAnswered) releaseTitle("no-show");
             return;
         }
         seasonAsked = true;
@@ -4180,14 +4265,17 @@ public final class BrowseActivity extends Activity {
                 if (isFinishing() || onlySeason || !page.equals(parent)) return;
                 boolean stands = OneSeason.standsForShow(page, kept, seasons);
                 oneSeasonEvent(showId, seasons, stands, page.equals(kept) ? "kept" : "show-about");
-                if (!stands) return;
                 if (sa != null) prefs().edit().putString("about|" + showId, sa.toString()).apply();
+                keptShowId = showId;
+                if (!stands) { if (titleHeld) releaseTitle("not-one"); else fillHeader(); return; }
                 prefs().edit().putString(OneSeason.KEY + showPage, OneSeason.keep(page, System.currentTimeMillis())).apply();
                 onlySeason = true;
                 if (seasonOwnTitle.isEmpty()) seasonOwnTitle = title;
                 title = show;
                 subtitle = "";
                 art = OneSeason.showArt(sa, art);
+                prefs().edit().putString(OneSeason.OF_KEY + page, OneSeason.keepShow(show, showId, art, System.currentTimeMillis())).apply();
+                titleHeld = false;
                 setTitle(title);
                 if (barTitle != null) barTitle.setText(title);
                 Log.i(TAG, "browse.one-season learned season=" + page + " show=" + showPage);
@@ -4203,6 +4291,22 @@ public final class BrowseActivity extends Activity {
             UiTelemetry.event("Browse", "browse.one-season", new JSONObject().put("season", nz(parent)).put("showId", nz(showId))
                     .put("seasons", seasons).put("retitled", retitled).put("from", from));
         } catch (org.json.JSONException ignored) { }
+    }
+
+    /**
+     * The page's description: its own, else for a season its show's (ItemPage.summary), read from the show's
+     * about as kept for the one-season check ("about|" + showId): no request of its own.
+     */
+    private String pageSummary() {
+        if (!"season".equals(kind) || !video()) return about == null ? "" : about.optString("summary", "").trim();
+        String showId = about == null ? "" : about.optString("showId", "");
+        if (showId.isEmpty()) showId = keptShowId;
+        JSONObject show = null;
+        if (!showId.isEmpty()) {
+            String kept = prefs().getString("about|" + showId, "");
+            if (!kept.isEmpty()) try { show = new JSONObject(kept); } catch (org.json.JSONException ignored) { }
+        }
+        return ItemPage.summary(about, show);
     }
 
     /** A page with no name yet (opened by a link) takes the item's own title, by-line and cover. */

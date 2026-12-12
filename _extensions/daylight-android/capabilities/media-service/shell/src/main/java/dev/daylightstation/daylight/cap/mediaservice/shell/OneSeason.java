@@ -20,6 +20,35 @@ final class OneSeason {
     static final String EXTRA_SEASON_TITLE = "browse.seasonTitle";
     /** Where the pairs are kept: "oneSeason:" + the show's page id → "season page id|learned at (ms)". */
     static final String KEY = "oneSeason:";
+    /**
+     * The other way: "oneSeason.of:" + the season's page id → the show it stands for, kept when learned, so the
+     * page is titled by the show on its first draw (phone 390: "Season 1", then "Silly Symphony" a second later).
+     */
+    static final String OF_KEY = "oneSeason.of:";
+
+    /** The show a season stands for, as stored: {show, showId, art, at}. */
+    static String keepShow(String show, String showId, String art, long now) {
+        try {
+            return new JSONObject().put("show", show == null ? "" : show).put("showId", showId == null ? "" : showId)
+                    .put("art", art == null ? "" : art).put("at", now).toString();
+        } catch (org.json.JSONException e) {
+            return "";
+        }
+    }
+
+    /** The kept show of a season page, or null when there is none, it names no show or it is too old to trust. */
+    static JSONObject keptShow(String stored, long now) {
+        if (stored == null || stored.isEmpty()) return null;
+        try {
+            JSONObject o = new JSONObject(stored);
+            long at = o.optLong("at", -1);
+            if (o.optString("show", "").trim().isEmpty() || at < 0 || now - at < 0 || now - at >= KEEP_MS) return null;
+            return o;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
+    }
+
     /** A pair is trusted this long; past it the show's page asks again (a second season may have come). */
     static final long KEEP_MS = 7L * 24 * 60 * 60 * 1000;
 

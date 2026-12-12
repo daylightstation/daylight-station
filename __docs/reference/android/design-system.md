@@ -346,6 +346,26 @@ clip, scale and translation, so the layer's box is the only size the surface has
   10 s. The pan is this item's only: it goes back to centre on a mode change, a new item or a new
   window size (a rotation). Logged once per drag as `player.pan {dx, dy}`.
 
+### An episode row's picture, and a season page's words (`EpisodeRow.show`, `ItemPage.summary`, `OneSeason`)
+
+Phone 390, Silly Symphony's season page: every row an empty dark box, no description, and "Season 1"
+for a second before the show's name.
+
+- **The still.** The phone asks the proxy for a resized cover (`CoverUrl.sized`, `?w=&h=`); for these
+  episodes the resize answered 404 while the plain URL answered 200, so nothing was drawn. A refused
+  resize is now fetched again as it is (`PlaylistArtwork.fetchFollowing`).
+- **A poster in a still's place.** A picture taller than wide in a 16:9 slot (a show's poster served for
+  each episode) is fitted whole on black, the number and length badges either side of it; a centre crop
+  would be a band of its middle. A still or a square cover fills the slot as before. With no picture at
+  all the row takes the page's own cover, fitted the same way: a row is never an empty box. The season
+  list and the queue draw by the same rule. Logged once per page as `browse.row-art {kind: portrait|missing, count}`.
+- **The description.** A season's own summary, else its show's, read from the show's about already kept
+  for the one-season check (no request of its own).
+- **The title.** A season learned to stand for its show keeps the show's name, id and art
+  (`OneSeason.OF_KEY`), so the next open is titled by the show on its first draw. Not yet known, the title
+  is held (its place kept, nothing shown) until it is learned or ruled out, at most 700 ms; a season opened
+  from its show's page of seasons is not held.
+
 ### Descriptions (`Descriptions.clean`)
 
 A description shown in a row or in the info block has the channel's promotion taken out (phone 387:

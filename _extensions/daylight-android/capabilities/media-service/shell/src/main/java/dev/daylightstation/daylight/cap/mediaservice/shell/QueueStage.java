@@ -414,12 +414,15 @@ final class QueueStage {
         into.setTag(url);
         if (url.isEmpty()) { into.setImageDrawable(null); return; }
         Bitmap hit = still ? BrowseActivity.TRIMMED.get(url) : dev.daylightstation.daylight.shellkit.PlaylistArtwork.cached(url, 162);
-        if (hit != null) { into.setImageBitmap(hit); return; }
+        if (hit != null) { if (still) EpisodeRow.show(into, hit); else into.setImageBitmap(hit); return; }
         io.execute(() -> {
             Bitmap raw = dev.daylightstation.daylight.shellkit.PlaylistArtwork.load(url, still ? 288 : 162);
             Bitmap b = raw == null || !still ? raw : BrowseActivity.trimmed(raw);
             if (b != null && still) BrowseActivity.TRIMMED.put(url, b);
-            if (b != null) main.post(() -> { if (!activity.isDestroyed() && url.equals(into.getTag())) into.setImageBitmap(b); });
+            if (b != null) main.post(() -> {
+                if (activity.isDestroyed() || !url.equals(into.getTag())) return;
+                if (still) EpisodeRow.show(into, b); else into.setImageBitmap(b);
+            });
         });
     }
 

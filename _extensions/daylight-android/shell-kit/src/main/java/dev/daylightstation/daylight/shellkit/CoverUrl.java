@@ -22,4 +22,7 @@ final class CoverUrl {
         if (rest.startsWith("photo/") || url.matches(".*[?&](w|width)=.*")) return url;
         return url + (url.indexOf('?') < 0 ? "?" : "&") + "w=" + LONG_SIDE + "&h=" + LONG_SIDE;
     }
+
+    /** Whether a failed fetch of {@code sized} is worth trying again at {@code original}: only when they differ. */
+    static boolean unsizedAfter(String sized, String original) { return original != null && !original.equals(sized); }
 }

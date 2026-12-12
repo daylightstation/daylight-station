@@ -18,4 +18,15 @@ public class CoverUrlTest {
         assertEquals(resize, CoverUrl.sized(resize));
         assertEquals("https://i.ytimg.com/vi/x/maxresdefault.jpg", CoverUrl.sized("https://i.ytimg.com/vi/x/maxresdefault.jpg"));
     }
+
+    /** Phone 390: a refused resize (404 for every Silly Symphony still) is tried again as it is. */
+    @org.junit.Test public void aRefusedResizeIsTriedPlain() throws Exception {
+        String plain = "https://h/api/v1/proxy/plex/library/metadata/452896/thumb/1";
+        org.junit.Assert.assertTrue(CoverUrl.unsizedAfter(CoverUrl.sized(plain), plain));
+        String other = "https://i.ytimg.com/vi/x/hqdefault.jpg";
+        org.junit.Assert.assertFalse(CoverUrl.unsizedAfter(CoverUrl.sized(other), other));
+        String art = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/shellkit/PlaylistArtwork.java")), java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertTrue(art.contains("if (got == null && CoverUrl.unsizedAfter(sized, url)) got = fetchOnce(url, hops);"));
+    }
 }
