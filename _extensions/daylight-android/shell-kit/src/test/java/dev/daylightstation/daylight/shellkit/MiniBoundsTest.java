@@ -57,5 +57,9 @@ public class MiniBoundsTest {
         assertTrue(src.contains("int[] from = compact ? null : MiniBounds.measure(bar, cover, title);"));
         assertTrue(src.contains(".putExtra(MiniPlayer.EXTRA_FROM_MINI, from)"));
         assertTrue(src.contains("addOnGlobalLayoutListener(laidOut)"));
+        // Phone 384: a tap hides the rail's title at once (Now playing grows with only the art); start brings it back.
+        int open = src.indexOf("int[] from = compact ? null");
+        assertTrue(src.indexOf("title.setAlpha(0f);", open) > open);
+        assertTrue(src.contains("showTitle.run();"));
     }
 }

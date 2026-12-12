@@ -30,32 +30,8 @@ public final class MiniBounds {
         int[] out = new int[12];
         put(out, 0, bar);
         put(out, 4, cover);
-        int[] words = title instanceof android.widget.TextView ? textBounds((android.widget.TextView) title) : null;
-        if (words != null) System.arraycopy(words, 0, out, 8, 4);
-        else put(out, 8, title);
+        put(out, 8, title);
         return out;
-    }
-
-    /**
-     * Where a text view's words are on the screen, not its box (phone 383: a centred title's box is the column's
-     * width, its words in the middle): the lines' left and right ({@code Layout.getLineLeft}/{@code getLineRight},
-     * past the padding and any scroll), from the first line's top to the last's bottom. Null before layout.
-     */
-    public static int[] textBounds(android.widget.TextView v) {
-        android.text.Layout layout = v.getLayout();
-        if (layout == null || layout.getLineCount() == 0 || v.getWidth() == 0) return null;
-        int[] xy = new int[2];
-        v.getLocationOnScreen(xy);
-        float left = Float.MAX_VALUE, right = -Float.MAX_VALUE;
-        for (int i = 0; i < layout.getLineCount(); i++) {
-            left = Math.min(left, layout.getLineLeft(i));
-            right = Math.max(right, layout.getLineRight(i));
-        }
-        int x = xy[0] + v.getTotalPaddingLeft() - v.getScrollX(), y = xy[1] + v.getTotalPaddingTop() - v.getScrollY();
-        // An ellipsized line's right is the ellipsis's, within the view.
-        right = Math.min(right, v.getWidth() - v.getTotalPaddingLeft() - v.getTotalPaddingRight());
-        return new int[] { Math.round(x + left), y + layout.getLineTop(0), Math.round(x + right),
-                y + layout.getLineBottom(layout.getLineCount() - 1) };
     }
 
     private static void put(int[] out, int at, View v) {

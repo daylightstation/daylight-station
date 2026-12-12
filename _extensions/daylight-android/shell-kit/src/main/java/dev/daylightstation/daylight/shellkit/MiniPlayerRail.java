@@ -173,7 +173,15 @@ final class MiniPlayerRail {
         MiniBounds.record(target, MiniBounds.measure(bar, cover, title), fill);
     }
 
+    /** A title hidden by a tap comes back after this, if nothing covered this screen meanwhile. */
+    private static final long TITLE_BACK_MS = 1500;
+    private final Runnable showTitle = this::showTitle;
+
+    private void showTitle() { if (title.getAlpha() < 1f) title.animate().alpha(1f).setDuration(150).start(); }
+
     void start() {
+        // Back from Now playing (a collapse ends with the card revealing this bar): the title fades back in.
+        showTitle.run();
         if (listening) return;
         listening = true;
         bar.post(this::recordBounds);
@@ -364,6 +372,13 @@ final class MiniPlayerRail {
         // The tapped rail's bounds, measured now: Now playing grows out of this rail, the second one too.
         int[] from = compact ? null : MiniBounds.measure(bar, cover, title);
         if (from != null) MiniBounds.record(target, from, fill);
+        // The title hides at once: Now playing grows out of this bar with only the art, its own title fading in at
+        // the end (MiniMorph), so two titles never show. Back on the next start, or soon if Now playing never came.
+        if (from != null) {
+            title.animate().cancel();
+            title.setAlpha(0f);
+            main.postDelayed(showTitle, TITLE_BACK_MS);
+        }
         // The bar's bounds: Now playing grows out of them (its maximize, the reverse of the swipe down).
         Intent i = new Intent().setClassName(activity, MiniPlayer.NOW_PLAYING).putExtra("target", e.target).putExtra("targetName", e.targetName)
                 .putExtra(MiniPlayer.EXTRA_FROM_MINI, from)

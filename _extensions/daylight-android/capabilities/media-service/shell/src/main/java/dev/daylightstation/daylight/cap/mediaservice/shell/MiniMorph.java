@@ -2,14 +2,13 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
  * Minimize/maximize (phone 381): Now playing collapsing into the mini player and growing back out of it, as one
- * continuous morph in Now playing's own window. Progress 0 is the full player, 1 the mini bar. Along it the cover
- * travels to the mini cover, the title to the mini title, the page's background shrinks into the bar's bounds, the
- * rest of the page fades early, and near the end the page and title fade to reveal the real mini bar drawn beneath
- * in the same place, so it never pops in. Geometry depends on progress only: the open runs the same frames backwards.
- * The card stays solid on the travelling page until it reaches the bar, its colour going from the page's to the
- * bar's fill, and the page shows only inside it, so the whole reads as one object shrinking (phone 382: a card the
- * page's own colour over a page of the same colour read as nothing, a cover and a title floating over home).
- * Pure: rects in px, no views.
+ * continuous morph in Now playing's own window. Progress 0 is the full player, 1 the mini bar. The card (the page's
+ * background) shrinks into the bar's bounds and the cover (or the video's tile) travels to the mini cover; that is
+ * the whole genie. Text never travels (phones 382 to 384: a travelling title copy left a ghost title every time): the
+ * Now playing text fades in place inside the card, clipped by it, and the mini title shows only once the card has
+ * landed. The card stays solid until the bar, its colour going from the page's to the bar's fill, then fades to
+ * reveal the real mini bar drawn beneath in the same place. Geometry depends on progress only: the open runs the
+ * same frames backwards. Pure: rects in px, no views.
  */
 final class MiniMorph {
     /** Let go past this much of the way and the collapse completes; short of it, it springs back. */
@@ -23,15 +22,16 @@ final class MiniMorph {
      * finished the last 40 % in 120 ms, which read as a jump.
      */
     static final long MIN_MS = 220;
-    /** The rest of the page (header, the context line, the by-line, controls) is gone by this progress (the first 20 %). */
-    static final float CONTENT_GONE = 0.2f;
-    /** The card (the page's background) and the travelling cover fade over the last stretch, from here to 1, revealing the real bar. */
-    static final float REVEAL_FROM = 0.85f;
-    /*
-     * The travelling title goes from the Now playing title's words to the mini title's words (both text bounds, not
-     * view boxes: phone 383's centred title jumped left on the first frame), and cross-fades with the real mini title
-     * as the card reveals it, over the same last stretch.
+    /**
+     * The Now playing text (context line, title, by-line) and controls: gone over the first 15 % of a minimize; back
+     * over the last 20 % of a maximize (progress 0.2 to 0), once its own layout has settled.
      */
+    static final float TEXT_GONE_MINIMIZE = 0.15f, TEXT_GONE_MAXIMIZE = 0.2f;
+    /** The card and the travelling cover fade over the last stretch, from here to 1, revealing the real bar. */
+    static final float REVEAL_FROM = 0.85f;
+
+    /** Which way a run goes: the swipe down (and its spring back) or the tap on the mini player. */
+    enum Direction { MINIMIZE, MAXIMIZE }
 
     /** A rect, left/top/right/bottom in px. */
     static final class Box {
@@ -47,63 +47,53 @@ final class MiniMorph {
         @Override public String toString() { return "[" + l + "," + t + "," + r + "," + b + "]"; }
     }
 
-    /** One frame: where the cover, the page's background and the title are, and how visible each layer is. */
+    /** One frame: where the cover and the card are, and how visible each layer is. */
     static final class Frame {
-        final Box cover, page, title;
-        /** The page background's corner radius and the cover's, in px. */
+        final Box cover, page;
+        /** The card's corner radius and the cover's, in px. */
         final float pageCorner, coverCorner;
-        /** The rest of the page; the card and the travelling cover; the travelling title. */
-        final float content, reveal, words;
+        /** The Now playing page (its text and controls); the card and the travelling cover. */
+        final float content, reveal;
+        /** The real mini title as seen through the card: only once the card has landed, never on a maximize. */
+        final float miniTitle;
         /** How far the card's colour has gone from the page's to the bar's fill (0..1). */
         final float fill;
-        Frame(Box cover, Box page, Box title, float pageCorner, float coverCorner, float content, float reveal, float words, float fill) {
-            this.cover = cover; this.page = page; this.title = title;
+        Frame(Box cover, Box page, float pageCorner, float coverCorner, float content, float reveal, float miniTitle, float fill) {
+            this.cover = cover; this.page = page;
             this.pageCorner = pageCorner; this.coverCorner = coverCorner; this.content = content; this.reveal = reveal;
-            this.words = words; this.fill = fill;
+            this.miniTitle = miniTitle; this.fill = fill;
         }
+
+        /** How many titles show: the Now playing title (in the page) and the mini title. Never more than one. */
+        int titlesShown() { return (content > 0f ? 1 : 0) + (miniTitle > 0f ? 1 : 0); }
     }
 
-    final Box coverFrom, coverTo, pageFrom, barTo, titleFrom, titleTo;
+    final Box coverFrom, coverTo, pageFrom, barTo;
     final float coverCornerFrom, coverCornerTo, barCorner, travelCorner;
 
     /**
-     * @param travelCorner the page's corner radius halfway (it rounds as it leaves the edges and settles on the
+     * @param travelCorner the card's corner radius halfway (it rounds as it leaves the edges and settles on the
      *                     bar's {@code barCorner} at the end)
      */
-    MiniMorph(Box coverFrom, Box coverTo, Box pageFrom, Box barTo, Box titleFrom, Box titleTo,
+    MiniMorph(Box coverFrom, Box coverTo, Box pageFrom, Box barTo,
               float coverCornerFrom, float coverCornerTo, float barCorner, float travelCorner) {
-        this.travelCorner = travelCorner;
         this.coverFrom = coverFrom; this.coverTo = coverTo; this.pageFrom = pageFrom; this.barTo = barTo;
-        this.titleFrom = titleFrom; this.titleTo = titleTo;
         this.coverCornerFrom = coverCornerFrom; this.coverCornerTo = coverCornerTo; this.barCorner = barCorner;
+        this.travelCorner = travelCorner;
     }
 
-    /** The frame at progress {@code p} (clamped to 0..1): linear in p, so a drag tracks the finger. */
-    Frame at(float p) {
+    /** The frame at progress {@code p} (clamped to 0..1) of a run going {@code way}: linear in p, so a drag tracks the finger. */
+    Frame at(float p, Direction way) {
         float q = clamp(p);
-        // The page's corners round as it leaves the window's edges (most halfway) and end on the bar's.
+        // The card's corners round as it leaves the window's edges (most halfway) and end on the bar's.
         float pageCorner = travelCorner * 4f * q * (1f - q) + Math.max(barCorner, 0) * q;
-        return new Frame(coverFrom.lerp(coverTo, q), pageFrom.lerp(barTo, q), titleFrom.lerp(titleTo, q),
-                pageCorner, mix(coverCornerFrom, coverCornerTo, q),
-                1f - clamp(q / CONTENT_GONE), 1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)),
-                1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM)), q);
-    }
-
-    /**
-     * How the title's copy is moved for a frame: {scale, translationX, translationY}, with pivot at its top-left. The
-     * copy is laid out as the title's text box {@code box} (same width, gravity and lines), so its words sit at
-     * {@link #titleFrom}; scaled by the words' height and translated so the words' top-left lands on {@code words}.
-     */
-    float[] titleMove(Box box, Box words) {
-        float scale = titleFrom.height() <= 0 ? 1f : words.height() / titleFrom.height();
-        float dx = titleFrom.l - box.l, dy = titleFrom.t - box.t;
-        return new float[] { scale, words.l - (box.l + dx * scale), words.t - (box.t + dy * scale) };
-    }
-
-    /** Where the copy's words are, laid out as {@code box} and moved by {@code move} (titleMove's answer). */
-    Box wordsAt(Box box, float[] move) {
-        float s = move[0], l = box.l + move[1] + (titleFrom.l - box.l) * s, t = box.t + move[2] + (titleFrom.t - box.t) * s;
-        return new Box(l, t, l + titleFrom.width() * s, t + titleFrom.height() * s);
+        boolean down = way == Direction.MINIMIZE;
+        float content = 1f - clamp(q / (down ? TEXT_GONE_MINIMIZE : TEXT_GONE_MAXIMIZE));
+        float reveal = 1f - clamp((q - REVEAL_FROM) / (1f - REVEAL_FROM));
+        // A minimize shows the rail's title as the card lets it through; a tap hid it at once (MiniPlayerRail.open).
+        float miniTitle = down ? 1f - reveal : 0f;
+        return new Frame(coverFrom.lerp(coverTo, q), pageFrom.lerp(barTo, q), pageCorner, mix(coverCornerFrom, coverCornerTo, q),
+                content, reveal, miniTitle, q);
     }
 
     /** Progress for a finger {@code dy} px down: the page's top travels to the bar's top. */

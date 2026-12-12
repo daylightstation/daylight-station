@@ -10,27 +10,23 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.TextView;
 
 /**
- * Draws MiniMorph's frames in Now playing's window: the page's background as a rounded rect behind the page, a copy
- * of the cover and of the title above it, each moved by translation and scale only (no layout per frame, so it keeps
- * the display's rate). The page itself fades (MiniMorph.Frame.content); the real cover and title hide while their
- * copies travel. {@link #end()} puts everything back.
+ * Draws MiniMorph's frames in Now playing's window: the card (the page's background as a rounded rect behind the
+ * page) and a copy of the cover above it, moved by translation and scale only (no layout per frame, so it keeps the
+ * display's rate). No text travels: the page's own text fades in place inside the card (MiniMorph.Frame.content),
+ * clipped by it. The real cover hides while its copy travels. {@link #end()} puts everything back.
  */
 final class MorphLayer {
     private final FrameLayout host;
     private final View page;
-    private final View art, title;
+    private final View art;
     private final Backdrop backdrop;
     private final ImageView cover;
-    private final TextView words;
     private final MiniMorph morph;
     private final android.graphics.drawable.Drawable pageBackground;
-    private final int artWas, titleWas;
+    private final int artWas;
     private final int[] origin = new int[2];
-    /** The title's text box on the screen (its words sit in it at MiniMorph.titleFrom). */
-    private final MiniMorph.Box titleBox;
     private final android.graphics.Rect clip = new android.graphics.Rect();
     private float coverCorner;
 
@@ -38,15 +34,13 @@ final class MorphLayer {
      * @param host the window's content frame (the page's parent)
      * @param page Now playing's root, faded as the morph goes
      * @param art the cover view (its drawable is copied; none: a tile of {@code tile})
-     * @param title the title line (its words and type are copied)
      */
-    MorphLayer(FrameLayout host, View page, View art, Drawable artDrawable, TextView title, CharSequence words, int pageColor,
+    MorphLayer(FrameLayout host, View page, View art, Drawable artDrawable, int pageColor,
                int barFill, int tile, float elevation, MiniMorph morph) {
         Context c = host.getContext();
         this.host = host;
         this.page = page;
         this.art = art;
-        this.title = title;
         this.morph = morph;
         host.getLocationOnScreen(origin);
         backdrop = new Backdrop(c, pageColor, barFill);
@@ -64,41 +58,14 @@ final class MorphLayer {
         });
         cover.setClipToOutline(true);
         place(cover, morph.coverFrom);
-        this.words = new TextView(c);
-        this.words.setText(title.getText().length() > 0 ? title.getText() : words);
-        TextView copy = this.words;
-        // The same lines in the same place as the title (phone 383: a copy laid out start-aligned in the title's box
-        // jumped left from a centred title on the drag's first frame). The copy is the title's text box (its width
-        // inside the padding, its gravity, its lines), so its words sit where the title's are; it then moves by its
-        // words' rect (MiniMorph.Frame.title), never by its box.
-        copy.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.getTextSize());
-        copy.setTypeface(title.getTypeface());
-        copy.setTextColor(title.getCurrentTextColor());
-        copy.setGravity(title.getGravity());
-        copy.setMaxLines(Math.max(1, title.getMaxLines()));
-        copy.setEllipsize(title.getEllipsize());
-        copy.setLineSpacing(title.getLineSpacingExtra(), title.getLineSpacingMultiplier());
-        copy.setLetterSpacing(title.getLetterSpacing());
-        copy.setIncludeFontPadding(title.getIncludeFontPadding());
-        copy.setPadding(0, 0, 0, 0);
-        int[] at = new int[2];
-        title.getLocationOnScreen(at);
-        float boxL = at[0] + title.getTotalPaddingLeft(), boxT = at[1] + title.getTotalPaddingTop();
-        float boxW = title.getWidth() - title.getTotalPaddingLeft() - title.getTotalPaddingRight();
-        float boxH = title.getHeight() - title.getTotalPaddingTop() - title.getTotalPaddingBottom();
-        titleBox = new MiniMorph.Box(boxL, boxT, boxL + Math.max(1, boxW), boxT + Math.max(1, boxH));
-        place(copy, titleBox);
         pageBackground = page.getBackground();
         page.setBackground(null);
         artWas = art.getVisibility();
-        titleWas = title.getVisibility();
         art.setVisibility(View.INVISIBLE);
-        title.setVisibility(View.INVISIBLE);
-        // The card is raised for its shadow; the page and the copies sit above it (a raised view draws over lower ones).
+        // The card is raised for its shadow; the page and the cover's copy sit above it (a raised view draws over lower ones).
         pageZ = page.getTranslationZ();
         page.setTranslationZ(elevation + 1);
         cover.setTranslationZ(elevation + 1);
-        copy.setTranslationZ(elevation + 1);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             cover.setOutlineAmbientShadowColor(0);
             cover.setOutlineSpotShadowColor(0);
@@ -117,9 +84,10 @@ final class MorphLayer {
         host.addView(v, lp);
     }
 
-    /** Shows the frame at progress {@code p} (0: the full player, 1: the mini bar). */
-    void show(float p) {
-        MiniMorph.Frame f = morph.at(p);
+    /** Shows the frame at progress {@code p} (0: the full player, 1: the mini bar) of a run going {@code way}. */
+    void show(float p, MiniMorph.Direction way) {
+        MiniMorph.Frame f = morph.at(p, way);
+        // The page's text and controls fade in place, inside the card (clipped below); none of it travels.
         page.setAlpha(f.content);
         float l = f.page.l - origin[0], t = f.page.t - origin[1], r = f.page.r - origin[0], b = f.page.b - origin[1];
         backdrop.set(l, t, r, b, f.pageCorner, f.fill);
@@ -131,14 +99,6 @@ final class MorphLayer {
         coverCorner = f.coverCorner;
         cover.invalidateOutline();
         cover.setAlpha(f.reveal);
-        // Uniform scale by the words' height; the words' top-left lands on the frame's (x, y and size continuous).
-        float[] m = morph.titleMove(titleBox, f.title);
-        words.setScaleX(m[0]);
-        words.setScaleY(m[0]);
-        words.setTranslationX(m[1]);
-        words.setTranslationY(m[2]);
-        // Cross-fades with the real mini title as the card reveals it.
-        words.setAlpha(f.words);
     }
 
     private static void move(View v, MiniMorph.Box from, MiniMorph.Box to, boolean uniform) {
@@ -150,17 +110,15 @@ final class MorphLayer {
         v.setScaleY(sy);
     }
 
-    /** Takes the copies away and gives the page back its background, cover, title and full opacity. */
+    /** Takes the card and the cover's copy away and gives the page back its background, cover and full opacity. */
     void end() {
         host.removeView(backdrop);
         host.removeView(cover);
-        host.removeView(words);
         page.setBackground(pageBackground);
         page.setClipBounds(null);
         page.setTranslationZ(pageZ);
         page.setAlpha(1f);
         art.setVisibility(artWas);
-        title.setVisibility(titleWas);
     }
 
     /** The card: the page's background as one rounded rect with a shadow, its colour going to the bar's fill. */
